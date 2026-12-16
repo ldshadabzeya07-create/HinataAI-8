@@ -71,24 +71,9 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
     }
 
     private fun applySavedVoiceSettings() {
-        val prefs = context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-        val savedVoice = prefs.getString("tts_voice_name", "") ?: ""
-        val pitch = prefs.getFloat("tts_pitch", 1.04f).coerceIn(0.75f, 1.45f)
-        val rate = prefs.getFloat("tts_rate", 0.96f).coerceIn(0.70f, 1.35f)
-
-        val voices = try { tts?.voices } catch (_: Exception) { null }
-        if (savedVoice.isNotBlank() && voices != null) {
-            val match = voices.firstOrNull { it.name == savedVoice }
-            if (match != null) {
-                try { tts?.voice = match } catch (_: Exception) {}
-                tts?.setSpeechRate(rate)
-                tts?.setPitch(pitch)
-                return
-            }
-        }
         selectBestFemaleVoice()
-        tts?.setSpeechRate(rate)
-        tts?.setPitch(pitch)
+        tts?.setSpeechRate(0.94f)
+        tts?.setPitch(1.06f)
     }
 
     private fun selectBestFemaleVoice() {
@@ -201,7 +186,7 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
             val body = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().apply {
-                        put("text", "Speak naturally and warmly in a soft, friendly Indian female voice: $text")
+                        put("text", "Speak softly, warmly, and clearly in a gentle female personal assistant voice: $text")
                     }))
                 }))
                 put("generationConfig", JSONObject().apply {
@@ -276,6 +261,20 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
             put("data".toByteArray())
             putInt(pcm.size)
         }.array()
+        // Apply 12ms soft fade-in and fade-out to eliminate any click/pop/kich-kich
+        val totalSamples = pcm.size / 2
+        val fadeSamples = minOf(288, totalSamples / 4)
+        if (fadeSamples > 0) {
+            val buf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until fadeSamples) {
+                val factor = i.toFloat() / fadeSamples
+                val sStart = (buf.getShort(i * 2) * factor).toInt().toShort()
+                buf.putShort(i * 2, sStart)
+                val endIdx = totalSamples - 1 - i
+                val sEnd = (buf.getShort(endIdx * 2) * factor).toInt().toShort()
+                buf.putShort(endIdx * 2, sEnd)
+            }
+        }
         FileOutputStream(file).use { out ->
             out.write(header)
             out.write(pcm)
