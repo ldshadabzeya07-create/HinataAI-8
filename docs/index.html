@@ -131,6 +131,30 @@
     .avatar-speaking .holo-eq-bar:nth-child(3) { animation-delay: 0.24s; }
     .avatar-speaking .holo-eq-bar:nth-child(4) { animation-delay: 0.16s; }
     .avatar-speaking .holo-eq-bar:nth-child(5) { animation-delay: 0.08s; }
+    #hinataStage3D {
+      perspective: 1200px;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+    #hinataStage3D.stage-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    #hinataStage3D.stage-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+    #hinataCard3D {
+      transform-origin: top center;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+      transform: translate3d(0, -110px, -240px) scale(0.32) rotateX(14deg);
+      opacity: 0;
+    }
+    #hinataStage3D.stage-open #hinataCard3D {
+      transform: translate3d(0, 0, 0) scale(1) rotateX(0deg);
+      opacity: 1;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex justify-center">
@@ -197,7 +221,7 @@
     <main id="tabHinata" class="flex-1 min-h-0 flex flex-col overflow-hidden">
       <!-- Medium Animated Hinata Character Stage -->
       <div class="px-3.5 py-2.5 flex items-center gap-3 bg-gradient-to-b from-[#1a1138]/95 via-[#130c2b]/80 to-transparent border-b border-violet-400/15">
-        <button id="orbBtn" type="button" class="relative w-[132px] h-[142px] shrink-0 rounded-3xl bg-[#0d081d] border border-violet-400/45 overflow-hidden shadow-[0_0_28px_rgba(139,92,246,0.42)] cursor-pointer p-0" aria-label="Talk to Hinata">
+        <button id="orbBtn" type="button" class="relative w-[68px] h-[68px] shrink-0 rounded-2xl bg-[#0d081d] border border-violet-400/45 overflow-hidden shadow-[0_0_18px_rgba(139,92,246,0.35)] cursor-pointer p-0" aria-label="Talk to Hinata">
           <div class="hinata-holo-ring pointer-events-none absolute -inset-3 rounded-full border border-dashed border-violet-400/35"></div>
           <div class="hinata-holo-ring-rev pointer-events-none absolute inset-1.5 rounded-2xl border border-indigo-400/25"></div>
           <img id="hinataImgIdle" src="hinata_avatar.jpg" alt="Hinata AI" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-150 opacity-100" />
@@ -405,6 +429,57 @@
       </div>
     </main>
 
+    <!-- 3D Pop-Out 75% Screen Hinata + 25% Transparent JARVIS HUD -->
+    <div id="hinataStage3D" class="stage-hidden absolute inset-0 z-40 flex flex-col justify-between px-3 pt-2 pb-2 bg-[#060312]/80 backdrop-blur-md">
+      <!-- Top 75%: 3D Hologram Hinata -->
+      <div id="hinataCard3D" class="relative w-full h-[72dvh] rounded-3xl bg-[radial-gradient(circle_at_50%_30%,rgba(139,92,246,0.28),rgba(13,8,29,0.92))] border border-violet-400/40 shadow-[0_20px_70px_rgba(139,92,246,0.4)] overflow-hidden flex flex-col">
+        <div class="hinata-holo-ring pointer-events-none absolute -inset-12 rounded-full border border-dashed border-violet-400/25"></div>
+        <div class="hinata-holo-ring-rev pointer-events-none absolute inset-4 rounded-3xl border border-indigo-400/20"></div>
+
+        <div class="relative z-10 flex items-center justify-between px-4 pt-3">
+          <div class="flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 border border-violet-400/30">
+            <div class="flex items-end gap-[2px] h-3.5">
+              <span class="holo-eq-bar"></span>
+              <span class="holo-eq-bar"></span>
+              <span class="holo-eq-bar"></span>
+              <span class="holo-eq-bar"></span>
+              <span class="holo-eq-bar"></span>
+            </div>
+            <span id="stageStateLabel" class="text-[11px] font-semibold text-violet-200">Hinata Live</span>
+          </div>
+          <button id="dismissStageBtn" type="button" class="px-3 py-1.5 rounded-full bg-slate-900/85 hover:bg-slate-800 border border-violet-400/35 text-xs font-semibold text-slate-100 cursor-pointer">
+            ✕ Baith Jao
+          </button>
+        </div>
+
+        <div class="relative flex-1 w-full overflow-hidden">
+          <img id="stageImgIdle" src="hinata_avatar.jpg" alt="Hinata AI" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-150 opacity-100" />
+          <img id="stageImgSpeak" src="hinata_speak.jpg" alt="Hinata Speaking" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-100 opacity-0" />
+          <img id="stageImgThink" src="hinata_think.jpg" alt="Hinata Thinking" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-200 opacity-0" />
+          <div class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#060312]/90 via-[#060312]/40 to-transparent"></div>
+        </div>
+      </div>
+
+      <!-- Bottom 25%: Transparent Iron Man / JARVIS Scrolling HUD Text -->
+      <div class="relative w-full h-[25dvh] flex flex-col justify-between pt-2 pb-1 px-1 bg-transparent">
+        <div id="jarvisHudScroll" class="flex-1 overflow-y-auto px-2 py-1 space-y-1.5 scroll-smooth">
+          <div id="jarvisUserLine" class="hidden text-[11px] font-medium text-indigo-300/90 tracking-wide drop-shadow-[0_0_6px_rgba(129,140,248,0.6)]"></div>
+          <div id="stageCaption" class="text-[14px] leading-relaxed font-medium text-violet-50 drop-shadow-[0_0_10px_rgba(167,139,250,0.7)]">
+            Ji Sir! Boliye, main sun rahi hoon...
+          </div>
+        </div>
+
+        <div class="flex items-center justify-center gap-2.5 pt-1">
+          <button id="stageMicBtn" type="button" class="flex-1 py-2 rounded-full bg-violet-600/80 hover:bg-violet-500 border border-violet-300/35 text-white text-xs font-semibold backdrop-blur-md shadow-[0_0_18px_rgba(139,92,246,0.45)] cursor-pointer">
+            🎙️ Boliye (Mic)
+          </button>
+          <button id="stageStopBtn" type="button" class="px-4 py-2 rounded-full bg-rose-600/75 hover:bg-rose-500 border border-rose-300/30 text-white text-xs font-semibold backdrop-blur-md cursor-pointer">
+            ⏹ Stop
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Attached File Preview Chip -->
     <div id="attachedFileBar" class="hidden shrink-0 w-full px-3 py-1.5 bg-[#160f30] border-t border-violet-500/20 flex items-center justify-between gap-2 text-[11px] text-violet-200">
       <div class="flex items-center gap-1.5 min-w-0">
@@ -446,7 +521,6 @@
 
     const orbBtn = document.getElementById('orbBtn');
     const micBtn = document.getElementById('micBtn');
-    const yesBossBtn = document.getElementById('yesBossBtn');
     const voiceStatus = document.getElementById('voiceStatus');
     const chatFeed = document.getElementById('chatFeed');
     const chatInput = document.getElementById('chatInput');
@@ -536,16 +610,6 @@
     });
     const closeSettingsBtn = document.getElementById('closeSettingsBtn');
     if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', () => openTab('Hinata'));
-    const openTtsSettingsBtn = document.getElementById('openTtsSettingsBtn');
-    if (openTtsSettingsBtn) {
-      openTtsSettingsBtn.addEventListener('click', () => {
-        try {
-          if (window.AndroidBridge && window.AndroidBridge.openTtsSettings) {
-            window.AndroidBridge.openTtsSettings();
-          }
-        } catch (e) {}
-      });
-    }
     const deleteConfirmModal = document.getElementById('deleteConfirmModal');
     const deleteChatName = document.getElementById('deleteChatName');
     const cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
@@ -573,83 +637,11 @@
       });
     }
 
-    // Voice Studio wiring
-    const voiceSelect = document.getElementById('voiceSelect');
-    const testVoiceBtn = document.getElementById('testVoiceBtn');
-    const voicePitchRange = document.getElementById('voicePitchRange');
-    const voiceRateRange = document.getElementById('voiceRateRange');
-    const pitchValLabel = document.getElementById('pitchValLabel');
-    const rateValLabel = document.getElementById('rateValLabel');
-    const saveVoiceBtn = document.getElementById('saveVoiceBtn');
-    const geminiVoiceSelect = document.getElementById('geminiVoiceSelect');
-    const saveGeminiVoiceBtn = document.getElementById('saveGeminiVoiceBtn');
-    const extVoiceStatus = document.getElementById('extVoiceStatus');
-
-    function populateVoices() {
-      if (!voiceSelect) return;
-      try {
-        if (window.AndroidBridge && window.AndroidBridge.getAvailableVoices) {
-          const list = JSON.parse(window.AndroidBridge.getAvailableVoices() || '[]');
-          const saved = localStorage.getItem('hinata_tts_voice') || '';
-          voiceSelect.innerHTML = '<option value="">Auto Best Female Voice</option>';
-          list.forEach(v => {
-            const opt = document.createElement('option');
-            opt.value = v.name;
-            opt.textContent = v.label;
-            if (v.name === saved) opt.selected = true;
-            voiceSelect.appendChild(opt);
-          });
-        }
-      } catch (e) {}
-    }
-
-    try {
-      const sp = localStorage.getItem('hinata_tts_pitch') || '1.04';
-      const sr = localStorage.getItem('hinata_tts_rate') || '0.96';
-      if (voicePitchRange) { voicePitchRange.value = sp; pitchValLabel.textContent = sp; }
-      if (voiceRateRange) { voiceRateRange.value = sr; rateValLabel.textContent = sr; }
-      if (geminiVoiceSelect) geminiVoiceSelect.value = localStorage.getItem('hinata_gemini_voice') || 'Aoede';
-      setTimeout(populateVoices, 800);
-    } catch (e) {}
-
-    if (voicePitchRange) voicePitchRange.addEventListener('input', () => { pitchValLabel.textContent = voicePitchRange.value; });
-    if (voiceRateRange) voiceRateRange.addEventListener('input', () => { rateValLabel.textContent = voiceRateRange.value; });
-
-    function applyAndTestVoice() {
-      const vn = voiceSelect ? voiceSelect.value : '';
-      const p = parseFloat(voicePitchRange ? voicePitchRange.value : '1.04');
-      const r = parseFloat(voiceRateRange ? voiceRateRange.value : '0.96');
-      try {
-        localStorage.setItem('hinata_tts_voice', vn);
-        localStorage.setItem('hinata_tts_pitch', String(p));
-        localStorage.setItem('hinata_tts_rate', String(r));
-        if (window.AndroidBridge && window.AndroidBridge.setVoiceConfig) {
-          window.AndroidBridge.setVoiceConfig(vn, p, r);
-        }
-      } catch (e) {}
-      speak(ownerUnlocked ? 'Namaste LD Sir! Main Hinata bol rahi hoon.' : 'Namaste! Main Hinata AI bol rahi hoon.');
-    }
-
-    if (testVoiceBtn) testVoiceBtn.addEventListener('click', applyAndTestVoice);
-    if (saveVoiceBtn) saveVoiceBtn.addEventListener('click', applyAndTestVoice);
-    if (saveGeminiVoiceBtn) {
-      saveGeminiVoiceBtn.addEventListener('click', () => {
-        const gv = geminiVoiceSelect ? geminiVoiceSelect.value : 'Aoede';
-        try {
-          localStorage.setItem('hinata_gemini_voice', gv);
-          if (window.AndroidBridge && window.AndroidBridge.setGeminiVoice) {
-            window.AndroidBridge.setGeminiVoice(gv);
-          }
-        } catch (e) {}
-        extVoiceStatus.textContent = gv === 'OFFLINE_ONLY'
-          ? 'Offline Phone Voice active.'
-          : `Google AI Studio Female Voice (${gv}) active!`;
-        extVoiceStatus.classList.remove('hidden');
-        speak(ownerUnlocked ? 'Namaste LD Sir! Main Hinata bol rahi hoon.' : 'Namaste! Main Hinata AI bol rahi hoon.');
-      });
-    }
-
     window.handleAndroidBack = function() {
+      if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) {
+        closeHinataStage3D();
+        return true;
+      }
       if (deleteConfirmModal && !deleteConfirmModal.classList.contains('hidden')) {
         pendingDeleteSessId = null;
         deleteConfirmModal.classList.add('hidden');
@@ -762,19 +754,86 @@
     let lipSyncTimer = null;
     let lipOpen = false;
 
+    const hinataStage3D = document.getElementById('hinataStage3D');
+    const stageImgIdle = document.getElementById('stageImgIdle');
+    const stageImgSpeak = document.getElementById('stageImgSpeak');
+    const stageImgThink = document.getElementById('stageImgThink');
+    const stageStateLabel = document.getElementById('stageStateLabel');
+    const stageCaption = document.getElementById('stageCaption');
+    const dismissStageBtn = document.getElementById('dismissStageBtn');
+    const stageMicBtn = document.getElementById('stageMicBtn');
+    const stageStopBtn = document.getElementById('stageStopBtn');
+
+    const jarvisHudScroll = document.getElementById('jarvisHudScroll');
+    const jarvisUserLine = document.getElementById('jarvisUserLine');
+    let jarvisTypeTimer = null;
+
+    function streamJarvisHudText(fullText) {
+      if (!stageCaption) return;
+      if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
+      const clean = String(fullText || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      const words = clean.split(' ');
+      let idx = 0;
+      stageCaption.textContent = '';
+      jarvisTypeTimer = setInterval(() => {
+        if (idx >= words.length) {
+          clearInterval(jarvisTypeTimer);
+          jarvisTypeTimer = null;
+          return;
+        }
+        stageCaption.textContent += (idx === 0 ? '' : ' ') + words[idx];
+        idx++;
+        if (jarvisHudScroll) jarvisHudScroll.scrollTop = jarvisHudScroll.scrollHeight;
+      }, 95);
+    }
+
+    function openHinataStage3D(captionText) {
+      if (!hinataStage3D) return;
+      hinataStage3D.classList.remove('stage-hidden');
+      hinataStage3D.classList.add('stage-open');
+      if (captionText && stageCaption) {
+        if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
+        stageCaption.textContent = captionText;
+      }
+    }
+
+    function closeHinataStage3D() {
+      if (!hinataStage3D) return;
+      hinataStage3D.classList.remove('stage-open');
+      hinataStage3D.classList.add('stage-hidden');
+    }
+
+    if (dismissStageBtn) dismissStageBtn.addEventListener('click', closeHinataStage3D);
+    if (stageMicBtn) stageMicBtn.addEventListener('click', () => micBtn.click());
+    if (stageStopBtn) stageStopBtn.addEventListener('click', () => {
+      try { if (window.AndroidBridge && window.AndroidBridge.stopSpeaking) window.AndroidBridge.stopSpeaking(); } catch (e) {}
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+      setAvatarState('idle');
+    });
+
     function showHinataPose(pose) {
-      if (!hinataImgIdle || !hinataImgSpeak || !hinataImgThink) return;
-      hinataImgIdle.style.opacity = pose === 'idle' ? '1' : '0';
-      hinataImgSpeak.style.opacity = pose === 'speak' ? '1' : '0';
-      hinataImgThink.style.opacity = pose === 'think' ? '1' : '0';
+      if (hinataImgIdle && hinataImgSpeak && hinataImgThink) {
+        hinataImgIdle.style.opacity = pose === 'idle' ? '1' : '0';
+        hinataImgSpeak.style.opacity = pose === 'speak' ? '1' : '0';
+        hinataImgThink.style.opacity = pose === 'think' ? '1' : '0';
+      }
+      if (stageImgIdle && stageImgSpeak && stageImgThink) {
+        stageImgIdle.style.opacity = pose === 'idle' ? '1' : '0';
+        stageImgSpeak.style.opacity = pose === 'speak' ? '1' : '0';
+        stageImgThink.style.opacity = pose === 'think' ? '1' : '0';
+      }
     }
 
     function setAvatarState(state) {
       if (lipSyncTimer) { clearInterval(lipSyncTimer); lipSyncTimer = null; }
       orbBtn.classList.remove('avatar-speaking', 'avatar-thinking', 'avatar-happy', 'avatar-listening');
+      if (hinataStage3D) hinataStage3D.classList.remove('avatar-speaking', 'avatar-thinking', 'avatar-happy', 'avatar-listening');
       if (state === 'speaking') {
         orbBtn.classList.add('avatar-speaking');
+        if (hinataStage3D) hinataStage3D.classList.add('avatar-speaking');
         if (avatarStatePill) avatarStatePill.textContent = 'Speaking...';
+        if (stageStateLabel) stageStateLabel.textContent = 'Speaking...';
         lipOpen = true;
         showHinataPose('speak');
         lipSyncTimer = setInterval(() => {
@@ -783,7 +842,9 @@
         }, 260);
       } else if (state === 'thinking') {
         orbBtn.classList.add('avatar-thinking');
+        if (hinataStage3D) hinataStage3D.classList.add('avatar-thinking');
         if (avatarStatePill) avatarStatePill.textContent = 'Thinking...';
+        if (stageStateLabel) stageStateLabel.textContent = 'Thinking...';
         showHinataPose('think');
       } else if (state === 'happy') {
         orbBtn.classList.add('avatar-happy');
@@ -798,14 +859,16 @@
         }, 1600);
       } else {
         if (avatarStatePill) avatarStatePill.textContent = 'Live';
+        if (stageStateLabel) stageStateLabel.textContent = 'Hinata Live';
         showHinataPose('idle');
       }
     }
 
     function startSpeakingAnimationWatcher() {
-      setAvatarState('speaking');
       if (speakPollTimer) clearInterval(speakPollTimer);
-      let idleTicks = 0;
+      let hasStarted = false;
+      let waitTicks = 0;
+      let stopTicks = 0;
       speakPollTimer = setInterval(() => {
         let active = false;
         try {
@@ -816,20 +879,33 @@
           }
         } catch (e) {}
         if (active) {
-          idleTicks = 0;
-          setAvatarState('speaking');
+          if (!hasStarted) {
+            hasStarted = true;
+            setAvatarState('speaking');
+          }
+          stopTicks = 0;
+        } else if (!hasStarted) {
+          waitTicks++;
+          if (waitTicks >= 25) {
+            clearInterval(speakPollTimer);
+            speakPollTimer = null;
+            setAvatarState('idle');
+          }
         } else {
-          idleTicks++;
-          if (idleTicks >= 8) {
+          stopTicks++;
+          if (stopTicks >= 2) {
             clearInterval(speakPollTimer);
             speakPollTimer = null;
             setAvatarState('idle');
           }
         }
-      }, 220);
+      }, 200);
     }
 
+    function speakText(text) { return speak(text); }
+
     function speak(text, btnEl) {
+      if (stageCaption && text && hinataStage3D && hinataStage3D.classList.contains('stage-open')) streamJarvisHudText(text);
       if (!soundOn) return;
       const clean = cleanForSpeech(text);
       if (!clean) return;
@@ -1339,13 +1415,30 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       const userCmd = query.trim();
       if (!userCmd) return;
       addBubble('Boss', displayLabel || userCmd);
+      if (jarvisUserLine && userCmd !== '__READ_SCREEN__') {
+        jarvisUserLine.textContent = 'You: ' + String(displayLabel || userCmd).replace(/<[^>]+>/g, ' ').trim();
+        jarvisUserLine.classList.remove('hidden');
+      }
+
+      const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
+      if (userCmd !== '__READ_SCREEN__' && dismissRe.test(userCmd)) {
+        const byeMsg = ownerUnlocked ? 'Ji LD Sir! Main apni jagah par baith rahi hoon.' : 'Ji Sir! Main apni jagah par baith rahi hoon.';
+        addBubble('Hinata', byeMsg);
+        if (stageCaption) stageCaption.textContent = byeMsg;
+        speakText(byeMsg);
+        setTimeout(() => closeHinataStage3D(), 1400);
+        return;
+      }
 
       if (userCmd !== '__READ_SCREEN__' && (await tryExecuteDeviceCommand(userCmd))) {
         const active = getActiveSession();
         const lastMsg = active.messages[active.messages.length - 1];
         if (lastMsg && lastMsg.sender === 'Hinata') {
-          speakText(lastMsg.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+          const spokenOut = lastMsg.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          if (stageCaption) stageCaption.textContent = spokenOut;
+          speak(spokenOut);
         }
+        setTimeout(() => closeHinataStage3D(), 2000);
         return;
       }
 
@@ -1467,14 +1560,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       }, 250);
     }
 
-    yesBossBtn.addEventListener('click', () => {
-      awake = true;
-      voiceStatus.textContent = 'Ji LD Sir! Listening...';
-      addBubble('Hinata', '<strong>Ji LD Sir!</strong> Boliye, kya research karna hai?');
-      
-    });
-
     orbBtn.addEventListener('click', () => {
+      openHinataStage3D('Ji Sir! Boliye, main sun rahi hoon...');
       micBtn.click();
     });
 
@@ -1739,7 +1826,71 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       }
     });
 
+    window.onNativeSpeechReady = () => {
+      listening = true;
+      micBtn.classList.add('is-active');
+      micBtn.classList.replace('bg-violet-600', 'bg-emerald-600');
+      if (stageMicBtn) stageMicBtn.textContent = '🟢 Sun rahi hoon...';
+      voiceStatus.textContent = 'Boliye Sir... (Sun rahi hoon)';
+      if (stageCaption) stageCaption.textContent = 'Boliye Sir... (Sun rahi hoon)';
+    };
+
+    window.onNativeSpeechPartial = (txt) => {
+      if (!txt) return;
+      chatInput.value = txt;
+      voiceStatus.textContent = `Sun rahi hoon: "${txt.slice(0, 35)}${txt.length > 35 ? '...' : ''}"`;
+      if (stageCaption) stageCaption.textContent = txt;
+    };
+
+    window.onNativeSpeechResult = (txt) => {
+      listening = false;
+      micBtn.classList.remove('is-active');
+      micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
+      if (stageMicBtn) stageMicBtn.textContent = '🎙️ Boliye (Mic)';
+      const spoken = String(txt || chatInput.value || '').trim();
+      chatInput.value = '';
+      if (spoken) {
+        const lower = spoken.toLowerCase();
+        if (lower === 'hey hinata' || lower === 'hinata') {
+          awake = true;
+          openHinataStage3D('Ji Sir! Boliye...');
+          addBubble('Hinata', '<strong>Ji Sir!</strong> Boliye, kya madad karoon?');
+          speakText('Ji Sir! Boliye, kya madad karoon?');
+          return;
+        }
+        const cleaned = spoken.replace(/^(hey\s+)?hinata[,\s]*/i, '').trim() || spoken;
+        askHinata(cleaned);
+      } else {
+        voiceStatus.textContent = 'Tap Hinata or Mic to talk';
+      }
+    };
+
+    window.onNativeSpeechEnd = (errCode) => {
+      listening = false;
+      micBtn.classList.remove('is-active');
+      micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
+      if (stageMicBtn) stageMicBtn.textContent = '🎙️ Boliye (Mic)';
+      if (errCode && errCode !== 'error_7' && errCode !== 'error_6') {
+        voiceStatus.textContent = 'Dobara Mic dabakar boliye.';
+      }
+    };
+
     micBtn.addEventListener('click', () => {
+      openHinataStage3D('Boliye Sir... (Sun rahi hoon)');
+      if (window.AndroidBridge && typeof window.AndroidBridge.startNativeMic === 'function') {
+        if (listening) {
+          window.AndroidBridge.stopNativeMic();
+          listening = false;
+          micBtn.classList.remove('is-active');
+          micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
+          if (stageMicBtn) stageMicBtn.textContent = '🎙️ Boliye (Mic)';
+          return;
+        }
+        chatInput.value = '';
+        window.AndroidBridge.startNativeMic();
+        return;
+      }
+
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
         voiceStatus.textContent = 'Browser mic unavailable — use keyboard mic below!';
@@ -1753,70 +1904,25 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       try {
         recognition = new SR();
         recognition.lang = 'hi-IN';
-        recognition.continuous = false;
+        recognition.continuous = true;
         recognition.interimResults = true;
         let finalText = '';
 
-        recognition.onstart = () => {
-          listening = true;
-          finalText = '';
-          micBtn.classList.add('is-active');
-          micBtn.classList.replace('bg-violet-600', 'bg-emerald-600');
-          voiceStatus.textContent = 'Boliye Boss... (Sun rahi hoon)';
-        };
-
+        recognition.onstart = () => window.onNativeSpeechReady();
         recognition.onresult = (event) => {
           let interim = '';
           for (let i = event.resultIndex; i < event.results.length; i++) {
             const txt = event.results[i][0].transcript;
-            if (event.results[i].isFinal) {
-              finalText += txt + ' ';
-            } else {
-              interim += txt;
-            }
+            if (event.results[i].isFinal) finalText += txt + ' ';
+            else interim += txt;
           }
-          const live = (finalText + interim).trim();
-          if (live) {
-            chatInput.value = live;
-            voiceStatus.textContent = `Sun rahi hoon: "${live.slice(0, 35)}${live.length > 35 ? '...' : ''}"`;
-          }
+          window.onNativeSpeechPartial((finalText + interim).trim());
         };
-
-        recognition.onerror = (ev) => {
-          listening = false;
-          micBtn.classList.remove('is-active');
-          micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
-          const reason = ev?.error === 'not-allowed'
-            ? 'Preview me mic blocked hai — neeche keyboard mic use karein ya file Chrome me kholein!'
-            : `Mic error (${ev?.error || 'unknown'}) — neeche keyboard mic use karein.`;
-          voiceStatus.textContent = reason;
-        };
-
-        recognition.onend = () => {
-          listening = false;
-          micBtn.classList.remove('is-active');
-          micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
-          const spoken = (finalText || chatInput.value).trim();
-          if (spoken) {
-            chatInput.value = '';
-            const lower = spoken.toLowerCase();
-            if (lower === 'hey hinata' || lower === 'hinata') {
-              awake = true;
-              voiceStatus.textContent = 'Ji LD Sir! Boliye...';
-              addBubble('Hinata', '<strong>Ji LD Sir!</strong> Boliye, kya research karna hai?');
-              
-            } else {
-              const cleaned = spoken.replace(/^(hey\s+)?hinata[,\s]*/i, '').trim() || spoken;
-              askHinata(cleaned);
-            }
-          } else {
-            voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
-          }
-        };
-
+        recognition.onerror = () => window.onNativeSpeechEnd('error');
+        recognition.onend = () => window.onNativeSpeechResult((finalText || chatInput.value).trim());
         recognition.start();
       } catch (e) {
-        voiceStatus.textContent = 'Type or use keyboard mic below';
+        window.onNativeSpeechEnd('exception');
       }
     });
   </script>

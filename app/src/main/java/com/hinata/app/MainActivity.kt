@@ -14,6 +14,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import org.json.JSONObject
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -31,6 +35,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var voiceHelper: HinataVoiceHelper? = null
+    private var nativeSpeechRecognizer: SpeechRecognizer? = null
     private val liveUpdateUrl = ""
     private val localAssetUrl = "file:///android_asset/index.html"
 
@@ -45,6 +50,75 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getLastScreenText(): String = HinataAccessibilityService.lastExternalScreenText
+
+        @JavascriptInterface
+        fun startNativeMic(): Boolean {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                }
+                return false
+            }
+            runOnUiThread {
+                try {
+                    voiceHelper?.stop()
+                    nativeSpeechRecognizer?.destroy()
+                    if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
+                        webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
+                        return@runOnUiThread
+                    }
+                    nativeSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
+                    nativeSpeechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {
+                            webView.evaluateJavascript("window.onNativeSpeechReady && window.onNativeSpeechReady()", null)
+                        }
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onError(error: Int) {
+                            webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
+                        }
+                        override fun onResults(results: Bundle?) {
+                            val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            val txt = list?.firstOrNull()?.trim().orEmpty()
+                            val safe = JSONObject.quote(txt)
+                            webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            val txt = list?.firstOrNull()?.trim().orEmpty()
+                            if (txt.isNotEmpty()) {
+                                val safe = JSONObject.quote(txt)
+                                webView.evaluateJavascript("window.onNativeSpeechPartial && window.onNativeSpeechPartial($safe)", null)
+                            }
+                        }
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
+                    }
+                    nativeSpeechRecognizer?.startListening(intent)
+                } catch (_: Exception) {
+                    webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun stopNativeMic() {
+            runOnUiThread {
+                try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
+            }
+        }
 
         @JavascriptInterface
         fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
@@ -456,5 +530,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         voiceHelper?.shutdown()
+        try { nativeSpeechRecognizer?.destroy() } catch (_: Exception) {}
     }
 }
