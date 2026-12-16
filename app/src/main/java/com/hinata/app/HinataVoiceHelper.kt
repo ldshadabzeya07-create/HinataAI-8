@@ -261,7 +261,7 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
                         }
                     }
                     else -> {
-                        val rateMatch = Regex("rate=(\d+)").find(mime)
+                        val rateMatch = Regex("rate=(\\d+)").find(mime)
                         val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
                         File(context.cacheDir, "hinata_tts_${sid}.wav").also { f ->
                             writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
