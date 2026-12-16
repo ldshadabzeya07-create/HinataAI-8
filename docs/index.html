@@ -918,6 +918,9 @@
       if (!clean) return;
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
+          if (savedApiKey && typeof window.AndroidBridge.saveApiKey === 'function') {
+            window.AndroidBridge.saveApiKey(savedApiKey);
+          }
           window.AndroidBridge.speakText(clean);
           startSpeakingAnimationWatcher();
           return;

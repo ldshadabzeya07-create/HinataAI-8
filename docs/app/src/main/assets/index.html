@@ -918,6 +918,9 @@
       if (!clean) return;
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
+          if (savedApiKey && typeof window.AndroidBridge.saveApiKey === 'function') {
+            window.AndroidBridge.saveApiKey(savedApiKey);
+          }
           window.AndroidBridge.speakText(clean);
           startSpeakingAnimationWatcher();
           return;
@@ -1337,7 +1340,7 @@
     }
 
     async function extractCleanActionWithAI(raw) {
-      if (!savedApiKey) return null;
+      if (!savedApiKey || !navigator.onLine) return null;
       const prompt = `User command: "${raw}"
 Extract ONLY the exact clean song name, video name, PDF topic, or WhatsApp message. Strip ALL command/filler words like "Hinata", "is YouTube pe jaake ye gaana search karo", "Spotify ko on karke", "mere liye".
 Examples:
