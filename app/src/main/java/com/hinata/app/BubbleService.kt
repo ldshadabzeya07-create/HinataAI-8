@@ -1,0 +1,758 @@
+package com.hinata.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.telephony.SmsManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+class BubbleService : Service() {
+
+    companion object {
+        const val ACTION_CALL_ALERT = "com.hinata.app.ACTION_CALL_ALERT"
+        const val ACTION_SCAM_ALERT = "com.hinata.app.ACTION_SCAM_ALERT"
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CALL_ALERT -> {
+                val callerName = intent.getStringExtra("caller_name") ?: "Unknown Caller"
+                val callerNumber = intent.getStringExtra("caller_number") ?: ""
+                val isMissed = intent.getBooleanExtra("is_missed", false)
+                val autoSmsSent = intent.getBooleanExtra("auto_sms_sent", false)
+                val isSpam = intent.getBooleanExtra("is_suspected_spam", false)
+                val spamReason = intent.getStringExtra("spam_reason") ?: ""
+                mainHandler.post {
+                    handleIncomingOrMissedCallAlert(callerName, callerNumber, isMissed, autoSmsSent, isSpam, spamReason)
+                }
+            }
+            ACTION_SCAM_ALERT -> {
+                val sender = intent.getStringExtra("scam_sender") ?: "Unknown"
+                val reason = intent.getStringExtra("scam_reason") ?: "Suspicious Bank/OTP/KYC Request"
+                val preview = intent.getStringExtra("scam_preview") ?: ""
+                mainHandler.post {
+                    handleScamAlert(sender, reason, preview)
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private lateinit var windowManager: WindowManager
+    private var bubbleView: ImageView? = null
+    private var popupView: LinearLayout? = null
+    private var voiceHelper: HinataVoiceHelper? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastCapturedScreenText: String = ""
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startForegroundNotification()
+        voiceHelper = HinataVoiceHelper(this)
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        showFloatingBubble()
+    }
+
+    private fun speakHindi(text: String) {
+        voiceHelper?.speak(text)
+    }
+
+    private fun stopSpeaking() {
+        voiceHelper?.stop()
+    }
+
+    private fun startForegroundNotification() {
+        val channelId = "hinata_bubble_channel"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(channelId, "Hinata Bubble", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notif = builder
+            .setContentTitle("Hinata AI")
+            .setContentText("Floating bubble active — tap to read & listen to any screen")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .build()
+        startForeground(1001, notif)
+    }
+
+    private fun overlayType(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun showFloatingBubble() {
+        val params = WindowManager.LayoutParams(
+            dp(54), dp(54),
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(16)
+            y = dp(220)
+        }
+
+        val bubble = ImageView(this).apply {
+            setImageResource(R.drawable.bubble_web_icon)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            elevation = 12f
+        }
+
+        var initX = 0
+        var initY = 0
+        var touchX = 0f
+        var touchY = 0f
+
+        bubble.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initX = params.x
+                    initY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = initX + (event.rawX - touchX).toInt()
+                    params.y = initY + (event.rawY - touchY).toInt()
+                    windowManager.updateViewLayout(bubble, params)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (abs(event.rawX - touchX) < 12 && abs(event.rawY - touchY) < 12) {
+                        onBubbleTapped()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        bubbleView = bubble
+        windowManager.addView(bubble, params)
+    }
+
+    private fun onBubbleTapped(customCommand: String = "") {
+        stopSpeaking()
+        if (HinataAccessibilityService.instance == null) {
+            val msg = "जी LD Sir! पहले Hinata ऐप में जाकर Accessibility ON करें, तब मैं स्क्रीन पढ़कर सुना पाऊँगी।"
+            showPopup("Hinata AI", msg)
+            speakHindi(msg)
+            return
+        }
+        val freshTxt = HinataAccessibilityService.readCurrentScreenNow().trim()
+        val screenTxt = if (freshTxt.isNotEmpty()) freshTxt else lastCapturedScreenText
+        if (screenTxt.isEmpty()) {
+            val msg = "इस स्क्रीन पर कोई टेक्स्ट नहीं मिला।"
+            showPopup("Hinata AI", msg)
+            speakHindi(msg)
+            return
+        }
+        lastCapturedScreenText = screenTxt
+        runFocusedSummary(screenTxt, customCommand)
+    }
+
+    private fun runFocusedSummary(screenTxt: String, customCommand: String) {
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val apiKey = prefs.getString("gemini_api_key", "")?.trim() ?: ""
+        val isOwner = prefs.getBoolean("owner_mode", false)
+        if (apiKey.isEmpty()) {
+            val shortTxt = screenTxt.take(350)
+            showPopup("Screen Text (API Key Missing)", shortTxt)
+            speakHindi(shortTxt)
+            return
+        }
+
+        val waitMsg = when {
+            customCommand.isNotBlank() -> "सिर्फ \"$customCommand\" देख रही हूँ... ⏳"
+            isOwner -> "जी LD Sir, मुख्य हिस्सा पढ़ रही हूँ... ⏳"
+            else -> "मुख्य हिस्सा पढ़ रही हूँ... ⏳"
+        }
+        showPopup("Hinata AI", waitMsg)
+
+        thread {
+            val summary = callGeminiSummary(apiKey, screenTxt, isOwner, customCommand)
+            mainHandler.post {
+                val title = if (customCommand.isNotBlank()) "Hinata • Focused Read" else "Hinata • Screen Summary"
+                showPopup(title, summary)
+                speakHindi(summary)
+            }
+        }
+    }
+
+    private fun startVoiceCommandForScreen() {
+        stopSpeaking()
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            showPopup("Hinata AI", "फोन पर वॉइस कमांड उपलब्ध नहीं है।")
+            return
+        }
+        val screenTxt = HinataAccessibilityService.readCurrentScreenNow().trim().ifEmpty { lastCapturedScreenText }
+        if (screenTxt.isEmpty()) {
+            val msg = "पहले कोई स्क्रीन खोलें, फिर बोलें कि क्या पढ़ना है।"
+            showPopup("Hinata AI", msg)
+            speakHindi(msg)
+            return
+        }
+        lastCapturedScreenText = screenTxt
+
+        mainHandler.post {
+            try {
+                speechRecognizer?.destroy()
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                    setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {
+                            showPopup("Hinata AI 🎙️", "सुन रही हूँ... बोलिए स्क्रीन का कौन सा हिस्सा पढ़ना है?")
+                        }
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onError(error: Int) {
+                            showPopup("Hinata AI", "आवाज़ साफ़ नहीं आई। '🎙️ Jo Bolu Padho' फिर से दबाएं।")
+                        }
+                        override fun onResults(results: Bundle?) {
+                            val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            val spoken = list?.firstOrNull()?.trim() ?: ""
+                            if (spoken.isNotEmpty()) {
+                                runFocusedSummary(screenTxt, spoken)
+                            } else {
+                                showPopup("Hinata AI", "कुछ सुनाई नहीं दिया। फिर से कोशिश करें।")
+                            }
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                }
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                }
+                speechRecognizer?.startListening(intent)
+            } catch (_: Exception) {
+                showPopup("Hinata AI", "माइक शुरू नहीं हो सका। ऐप में जाकर Mic permission चेक करें।")
+            }
+        }
+    }
+
+    private fun callGeminiSummary(apiKey: String, screenTxt: String, isOwner: Boolean, userCommand: String): String {
+        val models = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash")
+        val prefixRule = if (isOwner) {
+            "You are Hinata, LD Sir's caring best friend. Start with 'जी LD Sir,' and"
+        } else {
+            "You are Hinata AI, a friendly assistant. Start with 'नमस्ते,' and"
+        }
+
+        val focusRule = if (userCommand.isNotBlank()) {
+            "STRICT RULE: The user asked: \"$userCommand\". Read and explain ONLY that exact requested part from the visible screen text below in 1 to 3 very short, simple Hindi sentences (Devanagari script). Do NOT read or mention any other text, menus, or sections on the screen."
+        } else {
+            "Read ONLY the main visible foreground content (like the main message, article, or price) in 2 to 3 very short, simple Hindi sentences (max 35 words, Devanagari script). Ignore navigation bars, menus, buttons, timestamps, and sidebars."
+        }
+
+        val prompt = "$prefixRule write ONLY in smooth, natural Hindi (Devanagari) without any English markdown or symbols. $focusRule\n\nVisible Screen Text:\n$screenTxt"
+
+        for (model in models) {
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 10000
+                    readTimeout = 12000
+                    doOutput = true
+                }
+                val body = JSONObject().apply {
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().apply {
+                            put("text", prompt)
+                        }))
+                    }))
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                if (conn.responseCode in 200..299) {
+                    val resp = conn.inputStream.bufferedReader().readText()
+                    val json = JSONObject(resp)
+                    val text = json.getJSONArray("candidates")
+                        .getJSONObject(0)
+                        .getJSONObject("content")
+                        .getJSONArray("parts")
+                        .getJSONObject(0)
+                        .optString("text", "")
+                    if (text.isNotBlank()) return text.trim()
+                }
+            } catch (_: Exception) {}
+        }
+        return screenTxt.take(350)
+    }
+
+    private fun showPopup(title: String, bodyText: String) {
+        removePopup(stopAudio = false)
+        val params = WindowManager.LayoutParams(
+            dp(336),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+
+        val cardBg = GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.parseColor("#130D26"))
+            setStroke(dp(1), Color.parseColor("#7C3AED"))
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 15.5f
+            setTextColor(Color.parseColor("#C4B5FD"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val speakBtn = TextView(this).apply {
+            text = "⏹ Stop"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#6D28D9"))
+            }
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(8) }
+            setOnClickListener {
+                if (voiceHelper?.isSpeaking() == true) {
+                    stopSpeaking()
+                    text = "🔊 Sunen"
+                } else {
+                    speakHindi(bodyText)
+                    text = "⏹ Stop"
+                }
+            }
+        }
+
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#BE123C"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setOnClickListener {
+                stopSpeaking()
+                removePopup(stopAudio = true)
+            }
+        }
+
+        header.addView(titleView)
+        header.addView(speakBtn)
+        header.addView(closeBtn)
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        val voiceFocusBtn = TextView(this).apply {
+            text = "🎙️ Jo Bolu Padho"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#4F46E5"))
+            }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = dp(8) }
+            setOnClickListener { startVoiceCommandForScreen() }
+        }
+
+        val mainOnlyBtn = TextView(this).apply {
+            text = "📌 Sirf Main Padho"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#1E1B4B"))
+                setStroke(dp(1), Color.parseColor("#6366F1"))
+            }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onBubbleTapped("sirf main message ya mukhya baat 2 line me padho, baaki kuch mat padho") }
+        }
+
+        actionRow.addView(voiceFocusBtn)
+        actionRow.addView(mainOnlyBtn)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(250)
+            ).apply { topMargin = dp(10) }
+        }
+
+        val bodyView = TextView(this).apply {
+            text = bodyText
+            textSize = 16.5f
+            setLineSpacing(6f, 1.18f)
+            setTextColor(Color.parseColor("#F8FAFC"))
+        }
+        scroll.addView(bodyView)
+
+        container.addView(header)
+        container.addView(actionRow)
+        container.addView(scroll)
+
+        popupView = container
+        windowManager.addView(container, params)
+    }
+
+    private fun removePopup(stopAudio: Boolean = true) {
+        if (stopAudio) stopSpeaking()
+        popupView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+            popupView = null
+        }
+    }
+
+    private fun getCallReplyTemplate(): String {
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val isOwner = prefs.getBoolean("owner_mode", false)
+        val def = if (isOwner) {
+            "Namaste! LD Sir abhi busy hain, thodi der mein call karenge. — Hinata AI"
+        } else {
+            "Namaste! Main abhi busy hoon, thodi der mein call karunga."
+        }
+        return prefs.getString("call_reply_template", def)?.takeIf { it.isNotBlank() } ?: def
+    }
+
+    private fun handleIncomingOrMissedCallAlert(
+        callerName: String,
+        callerNumber: String,
+        isMissed: Boolean,
+        autoSmsSent: Boolean,
+        isSpam: Boolean,
+        spamReason: String
+    ) {
+        val speech = when {
+            isSpam && !isMissed -> "Savdhaan Sir! $callerName se suspected spam call aa raha hai. $spamReason. Dhyaan se uthaiye!"
+            isMissed && autoSmsSent -> "Sir, $callerName ka missed call tha. Maine auto SMS bhej diya hai."
+            isMissed -> "Sir, $callerName ka missed call aaya hai. Kya main WhatsApp ya SMS se reply bhej doon?"
+            else -> "Sir, $callerName ka call aa raha hai."
+        }
+        speakHindi(speech)
+
+        removePopup(stopAudio = false)
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            (dm.widthPixels * 0.90).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(76)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor(if (isSpam) "#2A0A14" else "#140D2B"))
+                setStroke(dp(2), Color.parseColor(if (isSpam) "#EF4444" else "#8B5CF6"))
+            }
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleView = TextView(this).apply {
+            text = when {
+                isSpam -> "⚠️ Suspected Spam Call"
+                isMissed -> "📵 Missed Call Alert"
+                else -> "📞 Incoming Call Alert"
+            }
+            textSize = 15f
+            setTextColor(Color.parseColor(if (isSpam) "#FCA5A5" else "#DDD6FE"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#334155"))
+            }
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { removePopup(stopAudio = true) }
+        }
+        header.addView(titleView)
+        header.addView(closeBtn)
+
+        val infoText = buildString {
+            append(callerName)
+            if (callerNumber.isNotEmpty() && callerNumber != callerName) append(" ($callerNumber)")
+            if (isSpam && spamReason.isNotEmpty()) append("\n⚠️ $spamReason")
+            if (autoSmsSent) append("\n✅ Auto-SMS bhej diya gaya hai.")
+        }
+        val infoView = TextView(this).apply {
+            text = infoText
+            textSize = 14.5f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, dp(10))
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val waBtn = TextView(this).apply {
+            text = "💬 WhatsApp"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#059669"))
+            }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener {
+                val digits = callerNumber.replace(Regex("[^0-9]"), "")
+                val waNum = if (digits.length == 10) "91$digits" else digits
+                val url = if (waNum.isNotEmpty()) {
+                    "https://wa.me/$waNum?text=${Uri.encode(getCallReplyTemplate())}"
+                } else {
+                    "https://wa.me/?text=${Uri.encode(getCallReplyTemplate())}"
+                }
+                val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try { startActivity(waIntent) } catch (_: Exception) {}
+                removePopup(stopAudio = true)
+            }
+        }
+
+        val smsBtn = TextView(this).apply {
+            text = "✉️ SMS Reply"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#6D28D9"))
+            }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener {
+                val msg = getCallReplyTemplate()
+                if (callerNumber.isNotEmpty()) {
+                    val smsUri = Uri.parse("smsto:${Uri.encode(callerNumber)}")
+                    val smsIntent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+                        putExtra("sms_body", msg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try { startActivity(smsIntent) } catch (_: Exception) {}
+                }
+                removePopup(stopAudio = true)
+            }
+        }
+
+        val spamBtn = TextView(this).apply {
+            text = "🚫 Spam"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#B91C1C"))
+            }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f)
+            setOnClickListener {
+                if (callerNumber.isNotEmpty()) {
+                    ScamDetector.markSpamNumber(this@BubbleService, callerNumber)
+                    speakHindi("Theek hai Sir, maine is number ko spam list mein daal diya hai.")
+                }
+                removePopup(stopAudio = false)
+            }
+        }
+
+        btnRow.addView(waBtn)
+        btnRow.addView(smsBtn)
+        if (callerNumber.isNotEmpty()) btnRow.addView(spamBtn)
+
+        container.addView(header)
+        container.addView(infoView)
+        container.addView(btnRow)
+
+        popupView = container
+        windowManager.addView(container, params)
+    }
+
+    private fun handleScamAlert(sender: String, reason: String, preview: String) {
+        val speech = "Savdhaan Sir! $sender se aaya yeh message scam ho sakta hai. $reason. Bank details, OTP ya UPI PIN bilkul share mat kijiye!"
+        speakHindi(speech)
+
+        removePopup(stopAudio = false)
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            (dm.widthPixels * 0.92).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(76)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#3B0A14"))
+                setStroke(dp(2), Color.parseColor("#EF4444"))
+            }
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleView = TextView(this).apply {
+            text = "🚨 SCAM / FRAUD ALERT"
+            textSize = 15.5f
+            setTextColor(Color.parseColor("#FECACA"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#7F1D1D"))
+            }
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { removePopup(stopAudio = true) }
+        }
+        header.addView(titleView)
+        header.addView(closeBtn)
+
+        val bodyView = TextView(this).apply {
+            text = "From: $sender\n⚠️ Khatra: $reason\n\n\"$preview\"\n\n❌ Koi OTP, PIN, Bank Detail ya link click mat kijiye!"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+
+        container.addView(header)
+        container.addView(bodyView)
+
+        popupView = container
+        windowManager.addView(container, params)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        removePopup(stopAudio = true)
+        try { speechRecognizer?.destroy() } catch (_: Exception) {}
+        voiceHelper?.shutdown()
+        bubbleView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+            bubbleView = null
+        }
+    }
+}

@@ -1,0 +1,460 @@
+package com.hinata.app
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.app.SearchManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private var voiceHelper: HinataVoiceHelper? = null
+    private val liveUpdateUrl = ""
+    private val localAssetUrl = "file:///android_asset/index.html"
+
+    inner class HinataBridge {
+        @JavascriptInterface
+        fun isAccessibilityEnabled(): Boolean = HinataAccessibilityService.instance != null
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            runOnUiThread { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+
+        @JavascriptInterface
+        fun getLastScreenText(): String = HinataAccessibilityService.lastExternalScreenText
+
+        @JavascriptInterface
+        fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
+
+        @JavascriptInterface
+        fun openOverlaySettings() {
+            runOnUiThread {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun startBubbleService() {
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, BubbleService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopBubbleService() {
+            runOnUiThread {
+                stopService(Intent(this@MainActivity, BubbleService::class.java))
+            }
+        }
+
+        @JavascriptInterface
+        fun setOwnerMode(enabled: Boolean) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("owner_mode", enabled)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun isOwnerMode(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("owner_mode", false)
+        }
+
+        @JavascriptInterface
+        fun isCallAssistantEnabled(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("call_assistant_enabled", false)
+        }
+
+        @JavascriptInterface
+        fun setCallAssistantEnabled(enabled: Boolean) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("call_assistant_enabled", enabled)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun isScamGuardEnabled(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("scam_guard_enabled", true)
+        }
+
+        @JavascriptInterface
+        fun setScamGuardEnabled(enabled: Boolean) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("scam_guard_enabled", enabled)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun isAutoSmsEnabled(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("call_auto_sms_enabled", false)
+        }
+
+        @JavascriptInterface
+        fun setAutoSmsEnabled(enabled: Boolean) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("call_auto_sms_enabled", enabled)
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun getCallReplyTemplate(): String {
+            val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            val isOwner = prefs.getBoolean("owner_mode", false)
+            val def = if (isOwner) {
+                "Namaste! LD Sir abhi busy hain, thodi der mein call karenge. — Hinata AI"
+            } else {
+                "Namaste! Main abhi busy hoon, thodi der mein call karunga."
+            }
+            return prefs.getString("call_reply_template", def)?.takeIf { it.isNotBlank() } ?: def
+        }
+
+        @JavascriptInterface
+        fun setCallReplyTemplate(msg: String) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("call_reply_template", msg.trim())
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun hasCallPermissions(): Boolean {
+            val req = listOf(
+                Manifest.permission.READ_PHONE_STATE,
+                Manifest.permission.READ_CALL_LOG,
+                Manifest.permission.RECEIVE_SMS
+            )
+            return req.all {
+                ContextCompat.checkSelfPermission(this@MainActivity, it) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+
+        @JavascriptInterface
+        fun requestCallPermissions() {
+            val req = arrayOf(
+                Manifest.permission.READ_PHONE_STATE,
+                Manifest.permission.READ_CALL_LOG,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.RECEIVE_SMS
+            )
+            runOnUiThread {
+                ActivityCompat.requestPermissions(this@MainActivity, req, 102)
+            }
+        }
+
+        @JavascriptInterface
+        fun saveApiKey(key: String) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("gemini_api_key", key.trim())
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun speakText(text: String) {
+            voiceHelper?.speak(text)
+        }
+
+        @JavascriptInterface
+        fun stopSpeaking() {
+            voiceHelper?.stop()
+        }
+
+        @JavascriptInterface
+        fun isSpeaking(): Boolean = voiceHelper?.isSpeaking() == true
+
+        @JavascriptInterface
+        fun playOnYouTube(query: String): Boolean {
+            val q = query.trim()
+            if (q.isEmpty()) return false
+            runOnUiThread {
+                try {
+                    val ytUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(q)
+                    val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse(ytUrl)).apply {
+                        setPackage("com.google.android.youtube")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(ytIntent)
+                } catch (_: Exception) {
+                    try {
+                        val webIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))
+                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        startActivity(webIntent)
+                    } catch (_: Exception) {}
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun searchPdfOnline(query: String): Boolean {
+            val q = query.trim()
+            if (q.isEmpty()) return false
+            runOnUiThread {
+                try {
+                    val url = "https://www.google.com/search?q=" + Uri.encode("filetype:pdf $q")
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {}
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun downloadFile(url: String, fileName: String): Boolean {
+            return try {
+                val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "hinata_file.pdf" }
+                val req = DownloadManager.Request(Uri.parse(url)).apply {
+                    setTitle(safeName)
+                    setDescription("Downloading via Hinata AI")
+                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+                }
+                val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                dm.enqueue(req)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun sendWhatsAppMessage(message: String): Boolean {
+            val msg = message.trim()
+            if (msg.isEmpty()) return false
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage("com.whatsapp")
+                        putExtra(Intent.EXTRA_TEXT, msg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    try {
+                        val url = "https://wa.me/?text=" + Uri.encode(msg)
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {}
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun playOnSpotify(query: String): Boolean {
+            val q = query.trim()
+            runOnUiThread {
+                if (q.isEmpty()) {
+                    openAppByName("spotify")
+                    return@runOnUiThread
+                }
+                try {
+                    val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                        setPackage("com.spotify.music")
+                        putExtra(SearchManager.QUERY, q)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(playIntent)
+                } catch (_: Exception) {
+                    try {
+                        val spIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("spotify:search:" + Uri.encode(q))
+                        ).apply {
+                            setPackage("com.spotify.music")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(spIntent)
+                    } catch (_: Exception) {
+                        try {
+                            val webIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://open.spotify.com/search/" + Uri.encode(q))
+                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                            startActivity(webIntent)
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun setFullVolume(): Boolean {
+            return try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, max, AudioManager.FLAG_SHOW_UI)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun getAvailableVoices(): String = voiceHelper?.getAvailableVoicesJson() ?: "[]"
+
+        @JavascriptInterface
+        fun setVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
+            voiceHelper?.setCustomVoiceConfig(voiceName, pitch, rate)
+        }
+
+        @JavascriptInterface
+        fun setGeminiVoice(voiceName: String) {
+            voiceHelper?.setGeminiVoice(voiceName)
+        }
+
+        @JavascriptInterface
+        fun openTtsSettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppByName(name: String): Boolean {
+            val n = name.lowercase().trim()
+            val pkg = when {
+                n.contains("youtube") -> "com.google.android.youtube"
+                n.contains("spotify") -> "com.spotify.music"
+                n.contains("whatsapp") -> "com.whatsapp"
+                n.contains("chrome") -> "com.android.chrome"
+                n.contains("gemini") -> "com.google.android.apps.bard"
+                n.contains("instagram") -> "com.instagram.android"
+                n.contains("map") -> "com.google.android.apps.maps"
+                n.contains("play store") -> "com.android.vending"
+                n.contains("setting") -> null
+                else -> null
+            }
+            return try {
+                runOnUiThread {
+                    if (n.contains("setting")) {
+                        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } else if (pkg != null) {
+                        val launch = packageManager.getLaunchIntentForPackage(pkg)
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(launch)
+                        }
+                    }
+                }
+                pkg != null || n.contains("setting")
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        voiceHelper = HinataVoiceHelper(this)
+
+        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val missing = perms.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), 101)
+        }
+
+        webView = WebView(this)
+        setContentView(webView)
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        webView.addJavascriptInterface(HinataBridge(), "AndroidBridge")
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true && view?.url != localAssetUrl) {
+                    view?.loadUrl(localAssetUrl)
+                }
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                runOnUiThread { request?.grant(request.resources) }
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript("(function(){ return window.handleAndroidBack ? window.handleAndroidBack() : false; })()") { res ->
+                    if (res != "true") {
+                        if (webView.canGoBack()) webView.goBack() else finish()
+                    }
+                }
+            }
+        })
+
+        webView.loadUrl(if (liveUpdateUrl.isNotBlank()) liveUpdateUrl else localAssetUrl)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        voiceHelper?.shutdown()
+    }
+}
