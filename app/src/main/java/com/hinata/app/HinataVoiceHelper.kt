@@ -111,6 +111,46 @@ class HinataVoiceHelper(private val context: Context, private val onStatus: ((St
         } catch (_: Exception) {}
     }
 
+    @Volatile
+    private var cachedLiveTtsModels: List<String>? = null
+
+    private fun discoverLiveTtsModels(apiKey: String): List<String> {
+        cachedLiveTtsModels?.let { if (it.isNotEmpty()) return it }
+        return try {
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey")
+                .get()
+                .build()
+            val respStr = httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                resp.body?.string()
+            } ?: return emptyList()
+            val arr = JSONObject(respStr).optJSONArray("models") ?: return emptyList()
+            val found = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val name = m.optString("name", "").removePrefix("models/")
+                val methods = m.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
+                if (name.contains("tts", ignoreCase = true) && methods.contains("generateContent")) {
+                    found.add(name)
+                }
+            }
+            val sorted = found.sortedByDescending {
+                when {
+                    it.contains("3.8-flash-tts") -> 100
+                    it.contains("3.8-flash-lite-tts") -> 90
+                    it.contains("3.1-flash-tts") -> 80
+                    it.contains("flash") -> 50
+                    else -> 10
+                }
+            }
+            if (sorted.isNotEmpty()) cachedLiveTtsModels = sorted
+            sorted
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun tryPlayGeminiTts(
         apiKey: String,
         voiceName: String,
@@ -119,10 +159,14 @@ class HinataVoiceHelper(private val context: Context, private val onStatus: ((St
         sid: Int
     ): String? {
         reportStatus("Loading Aoede voice...")
-        val ttsModels = listOf(
-            "gemini-2.5-flash-preview-tts",
-            "gemini-2.5-flash-tts"
+        val discovered = discoverLiveTtsModels(apiKey)
+        val fallbackList = listOf(
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.1-flash-tts-preview",
+            "gemini-2.5-flash-preview-tts"
         )
+        val ttsModels = (discovered + fallbackList).distinct()
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
         var lastError = "Network ya API error"
 
