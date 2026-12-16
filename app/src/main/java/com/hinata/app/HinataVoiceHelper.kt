@@ -96,9 +96,9 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
                     name.contains("hid") || name.contains("enb") || name.contains("male")
                 if (isFemale) score += 300
                 if (isMale && !isFemale) score -= 500
-                if (!v.isNetworkConnectionRequired && isFemale) score += 90
-                if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 60
-                else if (v.quality >= Voice.QUALITY_HIGH) score += 40
+                if (name.contains("hia") || name.contains("hie")) score += 120
+                if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 100
+                else if (v.quality >= Voice.QUALITY_HIGH) score += 60
                 score
             }
         ranked.firstOrNull()?.let { best ->
@@ -174,77 +174,131 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
     }
 
     private fun tryPlayGeminiTts(apiKey: String, voiceName: String, text: String, sid: Int): Boolean {
-        return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=$apiKey")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                connectTimeout = 7000
-                readTimeout = 14000
-                doOutput = true
-            }
-            val body = JSONObject().apply {
-                put("contents", JSONArray().put(JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().apply {
-                        put("text", "Read smoothly and naturally in one consistent, soft, warm Indian female voice without breaking or changing accent between Hindi and English words: $text")
+        val ttsModels = listOf(
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.1-flash-tts-preview",
+            "gemini-2.5-flash-preview-tts",
+            "gemini-2.5-flash-tts"
+        )
+        for (modelId in ttsModels) {
+            if (sessionCounter.get() != sid) return true
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 8000
+                    readTimeout = 20000
+                    doOutput = true
+                }
+                val body = JSONObject().apply {
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().apply {
+                            put("text", "Read smoothly and warmly in one consistent soft Indian female voice: $text")
+                        }))
                     }))
-                }))
-                put("generationConfig", JSONObject().apply {
-                    put("responseModalities", JSONArray().put("AUDIO"))
-                    put("speechConfig", JSONObject().apply {
-                        put("voiceConfig", JSONObject().apply {
-                            put("prebuiltVoiceConfig", JSONObject().apply {
-                                put("voiceName", voiceName)
+                    put("generationConfig", JSONObject().apply {
+                        put("responseModalities", JSONArray().put("AUDIO"))
+                        put("temperature", 1.0)
+                        put("speechConfig", JSONObject().apply {
+                            put("voiceConfig", JSONObject().apply {
+                                put("prebuiltVoiceConfig", JSONObject().apply {
+                                    put("voiceName", voiceName)
+                                })
                             })
                         })
                     })
-                })
-            }
-            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-            if (conn.responseCode !in 200..299) return false
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                if (conn.responseCode !in 200..299) {
+                    try { conn.disconnect() } catch (_: Exception) {}
+                    continue
+                }
 
-            val resp = conn.inputStream.bufferedReader().readText()
-            val json = JSONObject(resp)
-            val part = json.getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-                .getJSONObject(0)
-            val inlineData = part.optJSONObject("inlineData") ?: return false
-            val b64 = inlineData.optString("data", "")
-            if (b64.isBlank()) return false
-
-            val pcmBytes = Base64.decode(b64, Base64.DEFAULT)
-            val tmp = File(context.cacheDir, "hinata_gemini_tts.wav")
-            writeWavFile(tmp, pcmBytes, sampleRate = 24000, channels = 1, bitsPerSample = 16)
-
-            if (sessionCounter.get() != sid) return true
-
-            mainHandler.post {
-                try {
-                    tts?.stop()
-                    mediaPlayer?.release()
-                    mediaPlayer = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                        setDataSource(tmp.absolutePath)
-                        setOnCompletionListener { mp ->
-                            try { mp.release() } catch (_: Exception) {}
-                            if (mediaPlayer === mp) mediaPlayer = null
-                        }
-                        prepare()
-                        start()
+                val resp = conn.inputStream.bufferedReader().readText()
+                val json = JSONObject(resp)
+                val parts = json.getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                var inlineData: JSONObject? = null
+                for (i in 0 until parts.length()) {
+                    val p = parts.getJSONObject(i)
+                    val idata = p.optJSONObject("inlineData")
+                    if (idata != null && idata.optString("data", "").isNotBlank()) {
+                        inlineData = idata
+                        break
                     }
+                }
+                if (inlineData == null) continue
+
+                val b64 = inlineData.optString("data", "")
+                val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
+                val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                if (rawBytes.isEmpty()) continue
+
+                // Clean up older temp audio files
+                try {
+                    context.cacheDir.listFiles()?.filter { it.name.startsWith("hinata_tts_") }?.forEach { it.delete() }
                 } catch (_: Exception) {}
+
+                val tmp: File = when {
+                    mime.contains("mp3") || mime.contains("mpeg") -> {
+                        File(context.cacheDir, "hinata_tts_${sid}.mp3").also { f ->
+                            FileOutputStream(f).use { it.write(rawBytes) }
+                        }
+                    }
+                    mime.contains("ogg") || mime.contains("opus") -> {
+                        File(context.cacheDir, "hinata_tts_${sid}.ogg").also { f ->
+                            FileOutputStream(f).use { it.write(rawBytes) }
+                        }
+                    }
+                    mime.contains("wav") -> {
+                        File(context.cacheDir, "hinata_tts_${sid}.wav").also { f ->
+                            FileOutputStream(f).use { it.write(rawBytes) }
+                        }
+                    }
+                    else -> {
+                        val rateMatch = Regex("rate=(\d+)").find(mime)
+                        val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
+                        File(context.cacheDir, "hinata_tts_${sid}.wav").also { f ->
+                            writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
+                        }
+                    }
+                }
+
+                if (sessionCounter.get() != sid) return true
+
+                mainHandler.post {
+                    try {
+                        tts?.stop()
+                        mediaPlayer?.release()
+                        mediaPlayer = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                            setDataSource(tmp.absolutePath)
+                            setVolume(1.0f, 1.0f)
+                            setOnCompletionListener { mp ->
+                                try { mp.release() } catch (_: Exception) {}
+                                if (mediaPlayer === mp) mediaPlayer = null
+                            }
+                            prepare()
+                            start()
+                        }
+                    } catch (_: Exception) {}
+                }
+                return true
+            } catch (_: Exception) {
+                continue
             }
-            true
-        } catch (_: Exception) {
-            false
         }
+        return false
     }
 
     private fun writeWavFile(file: File, pcm: ByteArray, sampleRate: Int, channels: Int, bitsPerSample: Int) {

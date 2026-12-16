@@ -1283,10 +1283,51 @@
       return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
+    function devanagariToHinglish(text) {
+      if (!/[\u0900-\u097F]/.test(text)) return text;
+      const cons = {
+        'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'ng','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'ny',
+        'ट':'t','ठ':'th','ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh','न':'n',
+        'प':'p','फ':'ph','ब':'b','भ':'bh','म':'m','य':'y','र':'r','ल':'l','व':'v',
+        'श':'sh','ष':'sh','स':'s','ह':'h','क़':'q','ख़':'kh','ग़':'gh','ज़':'z','ड़':'r','ढ़':'rh','फ़':'f'
+      };
+      const indep = {
+        'अ':'a','आ':'aa','इ':'i','ई':'ee','उ':'u','ऊ':'oo','ए':'e','ऐ':'ai','ओ':'o','औ':'au','ऋ':'ri','अं':'an','अः':'ah'
+      };
+      const matra = {
+        'ा':'aa','ि':'i','ी':'ee','ु':'u','ू':'oo','े':'e','ै':'ai','ो':'o','ौ':'au','ृ':'ri','ं':'n','ँ':'n','ः':'h','्':''
+      };
+      const digits = {'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
+      return text.split(/(\s+)/).map(tok => {
+        if (!/[\u0900-\u097F]/.test(tok)) return tok;
+        let out = '';
+        for (let i = 0; i < tok.length; i++) {
+          const ch = tok[i];
+          const nx = tok[i + 1] || '';
+          if (digits[ch]) { out += digits[ch]; continue; }
+          if (ch === '।') { out += '.'; continue; }
+          if (indep[ch]) { out += indep[ch]; continue; }
+          if (cons[ch]) {
+            out += cons[ch];
+            if (matra[nx] !== undefined) {
+              out += matra[nx];
+              i++;
+            } else if (i < tok.length - 1 && (cons[nx] || indep[nx])) {
+              out += 'a';
+            }
+            continue;
+          }
+          if (matra[ch] !== undefined) { out += matra[ch]; continue; }
+          out += ch;
+        }
+        return out;
+      }).join('');
+    }
+
     function fallbackExtractPayload(raw, mode) {
       if (mode === 'whatsapp') {
-        const m = raw.match(/(?:message\s*karo\s*(?:ki)?|likho\s*(?:ki)?|bhejo\s*(?:ki)?|bol\s*do\s*(?:ki)?|ki)\s+(.+)$/i);
-        if (m && m[1]) return m[1].replace(/^mere\s+/i, '').trim();
+        const m = raw.match(/(?:message\s*karo\s*(?:ki)?|likho\s*(?:ki)?|bhejo\s*(?:ki)?|bol\s*do\s*(?:ki)?|bolo\s*(?:ki)?|kaho\s*(?:ki)?|मैसेज\s*(?:करो)?\s*(?:कि)?|लिखो\s*(?:कि)?|भेजो\s*(?:कि)?|बोलो\s*(?:कि)?|कहो\s*(?:कि)?|सेंड\s*(?:करो)?\s*(?:कि)?|\bki\b|कि)\s+(.+)$/i);
+        if (m && m[1]) return devanagariToHinglish(m[1].replace(/^(mere|मेरे)\s+/i, '').trim());
       }
       return raw
         .replace(/\b(hinata|heena|tum|aap|mere|meri|ek|do|is|iss|us|ye|yeh|woh|wo|jaake|jake|jakar|liye|usme|usmein|isme|ismein|aur|gemini|google|youtube|spotify|whatsapp|pe|par|se|ka|ke|ki|ko|me|mein|please|gaana|gana|song|music|video|videos|pdf|full|volume|on|karke|karo|kar|chalao|bajao|play|kholo|open|dikhao|search|download|chahiye|nikalo|batao|lagao|sunao)\b/gi, ' ')
@@ -1302,9 +1343,11 @@ Extract ONLY the exact clean song name, video name, PDF topic, or WhatsApp messa
 Examples:
 - "Hinata is YouTube pe jaake ye gaana search karo Mere Piya Ghar Aaye" -> {"action":"youtube","query":"Mere Piya Ghar Aaye","fullVolume":false}
 - "Hinata Spotify pe gaana play karo Mere Piya" -> {"action":"spotify","query":"Mere Piya","fullVolume":false}
-- "Hinata WhatsApp open karo aur Abbu ko message karo ki Abbu kahan hai" -> {"action":"whatsapp","query":"अब्बू आप कहां हो?","fullVolume":false}
+IMPORTANT FOR WHATSAPP: Always write the WhatsApp "query" message in Roman Hinglish (English alphabet letters, Hindi words — NEVER Devanagari script), e.g.:
+- "Hinata WhatsApp open karo aur Abbu ko message karo ki Abbu kahan hai" -> {"action":"whatsapp","query":"Abbu aap kahan ho?","fullVolume":false}
+- "WhatsApp ओपन करो और मेरे बाबा जान को बोलो कि मैं 10:00 बजे खाना खाने आऊंगा" -> {"action":"whatsapp","query":"Baba jaan main 10:00 baje khana khane aaunga","fullVolume":false}
 Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|none","query":"clean text","fullVolume":false}`;
-      for (const m of ['gemini-2.5-flash-lite', 'gemini-2.5-flash']) {
+      for (const m of ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash']) {
         try {
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
             method: 'POST',
@@ -1328,7 +1371,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
-        /(spotify|स्पॉटिफाई|youtube|यूट्यूब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|kholo|open karo|on karo|on karke|chalao|bajao|play|प्ले|download|message karo|gaana|गाना)/i.test(l);
+        /(spotify|स्पॉटिफाई|youtube|यूट्यूब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना)/i.test(l);
       if (!looksLikeAction) return false;
 
       if (wantsFullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
@@ -1349,7 +1392,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
         if (/(spotify|स्पॉटिफाई)/i.test(l) || (/(gaana|गाना|song|music)/i.test(l) && /(search|bajao|chalao|play|सर्च)/i.test(l))) {
           action = 'spotify';
           cleanQuery = fallbackExtractPayload(raw, 'spotify');
-        } else if (/(whatsapp|व्हाट्सएप)/i.test(l) && /(message|likho|bhejo|msg)/i.test(l)) {
+        } else if (/(whatsapp|व्हाट्सएप)/i.test(l) && /(message|likho|bhejo|msg|bolo|kaho|bol do|send|मैसेज|लिखो|भेजो|बोलो|कहो|सेंड|कि|\bki\b)/i.test(l)) {
           action = 'whatsapp';
           cleanQuery = fallbackExtractPayload(raw, 'whatsapp');
         } else if (/(youtube|यूट्यूब)/i.test(l)) {
@@ -1360,7 +1403,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
           cleanQuery = fallbackExtractPayload(raw, 'pdf') || 'study notes';
         } else if (wantsFullVolume) {
           action = 'volume';
-        } else if (/(whatsapp|chrome|gemini|spotify|instagram|maps|play store|settings)/i.test(l) && /(kholo|open|on karo|chalu|खोलो)/i.test(l)) {
+        } else if (/(whatsapp|व्हाट्सएप|chrome|क्रोम|gemini|spotify|स्पॉटिफाई|instagram|इंस्टाग्राम|maps|play store|settings|सेटिंग)/i.test(l) && /(kholo|open|on karo|chalu|खोलो|खोल|ओपन)/i.test(l)) {
           action = 'open_app';
           cleanQuery = l;
         }
@@ -1377,10 +1420,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
         }
       }
 
-      if (action === 'whatsapp' && cleanQuery) {
-        if (window.AndroidBridge && typeof window.AndroidBridge.sendWhatsAppMessage === 'function') {
+      if (action === 'whatsapp') {
+        if (cleanQuery) cleanQuery = devanagariToHinglish(cleanQuery);
+        if (cleanQuery && window.AndroidBridge && typeof window.AndroidBridge.sendWhatsAppMessage === 'function') {
           window.AndroidBridge.sendWhatsAppMessage(cleanQuery);
-          addBubble('Hinata', `${prefix}WhatsApp khol diya hai — bas contact chunein, message me sirf <strong>"${escapeHtml(cleanQuery)}"</strong> likha aayega!`);
+          addBubble('Hinata', `${prefix}WhatsApp khol diya hai — bas contact chunein, message me <strong>"${escapeHtml(cleanQuery)}"</strong> pehle se type rahega!`);
+          return true;
+        } else if (window.AndroidBridge && typeof window.AndroidBridge.openAppByName === 'function') {
+          window.AndroidBridge.openAppByName('whatsapp');
+          addBubble('Hinata', `${prefix}WhatsApp khol diya hai!`);
           return true;
         }
       }
