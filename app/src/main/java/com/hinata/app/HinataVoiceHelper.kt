@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +27,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-class HinataVoiceHelper(private val context: Context) {
+class HinataVoiceHelper(private val context: Context, private val onStatus: ((String) -> Unit)? = null) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionCounter = AtomicInteger(0)
@@ -35,9 +36,9 @@ class HinataVoiceHelper(private val context: Context) {
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
         .build()
 
     private val cacheDir: File by lazy {
@@ -47,14 +48,18 @@ class HinataVoiceHelper(private val context: Context) {
     fun getAvailableVoicesJson(): String = "[]"
 
     fun setCustomVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
-        // Locked to Gemini soft female voice (Aoede); no robotic offline fallback.
+        // Locked to Gemini Aoede female voice.
     }
 
     fun setGeminiVoice(voiceName: String) {
-        context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("gemini_tts_voice", voiceName.trim())
-            .apply()
+        // Locked to Aoede.
+    }
+
+    private fun reportStatus(msg: String, toast: Boolean = false) {
+        mainHandler.post {
+            onStatus?.invoke(msg)
+            if (toast) Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun speak(rawText: String) {
@@ -63,14 +68,16 @@ class HinataVoiceHelper(private val context: Context) {
 
         val prefs = context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val geminiKey = prefs.getString("gemini_api_key", "")?.trim() ?: ""
-        if (geminiKey.isEmpty()) return
+        if (geminiKey.isEmpty()) {
+            reportStatus("Voice Error: API Key missing in Settings", toast = true)
+            return
+        }
 
         val geminiVoice = "Aoede"
         val sid = sessionCounter.incrementAndGet()
         val spokenText = clean.take(900)
 
         scope.launch {
-            // Instant 0ms playback if this exact phrase was already generated recently
             val cacheKey = "${geminiVoice}_${spokenText.hashCode()}"
             val cachedFile = findCachedAudio(cacheKey)
             if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 100) {
@@ -80,7 +87,10 @@ class HinataVoiceHelper(private val context: Context) {
                 return@launch
             }
 
-            tryPlayGeminiTts(geminiKey, geminiVoice, spokenText, cacheKey, sid)
+            val err = tryPlayGeminiTts(geminiKey, geminiVoice, spokenText, cacheKey, sid)
+            if (err != null && sessionCounter.get() == sid) {
+                reportStatus("Voice Error: $err", toast = true)
+            }
         }
     }
 
@@ -95,8 +105,8 @@ class HinataVoiceHelper(private val context: Context) {
     private fun trimCache() {
         try {
             val files = cacheDir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
-            if (files.size > 12) {
-                files.drop(12).forEach { it.delete() }
+            if (files.size > 15) {
+                files.drop(15).forEach { it.delete() }
             }
         } catch (_: Exception) {}
     }
@@ -107,107 +117,136 @@ class HinataVoiceHelper(private val context: Context) {
         text: String,
         cacheKey: String,
         sid: Int
-    ): Boolean {
-        // Proven crystal-clear model first so there is zero 10-20s delay
+    ): String? {
+        reportStatus("Loading Aoede voice...")
         val ttsModels = listOf(
             "gemini-2.5-flash-preview-tts",
             "gemini-2.5-flash-tts"
         )
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
+        var lastError = "Network ya API error"
 
         for (modelId in ttsModels) {
-            if (sessionCounter.get() != sid) return true
-            try {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
-                val bodyJson = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray().put(JSONObject().apply {
-                            put("text", "Read clearly and steadily in your normal gentle female voice: $text")
+            if (sessionCounter.get() != sid) return null
+            for (includeTemp in listOf(true, false)) {
+                if (sessionCounter.get() != sid) return null
+                try {
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
+                    val bodyJson = JSONObject().apply {
+                        put("contents", JSONArray().put(JSONObject().apply {
+                            put("role", "user")
+                            put("parts", JSONArray().put(JSONObject().apply {
+                                put("text", "Read clearly and steadily in your normal gentle female voice: $text")
+                            }))
                         }))
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        put("responseModalities", JSONArray().put("AUDIO"))
-                        put("temperature", 1.0)
-                        put("speechConfig", JSONObject().apply {
-                            put("voiceConfig", JSONObject().apply {
-                                put("prebuiltVoiceConfig", JSONObject().apply {
-                                    put("voiceName", voiceName)
+                        put("generationConfig", JSONObject().apply {
+                            put("responseModalities", JSONArray().put("AUDIO"))
+                            if (includeTemp) put("temperature", 1.0)
+                            put("speechConfig", JSONObject().apply {
+                                put("voiceConfig", JSONObject().apply {
+                                    put("prebuiltVoiceConfig", JSONObject().apply {
+                                        put("voiceName", voiceName)
+                                    })
                                 })
                             })
                         })
-                    })
-                }.toString()
+                    }.toString()
 
-                val request = Request.Builder()
-                    .url(url)
-                    .post(bodyJson.toRequestBody(jsonMedia))
-                    .build()
+                    val request = Request.Builder()
+                        .url(url)
+                        .post(bodyJson.toRequestBody(jsonMedia))
+                        .build()
 
-                val respStr = httpClient.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    resp.body?.string()
-                } ?: continue
+                    var code = 0
+                    val respStr = httpClient.newCall(request).execute().use { resp ->
+                        code = resp.code
+                        if (!resp.isSuccessful) {
+                            lastError = when (code) {
+                                429 -> "Free TTS quota limit (429) — 1 min baad try karein"
+                                403, 401 -> "API Key invalid ($code)"
+                                404 -> "Model $modelId not found (404)"
+                                else -> "HTTP $code"
+                            }
+                            return@use null
+                        }
+                        resp.body?.string()
+                    }
 
-                if (sessionCounter.get() != sid) return true
-
-                val json = JSONObject(respStr)
-                val parts = json.getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                var inlineData: JSONObject? = null
-                for (i in 0 until parts.length()) {
-                    val p = parts.getJSONObject(i)
-                    val idata = p.optJSONObject("inlineData")
-                    if (idata != null && idata.optString("data", "").isNotBlank()) {
-                        inlineData = idata
+                    if (respStr == null) {
+                        // Only retry without temperature if HTTP 400
+                        if (code == 400 && includeTemp) continue
                         break
                     }
+
+                    if (sessionCounter.get() != sid) return null
+
+                    val json = JSONObject(respStr)
+                    val candidates = json.optJSONArray("candidates") ?: continue
+                    if (candidates.length() == 0) continue
+                    val parts = candidates.getJSONObject(0)
+                        .optJSONObject("content")
+                        ?.optJSONArray("parts") ?: continue
+
+                    var inlineData: JSONObject? = null
+                    for (i in 0 until parts.length()) {
+                        val p = parts.getJSONObject(i)
+                        val idata = p.optJSONObject("inlineData")
+                        if (idata != null && idata.optString("data", "").isNotBlank()) {
+                            inlineData = idata
+                            break
+                        }
+                    }
+                    if (inlineData == null) {
+                        lastError = "No audio data returned"
+                        break
+                    }
+
+                    val b64 = inlineData.optString("data", "")
+                    val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
+                    val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                    if (rawBytes.isEmpty()) {
+                        lastError = "Empty audio bytes"
+                        break
+                    }
+
+                    trimCache()
+
+                    val outFile: File = when {
+                        mime.contains("mp3") || mime.contains("mpeg") -> {
+                            File(cacheDir, "$cacheKey.mp3").also { f ->
+                                FileOutputStream(f).use { it.write(rawBytes) }
+                            }
+                        }
+                        mime.contains("ogg") || mime.contains("opus") -> {
+                            File(cacheDir, "$cacheKey.ogg").also { f ->
+                                FileOutputStream(f).use { it.write(rawBytes) }
+                            }
+                        }
+                        mime.contains("wav") -> {
+                            File(cacheDir, "$cacheKey.wav").also { f ->
+                                FileOutputStream(f).use { it.write(rawBytes) }
+                            }
+                        }
+                        else -> {
+                            val rateMatch = Regex("rate=(\\d+)").find(mime)
+                            val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
+                            File(cacheDir, "$cacheKey.wav").also { f ->
+                                writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
+                            }
+                        }
+                    }
+
+                    if (sessionCounter.get() == sid) {
+                        playAudioFile(outFile, sid)
+                    }
+                    return null
+                } catch (e: Exception) {
+                    lastError = e.javaClass.simpleName + ": " + (e.message?.take(40) ?: "error")
+                    break
                 }
-                if (inlineData == null) continue
-
-                val b64 = inlineData.optString("data", "")
-                val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
-                val rawBytes = Base64.decode(b64, Base64.DEFAULT)
-                if (rawBytes.isEmpty()) continue
-
-                trimCache()
-
-                val outFile: File = when {
-                    mime.contains("mp3") || mime.contains("mpeg") -> {
-                        File(cacheDir, "$cacheKey.mp3").also { f ->
-                            FileOutputStream(f).use { it.write(rawBytes) }
-                        }
-                    }
-                    mime.contains("ogg") || mime.contains("opus") -> {
-                        File(cacheDir, "$cacheKey.ogg").also { f ->
-                            FileOutputStream(f).use { it.write(rawBytes) }
-                        }
-                    }
-                    mime.contains("wav") -> {
-                        File(cacheDir, "$cacheKey.wav").also { f ->
-                            FileOutputStream(f).use { it.write(rawBytes) }
-                        }
-                    }
-                    else -> {
-                        val rateMatch = Regex("rate=(\\d+)").find(mime)
-                        val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
-                        File(cacheDir, "$cacheKey.wav").also { f ->
-                            writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
-                        }
-                    }
-                }
-
-                if (sessionCounter.get() == sid) {
-                    playAudioFile(outFile, sid)
-                }
-                return true
-            } catch (_: Exception) {
-                continue
             }
         }
-        return false
+        return lastError
     }
 
     private fun playAudioFile(file: File, sid: Int) {
@@ -228,15 +267,19 @@ class HinataVoiceHelper(private val context: Context) {
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
                     }
-                    setOnErrorListener { mp, _, _ ->
+                    setOnErrorListener { mp, what, extra ->
+                        reportStatus("Voice Player Error ($what/$extra)", toast = true)
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
                         true
                     }
                     prepare()
                     start()
+                    reportStatus("Speaking (Aoede)...")
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                reportStatus("Voice Play Error: ${e.message?.take(35)}", toast = true)
+            }
         }
     }
 

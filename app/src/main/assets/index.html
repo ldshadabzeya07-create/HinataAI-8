@@ -909,6 +909,10 @@
       }, 200);
     }
 
+    window.onHinataVoiceStatus = function(msg) {
+      if (voiceStatus && msg) voiceStatus.textContent = msg;
+    };
+
     function speakText(text) { return speak(text); }
 
     function speak(text, btnEl) {
@@ -918,6 +922,9 @@
       if (!clean) return;
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
+          if (savedApiKey && typeof window.AndroidBridge.saveApiKey === 'function') {
+            window.AndroidBridge.saveApiKey(savedApiKey);
+          }
           window.AndroidBridge.speakText(clean);
           startSpeakingAnimationWatcher();
           return;
