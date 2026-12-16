@@ -292,6 +292,7 @@ class BubbleService : Service() {
             "Read ONLY the main visible foreground content (like the main message, article, or price) in 2 to 3 very short, simple Hindi sentences (max 35 words, Devanagari script). Ignore navigation bars, menus, buttons, timestamps, and sidebars."
         }
 
+        val strictRule = "STRICT RULE: NEVER read time, battery percentage, Wi-Fi speed, status bar icons, or unrelated buttons. If the user asks for a specific part/topic, read ONLY that exact part in 2-4 crisp lines."
         val prompt = "$prefixRule write ONLY in smooth, natural Hindi (Devanagari) without any English markdown or symbols. $focusRule\n\nVisible Screen Text:\n$screenTxt"
 
         for (model in models) {
@@ -418,37 +419,20 @@ class BubbleService : Service() {
         }
 
         val voiceFocusBtn = TextView(this).apply {
-            text = "🎙️ Jo Bolu Padho"
-            textSize = 12.5f
+            text = "🎙️ Speak"
+            textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#4F46E5"))
+                setColor(Color.parseColor("#6D28D9"))
             }
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(14), dp(9), dp(14), dp(9))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { rightMargin = dp(8) }
             setOnClickListener { startVoiceCommandForScreen() }
         }
 
-        val mainOnlyBtn = TextView(this).apply {
-            text = "📌 Sirf Main Padho"
-            textSize = 12.5f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#1E1B4B"))
-                setStroke(dp(1), Color.parseColor("#6366F1"))
-            }
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { onBubbleTapped("sirf main message ya mukhya baat 2 line me padho, baaki kuch mat padho") }
-        }
-
         actionRow.addView(voiceFocusBtn)
-        actionRow.addView(mainOnlyBtn)
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(

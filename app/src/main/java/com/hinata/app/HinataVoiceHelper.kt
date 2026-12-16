@@ -162,7 +162,7 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
         val sid = sessionCounter.incrementAndGet()
         if (geminiKey.isNotEmpty() && geminiVoice != "OFFLINE_ONLY") {
             thread {
-                val ok = tryPlayGeminiTts(geminiKey, geminiVoice, clean.take(450), sid)
+                val ok = tryPlayGeminiTts(geminiKey, geminiVoice, clean.take(900), sid)
                 if (!ok && sessionCounter.get() == sid) {
                     speakViaAndroidTts(clean, sid)
                 }
@@ -186,7 +186,7 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
             val body = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().apply {
-                        put("text", "Speak softly, warmly, and clearly in a gentle female personal assistant voice: $text")
+                        put("text", "Read smoothly and naturally in one consistent, soft, warm Indian female voice without breaking or changing accent between Hindi and English words: $text")
                     }))
                 }))
                 put("generationConfig", JSONObject().apply {
@@ -232,6 +232,10 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
                                 .build()
                         )
                         setDataSource(tmp.absolutePath)
+                        setOnCompletionListener { mp ->
+                            try { mp.release() } catch (_: Exception) {}
+                            if (mediaPlayer === mp) mediaPlayer = null
+                        }
                         prepare()
                         start()
                     }
@@ -283,7 +287,7 @@ class HinataVoiceHelper(private val context: Context) : TextToSpeech.OnInitListe
 
     private fun speakViaAndroidTts(clean: String, sid: Int) {
         if (!ready) return
-        val chunks = splitIntoChunks(clean, maxLen = 280)
+        val chunks = splitIntoChunks(clean, maxLen = 3500)
         if (chunks.isEmpty()) return
 
         mainHandler.post {

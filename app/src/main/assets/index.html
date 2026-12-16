@@ -155,6 +155,10 @@
       transform: translate3d(0, 0, 0) scale(1) rotateX(0deg);
       opacity: 1;
     }
+    .hinata-3d-cutout {
+      -webkit-mask-image: radial-gradient(ellipse 76% 80% at 50% 45%, #000 54%, transparent 98%);
+      mask-image: radial-gradient(ellipse 76% 80% at 50% 45%, #000 54%, transparent 98%);
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex justify-center">
@@ -227,6 +231,8 @@
           <img id="hinataImgIdle" src="hinata_avatar.jpg" alt="Hinata AI" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-150 opacity-100" />
           <img id="hinataImgSpeak" src="hinata_speak.jpg" alt="Hinata Speaking" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-100 opacity-0" />
           <img id="hinataImgThink" src="hinata_think.jpg" alt="Hinata Thinking" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-200 opacity-0" />
+          <img id="hinataImgMouth" src="hinata_talk_mouth.jpg" alt="Hinata Mouth" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-75 opacity-0" />
+          <img id="hinataImgShy" src="hinata_shy.jpg" alt="Hinata Shy" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-300 opacity-0" />
           <div class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#0d081d] via-[#0d081d]/75 to-transparent"></div>
           <div class="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/65 border border-violet-400/30">
             <div class="flex items-end gap-[2px] h-3.5">
@@ -429,39 +435,27 @@
       </div>
     </main>
 
-    <!-- 3D Pop-Out 75% Screen Hinata + 25% Transparent JARVIS HUD -->
-    <div id="hinataStage3D" class="stage-hidden absolute inset-0 z-40 flex flex-col justify-between px-3 pt-2 pb-2 bg-[#060312]/80 backdrop-blur-md">
-      <!-- Top 75%: 3D Hologram Hinata -->
-      <div id="hinataCard3D" class="relative w-full h-[72dvh] rounded-3xl bg-[radial-gradient(circle_at_50%_30%,rgba(139,92,246,0.28),rgba(13,8,29,0.92))] border border-violet-400/40 shadow-[0_20px_70px_rgba(139,92,246,0.4)] overflow-hidden flex flex-col">
-        <div class="hinata-holo-ring pointer-events-none absolute -inset-12 rounded-full border border-dashed border-violet-400/25"></div>
-        <div class="hinata-holo-ring-rev pointer-events-none absolute inset-4 rounded-3xl border border-indigo-400/20"></div>
-
-        <div class="relative z-10 flex items-center justify-between px-4 pt-3">
-          <div class="flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 border border-violet-400/30">
-            <div class="flex items-end gap-[2px] h-3.5">
-              <span class="holo-eq-bar"></span>
-              <span class="holo-eq-bar"></span>
-              <span class="holo-eq-bar"></span>
-              <span class="holo-eq-bar"></span>
-              <span class="holo-eq-bar"></span>
-            </div>
-            <span id="stageStateLabel" class="text-[11px] font-semibold text-violet-200">Hinata Live</span>
-          </div>
-          <button id="dismissStageBtn" type="button" class="px-3 py-1.5 rounded-full bg-slate-900/85 hover:bg-slate-800 border border-violet-400/35 text-xs font-semibold text-slate-100 cursor-pointer">
-            ✕ Baith Jao
+    <!-- 3D Pop-Out 75% Screen Hinata (Transparent Floating) + 25% Transparent JARVIS HUD -->
+    <div id="hinataStage3D" class="stage-hidden absolute inset-0 z-40 flex flex-col justify-between px-3 pt-2 pb-2 bg-[#060312]/78 backdrop-blur-md">
+      <!-- Top 75%: Transparent 3D Floating Hinata (No Square Box) -->
+      <div id="hinataCard3D" class="relative w-full h-[72dvh] bg-transparent border-0 shadow-none overflow-visible flex flex-col">
+        <div class="relative z-10 flex items-center justify-end px-2 pt-2">
+          <button id="dismissStageBtn" type="button" aria-label="Close" class="w-9 h-9 rounded-full bg-black/55 hover:bg-rose-600/80 border border-white/20 text-white text-sm font-bold flex items-center justify-center cursor-pointer">
+            ✕
           </button>
         </div>
 
         <div class="relative flex-1 w-full overflow-hidden">
-          <img id="stageImgIdle" src="hinata_avatar.jpg" alt="Hinata AI" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-150 opacity-100" />
-          <img id="stageImgSpeak" src="hinata_speak.jpg" alt="Hinata Speaking" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-100 opacity-0" />
-          <img id="stageImgThink" src="hinata_think.jpg" alt="Hinata Thinking" class="hinata-holo-img absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-200 opacity-0" />
-          <div class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#060312]/90 via-[#060312]/40 to-transparent"></div>
+          <img id="stageImgIdle" src="hinata_avatar.jpg" alt="Hinata AI" class="hinata-holo-img hinata-3d-cutout absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-150 opacity-100" />
+          <img id="stageImgSpeak" src="hinata_speak.jpg" alt="Hinata Speaking" class="hinata-holo-img hinata-3d-cutout absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-100 opacity-0" />
+          <img id="stageImgThink" src="hinata_think.jpg" alt="Hinata Thinking" class="hinata-holo-img hinata-3d-cutout absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-200 opacity-0" />
+          <img id="stageImgMouth" src="hinata_talk_mouth.jpg" alt="Hinata Mouth" class="hinata-holo-img hinata-3d-cutout absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-75 opacity-0" />
+          <img id="stageImgShy" src="hinata_shy.jpg" alt="Hinata Shy" class="hinata-holo-img hinata-3d-cutout absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-300 opacity-0" />
         </div>
       </div>
 
-      <!-- Bottom 25%: Transparent Iron Man / JARVIS Scrolling HUD Text -->
-      <div class="relative w-full h-[25dvh] flex flex-col justify-between pt-2 pb-1 px-1 bg-transparent">
+      <!-- Bottom 25%: Transparent Iron Man / JARVIS Scrolling HUD Text + Single Speak Button -->
+      <div class="relative w-full h-[25dvh] flex flex-col justify-between pt-1 pb-1 px-1 bg-transparent">
         <div id="jarvisHudScroll" class="flex-1 overflow-y-auto px-2 py-1 space-y-1.5 scroll-smooth">
           <div id="jarvisUserLine" class="hidden text-[11px] font-medium text-indigo-300/90 tracking-wide drop-shadow-[0_0_6px_rgba(129,140,248,0.6)]"></div>
           <div id="stageCaption" class="text-[14px] leading-relaxed font-medium text-violet-50 drop-shadow-[0_0_10px_rgba(167,139,250,0.7)]">
@@ -469,12 +463,9 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-center gap-2.5 pt-1">
-          <button id="stageMicBtn" type="button" class="flex-1 py-2 rounded-full bg-violet-600/80 hover:bg-violet-500 border border-violet-300/35 text-white text-xs font-semibold backdrop-blur-md shadow-[0_0_18px_rgba(139,92,246,0.45)] cursor-pointer">
-            🎙️ Boliye (Mic)
-          </button>
-          <button id="stageStopBtn" type="button" class="px-4 py-2 rounded-full bg-rose-600/75 hover:bg-rose-500 border border-rose-300/30 text-white text-xs font-semibold backdrop-blur-md cursor-pointer">
-            ⏹ Stop
+        <div class="flex items-center justify-center pt-1">
+          <button id="stageMicBtn" type="button" class="px-8 py-2.5 rounded-full bg-violet-600/85 hover:bg-violet-500 border border-violet-300/40 text-white text-xs font-semibold backdrop-blur-md shadow-[0_0_20px_rgba(139,92,246,0.5)] cursor-pointer">
+            Speak
           </button>
         </div>
       </div>
@@ -812,19 +803,25 @@
       setAvatarState('idle');
     });
 
+    const hinataImgMouth = document.getElementById('hinataImgMouth');
+    const hinataImgShy = document.getElementById('hinataImgShy');
+    const stageImgMouth = document.getElementById('stageImgMouth');
+    const stageImgShy = document.getElementById('stageImgShy');
+
     function showHinataPose(pose) {
-      if (hinataImgIdle && hinataImgSpeak && hinataImgThink) {
-        hinataImgIdle.style.opacity = pose === 'idle' ? '1' : '0';
-        hinataImgSpeak.style.opacity = pose === 'speak' ? '1' : '0';
-        hinataImgThink.style.opacity = pose === 'think' ? '1' : '0';
-      }
-      if (stageImgIdle && stageImgSpeak && stageImgThink) {
-        stageImgIdle.style.opacity = pose === 'idle' ? '1' : '0';
-        stageImgSpeak.style.opacity = pose === 'speak' ? '1' : '0';
-        stageImgThink.style.opacity = pose === 'think' ? '1' : '0';
-      }
+      const setSet = (idle, speak, think, mouth, shy) => {
+        if (!idle || !speak || !think) return;
+        idle.style.opacity = pose === 'idle' ? '1' : '0';
+        speak.style.opacity = pose === 'speak' ? '1' : '0';
+        think.style.opacity = pose === 'think' ? '1' : '0';
+        if (mouth) mouth.style.opacity = pose === 'mouth' ? '1' : '0';
+        if (shy) shy.style.opacity = pose === 'shy' ? '1' : '0';
+      };
+      setSet(hinataImgIdle, hinataImgSpeak, hinataImgThink, hinataImgMouth, hinataImgShy);
+      setSet(stageImgIdle, stageImgSpeak, stageImgThink, stageImgMouth, stageImgShy);
     }
 
+    let speakTickCount = 0;
     function setAvatarState(state) {
       if (lipSyncTimer) { clearInterval(lipSyncTimer); lipSyncTimer = null; }
       orbBtn.classList.remove('avatar-speaking', 'avatar-thinking', 'avatar-happy', 'avatar-listening');
@@ -835,11 +832,21 @@
         if (avatarStatePill) avatarStatePill.textContent = 'Speaking...';
         if (stageStateLabel) stageStateLabel.textContent = 'Speaking...';
         lipOpen = true;
-        showHinataPose('speak');
+        speakTickCount = 0;
+        showHinataPose('mouth');
         lipSyncTimer = setInterval(() => {
-          lipOpen = !lipOpen;
-          showHinataPose(lipOpen ? 'speak' : 'idle');
-        }, 260);
+          speakTickCount++;
+          // Gentle natural gesture once every ~3.2s; shy smile ONLY during personal/emotional conversation
+          const mod = speakTickCount % 32;
+          if (mod >= 12 && mod <= 15) {
+            showHinataPose('speak');
+          } else if (window.__hinataEmotionalTurn && mod >= 26 && mod <= 30) {
+            showHinataPose('shy');
+          } else {
+            lipOpen = !lipOpen;
+            showHinataPose(lipOpen ? 'mouth' : 'idle');
+          }
+        }, 240);
       } else if (state === 'thinking') {
         orbBtn.classList.add('avatar-thinking');
         if (hinataStage3D) hinataStage3D.classList.add('avatar-thinking');
@@ -1475,15 +1482,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
         }
         const askedBusiness = ownerUnlocked && /(business|ld prime|nuts|kaju|cashew|badam|almond|kishmish|raisin|pouch|sticker|kirana|margin|profit|fssai|batch|budget|dhaka|motihari|dukandar|shop)/i.test(clean);
         const bizCtx = askedBusiness ? ` Business context (use ONLY because user asked about business): ${atob(SECRET_BIZ_B64)}` : '';
-        const personaStyle = hinataMood === 'girlfriend'
-          ? 'Talk like a sweet, affectionate, caring anime girlfriend who adores LD Sir and chats warmly with light teasing.'
-          : 'Talk like a fun, playful, slightly flirty best friend chatting casually with LD Sir.';
-        const paBehavior = `Act like a real, warm, proactive human Personal Assistant (PA):
-- When the user asks you to search, find, or inspect something (text, topic, or an attached file), present the key findings clearly first and then naturally offer PA help—e.g. "Sir, maine yeh details nikal li hain—kya aap khud padhenge ya main aapko padh kar suna doon?" or "Sir, is file/topic ke mukhya points yeh hain; agar kuch important samjhana ho to bataiye, main short mein samjha deti hoon."
-- Keep normal greetings ("Hi", "Hello") brief and warm without over-explaining.`;
+        const isEmotionalTopic = /(dil|pyar|love|miss|yaad|udaas|sad|tired|thak|akela|lonely|tension|stress|mood|hurt|bura lag|khush|happy moment|birthday|jaan|baby|babu|sweetheart|care|emotional|feeling|personal|gf|girlfriend|dost)/i.test(clean);
+        window.__hinataEmotionalTurn = Boolean(ownerUnlocked && isEmotionalTopic);
+        const personaStyle = isEmotionalTopic
+          ? (hinataMood === 'girlfriend'
+              ? 'The user is sharing something personal or emotional: respond with genuine warmth, gentle care, and sweet affection appropriate to a close companion.'
+              : 'The user is sharing something personal or emotional: respond like a warm, supportive, caring close friend.')
+          : 'CRITICAL TONE RULE: The user is having a normal/practical conversation (task, question, greeting, study, or command). Keep your tone natural, clear, polite, friendly, and grounded—DO NOT be overly emotional, romantic, clingy, or dramatic, and avoid unnecessary heart/kiss emojis. Save deep emotion ONLY for personal or emotional topics.';
+        const paBehavior = `Act like a smart, natural, human-like Personal Assistant (PA):
+- Match your emotional depth strictly to the user's message: normal questions/commands get a crisp, helpful, friendly answer; only personal/emotional talks get deeper warmth and emotional care.
+- When the user asks you to search, find, or inspect something (text, topic, or an attached file), present the key findings clearly first and then naturally offer PA help—e.g. "Sir, maine yeh details nikal li hain—kya aap khud padhenge ya main aapko padh kar suna doon?"
+- Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you opened Spotify/YouTube/WhatsApp or changed phone volume unless you actually did it. Answer in simple, natural Hindi/Hinglish.`
-          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in simple Hindi/Hinglish. Memories: ${buildMemoryContext()}.`;
+          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you opened Spotify/YouTube/WhatsApp or changed phone volume unless you actually did it. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
+          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
@@ -1507,12 +1519,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), 12000);
             try {
+              const recentCtx = ownerUnlocked
+                ? (getActiveSession().messages || []).slice(-10, -1).map(m => `${m.sender === 'Boss' ? 'User' : 'Hinata'}: ${String(m.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`).join('\n')
+                : '';
+              const ctxBlock = recentCtx ? `\n\nRecent Conversation Context (remember small details mentioned earlier):\n${recentCtx}` : '';
               const userParts = !currentAtt
-                ? [{ text: `${systemPrompt}\n\nBoss asks: ${clean}` }]
+                ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}` }]
                 : currentAtt.kind === 'text'
-                  ? [{ text: `${systemPrompt}\n\nBoss asks: ${clean}\n\n[Attached File: ${currentAtt.name}]\n${currentAtt.text}` }]
+                  ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}\n\n[Attached File: ${currentAtt.name}]\n${currentAtt.text}` }]
                   : [
-                      { text: `${systemPrompt}\n\nBoss asks: ${clean}\n\n[Attached File: ${currentAtt.name}]` },
+                      { text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}\n\n[Attached File: ${currentAtt.name}]` },
                       { inlineData: { mimeType: currentAtt.mimeType, data: currentAtt.base64 } }
                     ];
               const payload = {
@@ -1846,7 +1862,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       listening = false;
       micBtn.classList.remove('is-active');
       micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
-      if (stageMicBtn) stageMicBtn.textContent = '🎙️ Boliye (Mic)';
+      if (stageMicBtn) stageMicBtn.textContent = 'Speak';
       const spoken = String(txt || chatInput.value || '').trim();
       chatInput.value = '';
       if (spoken) {
@@ -1869,7 +1885,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       listening = false;
       micBtn.classList.remove('is-active');
       micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
-      if (stageMicBtn) stageMicBtn.textContent = '🎙️ Boliye (Mic)';
+      if (stageMicBtn) stageMicBtn.textContent = 'Speak';
       if (errCode && errCode !== 'error_7' && errCode !== 'error_6') {
         voiceStatus.textContent = 'Dobara Mic dabakar boliye.';
       }
@@ -1883,7 +1899,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
           listening = false;
           micBtn.classList.remove('is-active');
           micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
-          if (stageMicBtn) stageMicBtn.textContent = '🎙️ Boliye (Mic)';
+          if (stageMicBtn) stageMicBtn.textContent = 'Speak';
           return;
         }
         chatInput.value = '';

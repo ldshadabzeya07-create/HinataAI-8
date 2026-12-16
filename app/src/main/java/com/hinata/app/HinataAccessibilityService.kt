@@ -75,6 +75,9 @@ class HinataAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
         val screenH = dm.heightPixels
+        val topSafe = (dm.density * 40).toInt()
+        val bottomSafe = screenH - (dm.density * 84).toInt()
+        val statusNoise = Regex("^(\\d{1,2}:\\d{2}(:\\d{2})?|\\d{1,3}%|\\d+(\\.\\d+)?\\s*(KB|MB|B)/s|VoLTE|LTE|5G|4G|Wi-?Fi|Home|Shorts|Subscriptions|Library|You|Create|Premium|Search|Send|Like|Share|Comment|Subscribe|Back)$", RegexOption.IGNORE_CASE)
         val items = mutableListOf<Pair<Int, String>>()
         val seen = LinkedHashSet<String>()
 
@@ -85,7 +88,7 @@ class HinataAccessibilityService : AccessibilityService() {
             val rect = Rect()
             node.getBoundsInScreen(rect)
             val onScreen = rect.width() > 4 && rect.height() > 4 &&
-                rect.bottom > 50 && rect.top < screenH &&
+                rect.top >= topSafe && rect.bottom <= bottomSafe &&
                 rect.right > 0 && rect.left < screenW
 
             if (onScreen) {
@@ -98,7 +101,7 @@ class HinataAccessibilityService : AccessibilityService() {
                 }
                 if (raw != null) {
                     val clean = raw.replace(Regex("\\s+"), " ").trim()
-                    if (clean.length > 1 && seen.add(clean)) {
+                    if (clean.length > 3 && !statusNoise.matches(clean) && seen.add(clean)) {
                         items.add(rect.top to clean)
                     }
                 }

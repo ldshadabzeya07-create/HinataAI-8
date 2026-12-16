@@ -20,6 +20,8 @@ import android.speech.SpeechRecognizer
 import org.json.JSONObject
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -36,6 +38,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var voiceHelper: HinataVoiceHelper? = null
     private var nativeSpeechRecognizer: SpeechRecognizer? = null
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = filePathCallback
+        filePathCallback = null
+        if (cb == null) return@registerForActivityResult
+        var uris: Array<Uri>? = null
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            val data = result.data!!
+            if (data.clipData != null && data.clipData!!.itemCount > 0) {
+                uris = Array(data.clipData!!.itemCount) { i -> data.clipData!!.getItemAt(i).uri }
+            } else if (data.data != null) {
+                uris = arrayOf(data.data!!)
+            }
+        }
+        cb.onReceiveValue(uris)
+    }
     private val liveUpdateUrl = ""
     private val localAssetUrl = "file:///android_asset/index.html"
 
@@ -511,6 +532,27 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 runOnUiThread { request?.grant(request.resources) }
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                return try {
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf", "text/*"))
+                    }
+                    fileChooserLauncher.launch(Intent.createChooser(intent, "Photo ya PDF chunein"))
+                    true
+                } catch (_: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    false
+                }
             }
         }
 
