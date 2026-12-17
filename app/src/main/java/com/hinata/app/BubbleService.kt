@@ -79,6 +79,7 @@ class BubbleService : Service() {
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastCapturedScreenText: String = ""
+    private var lastPartialText: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -221,11 +222,12 @@ class BubbleService : Service() {
     private fun startVoiceCommandForScreen() {
         stopSpeaking()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            showPopup("Hinata AI", "Phone par voice command available nahi hai.")
+            showPopup("Hinata AI", "Phone par voice command available nahi hai.", autoHide = true)
             return
         }
         mainHandler.post {
             try {
+                lastPartialText = ""
                 speechRecognizer?.destroy()
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                     setRecognitionListener(object : RecognitionListener {
@@ -239,6 +241,13 @@ class BubbleService : Service() {
                             showPopup("Hinata AI", "Samajh rahi hoon...")
                         }
                         override fun onError(error: Int) {
+                            if (lastPartialText.isNotBlank() &&
+                                (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                                val recovered = lastPartialText
+                                lastPartialText = ""
+                                handleUniversalBubbleCommand(recovered)
+                                return
+                            }
                             val hint = when (error) {
                                 SpeechRecognizer.ERROR_AUDIO -> "Mic audio blocked (err 3)"
                                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission off (err 9)"
@@ -246,21 +255,23 @@ class BubbleService : Service() {
                                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Kuch sunai nahi diya, fir bolein"
                                 else -> "Mic error ($error), fir try karein"
                             }
-                            showPopup("Hinata AI", hint)
+                            showPopup("Hinata AI", hint, autoHide = true)
                         }
                         override fun onResults(results: Bundle?) {
                             val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            val spoken = list?.firstOrNull()?.trim() ?: ""
+                            val spoken = list?.firstOrNull()?.trim().orEmpty().ifBlank { lastPartialText }
+                            lastPartialText = ""
                             if (spoken.isNotEmpty()) {
                                 handleUniversalBubbleCommand(spoken)
                             } else {
-                                showPopup("Hinata AI", "Kuch sunai nahi diya, fir try karein.")
+                                showPopup("Hinata AI", "Kuch sunai nahi diya, fir bolein.", autoHide = true)
                             }
                         }
                         override fun onPartialResults(partialResults: Bundle?) {
                             val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 ?.firstOrNull()?.trim().orEmpty()
                             if (partial.isNotEmpty()) {
+                                lastPartialText = partial
                                 showPopup("Hinata AI", "Sun rahi hoon: $partial")
                             }
                         }
@@ -273,13 +284,13 @@ class BubbleService : Service() {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                     putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L)
                 }
                 speechRecognizer?.startListening(intent)
             } catch (_: Exception) {
-                showPopup("Hinata AI", "Mic start nahi hua, permission check karein.")
+                showPopup("Hinata AI", "Mic start nahi hua, permission check karein.", autoHide = true)
             }
         }
     }

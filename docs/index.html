@@ -159,6 +159,26 @@
       -webkit-mask-image: radial-gradient(ellipse 76% 80% at 50% 45%, #000 54%, transparent 98%);
       mask-image: radial-gradient(ellipse 76% 80% at 50% 45%, #000 54%, transparent 98%);
     }
+  
+    @keyframes hinataSpinRing {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .hinata-halo-ring {
+      position: absolute;
+      inset: -5px;
+      border-radius: 9999px;
+      background: conic-gradient(from 0deg, #8b5cf6, #38bdf8, #ec4899, #6366f1, #8b5cf6);
+      animation: hinataSpinRing 4.5s linear infinite;
+      box-shadow: 0 0 22px rgba(139, 92, 246, 0.55), 0 0 42px rgba(56, 189, 248, 0.25);
+    }
+    .hinata-halo-ring-soft {
+      position: absolute;
+      inset: -12px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(139,92,246,0.32) 0%, rgba(56,189,248,0.12) 55%, transparent 72%);
+      pointer-events: none;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex justify-center">
@@ -175,9 +195,6 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button id="liveCallBtn" type="button" title="Live Voice Call" aria-label="Start Live Voice Call" class="w-9 h-9 rounded-full bg-emerald-600/80 hover:bg-emerald-500 border border-emerald-400/50 flex items-center justify-center text-white icon-btn-glow cursor-pointer">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-        </button>
         <button id="menuBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Chat History Menu">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
         </button>
@@ -251,11 +268,7 @@
           </div>
       </div>
 
-      <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3">
-        <div class="bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3 text-xs leading-relaxed text-slate-200">
-          <span class="text-violet-400 font-semibold">Hinata:</span> Namaste Boss! Main aapki <strong>LD Prime Nuts</strong> assistant hoon. Upar gol button dabakar bolein ya neeche apna sawal likhein — seedha phone app ki tarah!
-        </div>
-      </div>
+      <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3" style="background: radial-gradient(circle at 50% 38%, rgba(88, 70, 210, 0.22) 0%, rgba(16, 12, 36, 0.0) 68%);"></div>
     </main>
 
     <!-- TAB 2: MY BUSINESS (LD PRIME NUTS SNAPSHOT) -->
@@ -984,7 +997,7 @@
       const sObj = {
         id: makeId(),
         title: 'New Research Chat',
-        messages: [{ id: makeId(), sender: 'Hinata', html: WELCOME_HTML }]
+        messages: []
       };
       sessions.unshift(sObj);
       if (switchNow) activeSessionId = sObj.id;
@@ -1004,9 +1017,39 @@
       document.querySelectorAll('.msg-action-bar').forEach((el) => el.classList.add('hidden'));
     }
 
+    function startUnifiedHinataTalk() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.startLiveCall === 'function') {
+        if (liveCallModal) liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = 'Connecting...';
+        window.AndroidBridge.startLiveCall();
+        return;
+      }
+      triggerVoiceListening();
+    }
+
     function renderChat() {
       const active = getActiveSession();
       chatFeed.innerHTML = '';
+      const hasOnlyWelcome = active.messages.length === 1 && active.messages[0].sender === 'Hinata' && String(active.messages[0].html || '').includes('Namaste! Main');
+      if (active.messages.length === 0 || hasOnlyWelcome) {
+        const hero = document.createElement('div');
+        hero.className = 'h-full min-h-[280px] flex flex-col items-center justify-center text-center px-6 py-8 select-none';
+        hero.innerHTML = `
+          <button id="heroHinataBtn" type="button" class="relative group focus:outline-none cursor-pointer mb-7" aria-label="Tap Hinata to talk">
+            <span class="hinata-halo-ring-soft"></span>
+            <span class="hinata-halo-ring"></span>
+            <span class="relative block p-[3px] rounded-full bg-[#0f0a24]">
+              <img src="hinata_avatar.jpg" alt="Hinata AI" class="w-32 h-32 rounded-full object-cover group-active:scale-95 transition-transform" />
+            </span>
+          </button>
+          <h2 class="text-[28px] leading-tight font-medium tracking-tight text-slate-100">Where should we<br>start?</h2>
+          <p class="mt-3 text-xs text-slate-400 tracking-wide">Tap Hinata to talk</p>
+        `;
+        chatFeed.appendChild(hero);
+        const heroBtn = hero.querySelector('#heroHinataBtn');
+        if (heroBtn) heroBtn.addEventListener('click', startUnifiedHinataTalk);
+        return;
+      }
       active.messages.forEach((m, idx) => {
         const wrapper = document.createElement('div');
         wrapper.className = m.sender === 'Boss'
@@ -1404,7 +1447,7 @@
       }
       return raw
         .replace(/\b(hinata|heena|tum|aap|mere|meri|ek|do|is|iss|us|ye|yeh|woh|wo|jaake|jake|jakar|liye|usme|usmein|isme|ismein|aur|gemini|google|youtube|youtub|utube|spotify|whatsapp|pe|par|se|ka|ke|ki|ko|me|mein|please|gaana|gana|song|songs|music|video|videos|vlog|pdf|full|volume|on|karke|karo|kar|de|chalao|chala|bajao|baja|play|kholo|khol|open|dikhao|search|download|chahiye|nikalo|batao|lagao|laga|sunao|suna|wala|wali)\b/gi, ' ')
-        .replace(/(हीनता|हिनाता|स्पॉटिफाई|स्पाटिफाई|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब|व्हाट्सएप|वॉट्सएप|पीडीएफ|यह|ये|इस|उस|जाके|जाकर|गाना|गाने|गीत|सॉन्ग|वीडियो|विडियो|वीडिओं|प्ले|सर्च|ऑन|ओपन|करके|करो|कर|चलाओ|चला|लगाओ|लगा|बजाओ|बजा|डाउनलोड|खोलो|खोल|दिखाओ|सुनाओ|दो|दे|पे|पर|में|को|का|की|के|से|और|तुम|आप|मेरे|मेरा|लिए|फुल|वॉल्यूम|वाला|वाली)/g, ' ')
+        .replace(/(हीनता|हिनाता|स्पॉटिफाई|स्पाटिफाई|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब|व्हाट्सएप|वॉट्सएप|पीडीएफ|यह|ये|इस|उस|जाके|जाकर|गाना|गाने|गीत|सॉन्ग|वीडियो|विडियो|वीडिओं|प्ले|अरे|लिंक|सर्च|ऑन|ओपन|करके|करो|कर|चलाओ|चला|लगाओ|लगा|बजाओ|बजा|डाउनलोड|खोलो|खोल|दिखाओ|सुनाओ|दो|दे|पे|पर|में|को|का|की|के|से|और|तुम|आप|मेरे|मेरा|लिए|फुल|वॉल्यूम|वाला|वाली)/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     }
@@ -1475,7 +1518,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       } else if (/(whatsapp|व्हाट्सएप|वॉट्सएप)/i.test(l) && /(message|likho|bhejo|msg|bolo|kaho|bol do|send|मैसेज|लिखो|भेजो|बोलो|कहो|सेंड|कि|\bki\b)/i.test(l)) {
         action = 'whatsapp';
         cleanQuery = fallbackExtractPayload(raw, 'whatsapp');
-      } else if (/(pdf|पीडीएफ)/i.test(l)) {
+      } else if (/(pdf|पीडीएफ)/i.test(l) && /(google|गूगल|browser|ब्राउज़र|search karo|सर्च करो)/i.test(l) && !/(link do|लिंक दो|bhejo|भेजो)/i.test(l)) {
         action = 'pdf';
         cleanQuery = fallbackExtractPayload(raw, 'pdf') || 'study notes';
       } else if (wantsFullVolume) {
@@ -1728,8 +1771,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 - When the user asks you to search, find, or inspect something (text, topic, or an attached file), present the key findings clearly first and then naturally offer PA help—e.g. "Sir, maine yeh details nikal li hain—kya aap khud padhenge ya main aapko padh kar suna doon?"
 - Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
-          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
+          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real clickable links right inside chat. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
+          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real clickable links right inside chat. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
@@ -1753,10 +1796,18 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), 12000);
             try {
-              const recentCtx = ownerUnlocked
-                ? (getActiveSession().messages || []).slice(-10, -1).map(m => `${m.sender === 'Boss' ? 'User' : 'Hinata'}: ${String(m.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`).join('\n')
+              const recentCtx = (getActiveSession().messages || [])
+                .slice(-17, -1)
+                .map(m => {
+                  const withUrls = String(m.html || '').replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([^<]*)<\/a>/gi, '$2 ($1)');
+                  const cleanLine = withUrls.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600);
+                  return `${m.sender === 'Boss' ? 'User' : 'Hinata'}: ${cleanLine}`;
+                })
+                .filter(Boolean)
+                .join('\n');
+              const ctxBlock = recentCtx
+                ? `\n\nACTIVE CONVERSATION HISTORY (CRITICAL: Remember every topic, item, and link discussed above. If the user says "ye link nahi hai", "doosra do", "link do", "aur batao", or "isko samjhao", ALWAYS stay on the EXACT same topic from the previous turn and provide a NEW/DIFFERENT working option instead of asking what they mean!):\n${recentCtx}`
                 : '';
-              const ctxBlock = recentCtx ? `\n\nRecent Conversation Context (remember small details mentioned earlier):\n${recentCtx}` : '';
               const userParts = !currentAtt
                 ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}` }]
                 : currentAtt.kind === 'text'
@@ -1812,7 +1863,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     orbBtn.addEventListener('click', () => {
       openHinataStage3D('Ji LD Sir! Boliye, main sun rahi hoon...');
-      triggerVoiceListening();
+      startUnifiedHinataTalk();
     });
 
     const readScreenBtn = document.getElementById('readScreenBtn');
@@ -2279,8 +2330,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       <div id="liveCallStatus" class="text-white text-lg font-semibold mt-2">Connecting...</div>
     </div>
     <div class="relative flex items-center justify-center">
-      <div id="liveCallRing" class="absolute w-52 h-52 rounded-full border-2 border-emerald-400/50 animate-ping"></div>
-      <img id="liveCallAvatar" src="hinata_avatar.jpg" alt="Hinata Live" class="relative w-44 h-44 rounded-full object-cover border-4 border-violet-500/80 shadow-[0_0_40px_rgba(139,92,246,0.55)]" />
+      <span class="hinata-halo-ring-soft" style="inset:-24px;"></span>
+      <div id="liveCallRing" class="hinata-halo-ring" style="inset:-7px;"></div>
+      <span class="relative block p-[4px] rounded-full bg-[#0b0718]">
+        <img id="liveCallAvatar" src="hinata_avatar.jpg" alt="Hinata Live" class="w-44 h-44 rounded-full object-cover" />
+      </span>
     </div>
     <button id="endLiveCallBtn" type="button" class="px-8 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg shadow-rose-900/50 flex items-center gap-2 cursor-pointer">
       <span>End Call</span>
