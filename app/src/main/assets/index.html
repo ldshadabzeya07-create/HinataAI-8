@@ -175,6 +175,9 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
+        <button id="liveCallBtn" type="button" title="Live Voice Call" aria-label="Start Live Voice Call" class="w-9 h-9 rounded-full bg-emerald-600/80 hover:bg-emerald-500 border border-emerald-400/50 flex items-center justify-center text-white icon-btn-glow cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </button>
         <button id="menuBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Chat History Menu">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
         </button>
@@ -445,7 +448,7 @@
         <div id="jarvisHudScroll" class="flex-1 overflow-y-auto px-2 py-1 space-y-1.5 scroll-smooth">
           <div id="jarvisUserLine" class="hidden text-[11px] font-medium text-indigo-300/90 tracking-wide drop-shadow-[0_0_6px_rgba(129,140,248,0.6)]"></div>
           <div id="stageCaption" class="text-[14px] leading-relaxed font-medium text-violet-50 drop-shadow-[0_0_10px_rgba(167,139,250,0.7)]">
-            Ji Sir! Boliye, main sun rahi hoon...
+            Ji LD Sir! Boliye, main sun rahi hoon...
           </div>
         </div>
 
@@ -655,8 +658,8 @@
 
     function updateModeLabel() {
       modeSubtitle.textContent = savedApiKey
-        ? (ownerUnlocked ? 'LD Sir • Live Gemini AI' : 'Hinata AI • Live Gemini')
-        : (ownerUnlocked ? 'LD Sir • Offline Mode' : 'Hinata AI • Offline Mode');
+        ? 'LD Sir • Live Gemini AI'
+        : 'LD Sir • Offline Mode';
     }
 
     ownerUnlockBtn.addEventListener('click', () => {
@@ -959,7 +962,7 @@
     const sessionList = document.getElementById('sessionList');
 
     const SESSIONS_KEY = 'hinata_sessions_v2';
-    const WELCOME_HTML = 'Namaste! Main <strong>Hinata AI</strong> hoon. Aap mujhse padhai, news, ya kisi bhi topic par sawal poochh sakte hain!';
+    const WELCOME_HTML = 'Namaste! Main <strong>Hinata AI</strong> hoon. Aapka din kaisa ja raha hai? Bina jhijhak koi bhi baat ya sawal poochh lijiye — main hamesha saath dene ke liye hoon! ❤️';
     let sessions = [];
     let activeSessionId = null;
 
@@ -989,13 +992,25 @@
       return sObj;
     }
 
+    let pendingEditMsgIdx = null;
+
+    function getPlainMessageText(htmlStr) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = String(htmlStr || '').replace(/<br\s*\/?>/gi, ' ');
+      return (tmp.textContent || tmp.innerText || '').trim();
+    }
+
+    function hideAllMsgActions() {
+      document.querySelectorAll('.msg-action-bar').forEach((el) => el.classList.add('hidden'));
+    }
+
     function renderChat() {
       const active = getActiveSession();
       chatFeed.innerHTML = '';
-      active.messages.forEach((m) => {
+      active.messages.forEach((m, idx) => {
         const wrapper = document.createElement('div');
         wrapper.className = m.sender === 'Boss'
-          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed'
+          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed select-text'
           : 'group relative bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3.5 text-[15px] mr-4 leading-relaxed text-slate-100';
 
         const content = document.createElement('div');
@@ -1003,6 +1018,73 @@
           ? m.html
           : `<span class="text-violet-400 font-semibold">Hinata:</span> ${m.html}`;
         wrapper.appendChild(content);
+
+        if (m.sender === 'Boss') {
+          const actionBar = document.createElement('div');
+          actionBar.className = 'msg-action-bar hidden mt-2 pt-2 border-t border-white/20 flex items-center justify-end gap-2';
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer';
+          editBtn.textContent = '✏️ Edit';
+          editBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const txt = getPlainMessageText(m.html);
+            pendingEditMsgIdx = idx;
+            chatInput.value = txt;
+            chatInput.focus();
+            try { chatInput.setSelectionRange(txt.length, txt.length); } catch (err) {}
+            hideAllMsgActions();
+          });
+
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer';
+          retryBtn.textContent = '🔄 Retry';
+          retryBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const txt = getPlainMessageText(m.html);
+            if (!txt) return;
+            const sess = getActiveSession();
+            sess.messages = sess.messages.slice(0, idx);
+            saveSessions();
+            renderChat();
+            askHinata(txt);
+          });
+
+          actionBar.appendChild(editBtn);
+          actionBar.appendChild(retryBtn);
+          wrapper.appendChild(actionBar);
+
+          const toggleActions = () => {
+            const wasHidden = actionBar.classList.contains('hidden');
+            hideAllMsgActions();
+            if (wasHidden) actionBar.classList.remove('hidden');
+          };
+
+          // Double-click / double-tap
+          let lastTap = 0;
+          wrapper.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            toggleActions();
+          });
+          // Long-press (450ms) for mobile
+          let pressTimer = null;
+          wrapper.addEventListener('touchstart', () => {
+            const now = Date.now();
+            if (now - lastTap < 300) {
+              toggleActions();
+            }
+            lastTap = now;
+            pressTimer = setTimeout(() => toggleActions(), 450);
+          }, { passive: true });
+          wrapper.addEventListener('touchend', () => {
+            if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+          }, { passive: true });
+          wrapper.addEventListener('touchmove', () => {
+            if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+          }, { passive: true });
+        }
 
 
 
@@ -1231,7 +1313,7 @@
 
     function localResearch(query) {
       const q = query.toLowerCase();
-      const prefix = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : 'Ji <strong>Sir</strong>! ';
+      const prefix = 'Ji <strong>LD Sir</strong>! ';
       if (/(yaad rakh|remember|happy moment|aaj main|birthday)/i.test(q)) {
         const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
         memoryData.moments.unshift({ date: today, text: query });
@@ -1367,7 +1449,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     async function tryExecuteDeviceCommand(cmd) {
       const raw = cmd.trim();
       const l = raw.toLowerCase();
-      const prefix = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : '';
+      const prefix = 'Ji <strong>LD Sir</strong>! ';
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
@@ -1581,7 +1663,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
       const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
       if (userCmd !== '__READ_SCREEN__' && dismissRe.test(userCmd)) {
-        const byeMsg = ownerUnlocked ? 'Ji LD Sir! Main apni jagah par baith rahi hoon.' : 'Ji Sir! Main apni jagah par baith rahi hoon.';
+        const byeMsg = 'Ji LD Sir! Main apni jagah par baith rahi hoon.';
         addBubble('Hinata', byeMsg);
         if (stageCaption) stageCaption.textContent = byeMsg;
         speakText(byeMsg);
@@ -1647,7 +1729,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 - Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
         const systemPrompt = ownerUnlocked
           ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
-          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
+          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
@@ -1729,7 +1811,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     }
 
     orbBtn.addEventListener('click', () => {
-      openHinataStage3D('Ji Sir! Boliye, main sun rahi hoon...');
+      openHinataStage3D('Ji LD Sir! Boliye, main sun rahi hoon...');
       triggerVoiceListening();
     });
 
@@ -1990,6 +2072,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const promptToSend = val || `Maine ek file attach ki hai (${att.name}). Is file ko check karke batao isme kya important hai, aur puchho ki aap khud padhenge ya main padh kar suna doon.`;
         askHinata(promptToSend, userDisplay);
       } else {
+        if (pendingEditMsgIdx !== null) {
+          const sess = getActiveSession();
+          if (pendingEditMsgIdx >= 0 && pendingEditMsgIdx < sess.messages.length) {
+            sess.messages = sess.messages.slice(0, pendingEditMsgIdx);
+            saveSessions();
+          }
+          pendingEditMsgIdx = null;
+        }
         askHinata(val);
       }
     });
@@ -2019,9 +2109,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const lower = spoken.toLowerCase();
         if (lower === 'hey hinata' || lower === 'hinata') {
           awake = true;
-          openHinataStage3D('Ji Sir! Boliye...');
-          addBubble('Hinata', '<strong>Ji Sir!</strong> Boliye, kya madad karoon?');
-          speakText('Ji Sir! Boliye, kya madad karoon?');
+          openHinataStage3D('Ji LD Sir! Boliye...');
+          addBubble('Hinata', '<strong>Ji LD Sir!</strong> Boliye, kya madad karoon?');
+          speakText('Ji LD Sir! Boliye, kya madad karoon?');
           return;
         }
         const cleaned = spoken.replace(/^(hey\s+)?hinata[,\s]*/i, '').trim() || spoken;
@@ -2089,8 +2179,112 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.onNativeSpeechEnd('exception');
       }
     }
+    if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
     if (micBtn) micBtn.addEventListener('click', triggerVoiceListening);
     try { applyOwnerUI(); } catch (e) {}
+
+    const liveCallBtn = document.getElementById('liveCallBtn');
+    const liveCallModal = document.getElementById('liveCallModal');
+    const liveCallStatus = document.getElementById('liveCallStatus');
+    const liveCallRing = document.getElementById('liveCallRing');
+    const liveCallAvatar = document.getElementById('liveCallAvatar');
+    const endLiveCallBtn = document.getElementById('endLiveCallBtn');
+    let liveCallMouthTimer = null;
+    let liveCallMouthOpen = false;
+
+    function setLiveCallSpeakingAnim(speaking) {
+      if (speaking) {
+        if (!liveCallMouthTimer) {
+          liveCallMouthTimer = setInterval(() => {
+            liveCallMouthOpen = !liveCallMouthOpen;
+            if (liveCallAvatar) liveCallAvatar.src = liveCallMouthOpen ? 'hinata_talk_mouth.jpg' : 'hinata_avatar.jpg';
+          }, 230);
+        }
+        if (liveCallRing) {
+          liveCallRing.classList.remove('border-emerald-400/50');
+          liveCallRing.classList.add('border-violet-400/70');
+        }
+      } else {
+        if (liveCallMouthTimer) { clearInterval(liveCallMouthTimer); liveCallMouthTimer = null; }
+        liveCallMouthOpen = false;
+        if (liveCallAvatar) liveCallAvatar.src = 'hinata_avatar.jpg';
+        if (liveCallRing) {
+          liveCallRing.classList.remove('border-violet-400/70');
+          liveCallRing.classList.add('border-emerald-400/50');
+        }
+      }
+    }
+
+    function closeLiveCallUI() {
+      setLiveCallSpeakingAnim(false);
+      if (liveCallModal) liveCallModal.classList.add('hidden');
+    }
+
+    window.onLiveCallState = function(state, detail) {
+      if (!liveCallModal) return;
+      if (state === 'connecting') {
+        liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Connecting...';
+        setLiveCallSpeakingAnim(false);
+      } else if (state === 'connected' || state === 'listening') {
+        liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Sun rahi hoon...';
+        setLiveCallSpeakingAnim(false);
+      } else if (state === 'speaking') {
+        liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Hinata bol rahi hai...';
+        setLiveCallSpeakingAnim(true);
+      } else if (state === 'error') {
+        setLiveCallSpeakingAnim(false);
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Live call error';
+        setTimeout(() => closeLiveCallUI(), 2400);
+      } else if (state === 'ended') {
+        closeLiveCallUI();
+      }
+    };
+
+    if (liveCallBtn) {
+      liveCallBtn.addEventListener('click', () => {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.startLiveCall !== 'function') {
+          addBubble('Hinata', 'Live Voice Call mode ke liye naya APK install karein (version 4.0).');
+          return;
+        }
+        if (liveCallModal) liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = 'Connecting...';
+        window.AndroidBridge.startLiveCall();
+      });
+    }
+
+    if (endLiveCallBtn) {
+      endLiveCallBtn.addEventListener('click', () => {
+        try { if (window.AndroidBridge && window.AndroidBridge.stopLiveCall) window.AndroidBridge.stopLiveCall(); } catch (e) {}
+        closeLiveCallUI();
+      });
+    }
+
+    const prevBackHandler = window.handleAndroidBack;
+    window.handleAndroidBack = function() {
+      if (liveCallModal && !liveCallModal.classList.contains('hidden')) {
+        try { if (window.AndroidBridge && window.AndroidBridge.stopLiveCall) window.AndroidBridge.stopLiveCall(); } catch (e) {}
+        closeLiveCallUI();
+        return true;
+      }
+      return typeof prevBackHandler === 'function' ? prevBackHandler() : false;
+    };
   </script>
+  <!-- Gemini Live Voice Call Overlay -->
+  <div id="liveCallModal" class="hidden fixed inset-0 z-50 bg-[#0b0718]/95 backdrop-blur-md flex flex-col items-center justify-between py-14 px-6">
+    <div class="text-center">
+      <div class="text-violet-300 text-xs font-semibold tracking-widest uppercase">Hinata Live</div>
+      <div id="liveCallStatus" class="text-white text-lg font-semibold mt-2">Connecting...</div>
+    </div>
+    <div class="relative flex items-center justify-center">
+      <div id="liveCallRing" class="absolute w-52 h-52 rounded-full border-2 border-emerald-400/50 animate-ping"></div>
+      <img id="liveCallAvatar" src="hinata_avatar.jpg" alt="Hinata Live" class="relative w-44 h-44 rounded-full object-cover border-4 border-violet-500/80 shadow-[0_0_40px_rgba(139,92,246,0.55)]" />
+    </div>
+    <button id="endLiveCallBtn" type="button" class="px-8 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg shadow-rose-900/50 flex items-center gap-2 cursor-pointer">
+      <span>End Call</span>
+    </button>
+  </div>
 </body>
 </html>

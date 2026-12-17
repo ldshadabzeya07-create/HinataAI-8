@@ -175,6 +175,9 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
+        <button id="liveCallBtn" type="button" title="Live Voice Call" aria-label="Start Live Voice Call" class="w-9 h-9 rounded-full bg-emerald-600/80 hover:bg-emerald-500 border border-emerald-400/50 flex items-center justify-center text-white icon-btn-glow cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </button>
         <button id="menuBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Chat History Menu">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
         </button>
@@ -2179,6 +2182,109 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
     if (micBtn) micBtn.addEventListener('click', triggerVoiceListening);
     try { applyOwnerUI(); } catch (e) {}
+
+    const liveCallBtn = document.getElementById('liveCallBtn');
+    const liveCallModal = document.getElementById('liveCallModal');
+    const liveCallStatus = document.getElementById('liveCallStatus');
+    const liveCallRing = document.getElementById('liveCallRing');
+    const liveCallAvatar = document.getElementById('liveCallAvatar');
+    const endLiveCallBtn = document.getElementById('endLiveCallBtn');
+    let liveCallMouthTimer = null;
+    let liveCallMouthOpen = false;
+
+    function setLiveCallSpeakingAnim(speaking) {
+      if (speaking) {
+        if (!liveCallMouthTimer) {
+          liveCallMouthTimer = setInterval(() => {
+            liveCallMouthOpen = !liveCallMouthOpen;
+            if (liveCallAvatar) liveCallAvatar.src = liveCallMouthOpen ? 'hinata_talk_mouth.jpg' : 'hinata_avatar.jpg';
+          }, 230);
+        }
+        if (liveCallRing) {
+          liveCallRing.classList.remove('border-emerald-400/50');
+          liveCallRing.classList.add('border-violet-400/70');
+        }
+      } else {
+        if (liveCallMouthTimer) { clearInterval(liveCallMouthTimer); liveCallMouthTimer = null; }
+        liveCallMouthOpen = false;
+        if (liveCallAvatar) liveCallAvatar.src = 'hinata_avatar.jpg';
+        if (liveCallRing) {
+          liveCallRing.classList.remove('border-violet-400/70');
+          liveCallRing.classList.add('border-emerald-400/50');
+        }
+      }
+    }
+
+    function closeLiveCallUI() {
+      setLiveCallSpeakingAnim(false);
+      if (liveCallModal) liveCallModal.classList.add('hidden');
+    }
+
+    window.onLiveCallState = function(state, detail) {
+      if (!liveCallModal) return;
+      if (state === 'connecting') {
+        liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Connecting...';
+        setLiveCallSpeakingAnim(false);
+      } else if (state === 'connected' || state === 'listening') {
+        liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Sun rahi hoon...';
+        setLiveCallSpeakingAnim(false);
+      } else if (state === 'speaking') {
+        liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Hinata bol rahi hai...';
+        setLiveCallSpeakingAnim(true);
+      } else if (state === 'error') {
+        setLiveCallSpeakingAnim(false);
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Live call error';
+        setTimeout(() => closeLiveCallUI(), 2400);
+      } else if (state === 'ended') {
+        closeLiveCallUI();
+      }
+    };
+
+    if (liveCallBtn) {
+      liveCallBtn.addEventListener('click', () => {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.startLiveCall !== 'function') {
+          addBubble('Hinata', 'Live Voice Call mode ke liye naya APK install karein (version 4.0).');
+          return;
+        }
+        if (liveCallModal) liveCallModal.classList.remove('hidden');
+        if (liveCallStatus) liveCallStatus.textContent = 'Connecting...';
+        window.AndroidBridge.startLiveCall();
+      });
+    }
+
+    if (endLiveCallBtn) {
+      endLiveCallBtn.addEventListener('click', () => {
+        try { if (window.AndroidBridge && window.AndroidBridge.stopLiveCall) window.AndroidBridge.stopLiveCall(); } catch (e) {}
+        closeLiveCallUI();
+      });
+    }
+
+    const prevBackHandler = window.handleAndroidBack;
+    window.handleAndroidBack = function() {
+      if (liveCallModal && !liveCallModal.classList.contains('hidden')) {
+        try { if (window.AndroidBridge && window.AndroidBridge.stopLiveCall) window.AndroidBridge.stopLiveCall(); } catch (e) {}
+        closeLiveCallUI();
+        return true;
+      }
+      return typeof prevBackHandler === 'function' ? prevBackHandler() : false;
+    };
   </script>
+  <!-- Gemini Live Voice Call Overlay -->
+  <div id="liveCallModal" class="hidden fixed inset-0 z-50 bg-[#0b0718]/95 backdrop-blur-md flex flex-col items-center justify-between py-14 px-6">
+    <div class="text-center">
+      <div class="text-violet-300 text-xs font-semibold tracking-widest uppercase">Hinata Live</div>
+      <div id="liveCallStatus" class="text-white text-lg font-semibold mt-2">Connecting...</div>
+    </div>
+    <div class="relative flex items-center justify-center">
+      <div id="liveCallRing" class="absolute w-52 h-52 rounded-full border-2 border-emerald-400/50 animate-ping"></div>
+      <img id="liveCallAvatar" src="hinata_avatar.jpg" alt="Hinata Live" class="relative w-44 h-44 rounded-full object-cover border-4 border-violet-500/80 shadow-[0_0_40px_rgba(139,92,246,0.55)]" />
+    </div>
+    <button id="endLiveCallBtn" type="button" class="px-8 py-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg shadow-rose-900/50 flex items-center gap-2 cursor-pointer">
+      <span>End Call</span>
+    </button>
+  </div>
 </body>
 </html>

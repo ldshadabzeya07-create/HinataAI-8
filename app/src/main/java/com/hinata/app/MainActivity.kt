@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var voiceHelper: HinataVoiceHelper? = null
+    private var liveCallHelper: HinataLiveCallHelper? = null
     private var nativeSpeechRecognizer: SpeechRecognizer? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -141,6 +142,56 @@ class MainActivity : AppCompatActivity() {
                 try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
             }
         }
+
+        @JavascriptInterface
+        fun startLiveCall(): Boolean {
+            val hasMic = ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasMic) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(
+                        this@MainActivity,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        204
+                    )
+                    webView.evaluateJavascript("window.onLiveCallState && window.onLiveCallState('error', 'Mic permission allow karein')", null)
+                }
+                return false
+            }
+            val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            val apiKey = prefs.getString("gemini_api_key", "")?.trim() ?: ""
+            val isOwner = prefs.getBoolean("owner_mode", false)
+            if (apiKey.isBlank()) {
+                runOnUiThread {
+                    webView.evaluateJavascript("window.onLiveCallState && window.onLiveCallState('error', 'Settings mein Gemini API Key daalein')", null)
+                }
+                return false
+            }
+            runOnUiThread {
+                try { voiceHelper?.stop() } catch (_: Exception) {}
+                try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
+                if (liveCallHelper == null) {
+                    liveCallHelper = HinataLiveCallHelper(this@MainActivity) { state, detail ->
+                        val s = JSONObject.quote(state)
+                        val d = JSONObject.quote(detail)
+                        webView.evaluateJavascript("window.onLiveCallState && window.onLiveCallState($s, $d)", null)
+                    }
+                }
+                liveCallHelper?.start(apiKey, isOwner)
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun stopLiveCall() {
+            runOnUiThread {
+                try { liveCallHelper?.stop() } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun isLiveCallActive(): Boolean = liveCallHelper?.isActive() == true
 
         @JavascriptInterface
         fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
@@ -749,6 +800,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try { liveCallHelper?.stop() } catch (_: Exception) {}
         voiceHelper?.shutdown()
         try { nativeSpeechRecognizer?.destroy() } catch (_: Exception) {}
     }
