@@ -73,6 +73,8 @@ class BubbleService : Service() {
     private lateinit var windowManager: WindowManager
     private var bubbleView: ImageView? = null
     private var popupView: LinearLayout? = null
+    private var popupTitleView: TextView? = null
+    private var popupBodyView: TextView? = null
     private var voiceHelper: HinataVoiceHelper? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -129,7 +131,7 @@ class BubbleService : Service() {
 
     private fun showFloatingBubble() {
         val params = WindowManager.LayoutParams(
-            dp(54), dp(54),
+            dp(44), dp(44),
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -160,9 +162,13 @@ class BubbleService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = initX + (event.rawX - touchX).toInt()
-                    params.y = initY + (event.rawY - touchY).toInt()
-                    windowManager.updateViewLayout(bubble, params)
+                    val dx = event.rawX - touchX
+                    val dy = event.rawY - touchY
+                    if (abs(dx) > 10 || abs(dy) > 10) {
+                        params.x = initX + dx.toInt()
+                        params.y = initY + dy.toInt()
+                        try { windowManager.updateViewLayout(bubble, params) } catch (_: Exception) {}
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -267,8 +273,9 @@ class BubbleService : Service() {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                     putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
                 }
                 speechRecognizer?.startListening(intent)
             } catch (_: Exception) {
@@ -301,7 +308,7 @@ class BubbleService : Service() {
                     val ampm = if (h >= 12) "PM" else "AM"
                     val h12 = if (h % 12 == 0) 12 else h % 12
                     val msg = "Alarm ${h12}:${"%02d".format(m)} $ampm set ho gaya."
-                    showPopup("Hinata AI", msg)
+                    showPopup("Hinata AI", msg, autoHide = true)
                     speakHindi(msg)
                     return
                 } catch (_: Exception) {}
@@ -327,7 +334,7 @@ class BubbleService : Service() {
                     }
                     startActivity(i)
                     val msg = "Timer set ho gaya."
-                    showPopup("Hinata AI", msg)
+                    showPopup("Hinata AI", msg, autoHide = true)
                     speakHindi(msg)
                     return
                 } catch (_: Exception) {}
@@ -336,7 +343,7 @@ class BubbleService : Service() {
 
         // 3. Google Search
         if (Regex("(google|गूगल|search|सर्च)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
-            !Regex("(youtube|यूट्यूब|spotify|स्पॉटिफाई|jiocinema|hotstar)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+            !Regex("(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|spotify|स्पॉटिफाई|jiocinema|hotstar)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
             val q = raw
                 .replace(Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("\\s+"), " ").trim()
@@ -345,21 +352,65 @@ class BubbleService : Service() {
                     val url = "https://www.google.com/search?q=" + Uri.encode(q)
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     val msg = "Google par \"$q\" search kar rahi hoon."
-                    showPopup("Hinata AI", msg)
+                    showPopup("Hinata AI", msg, autoHide = true)
                     speakHindi(msg)
                     return
                 } catch (_: Exception) {}
             }
         }
 
-        // 4. Open YouTube / Spotify / JioCinema / Hotstar / WhatsApp / Instagram / Chrome / any app
+        // 3b. Direct YouTube App Launch / Search (NEVER opens Chrome!)
+        if (Regex("(youtube|youtub|utube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\\s*ट्यूब)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+            val q = raw
+                .replace(Regex("(hinata|heena|youtube|youtub|utube|open|kholo|khol|on|karo|kar|karke|pe|par|se|ka|ki|ke|ko|me|mein|play|chalao|chala|bajao|gaana|gana|song|video|videos|please|search|dikhao)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("(हीनता|हिनाता|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\\s*ट्यूब|ओपन|खोलो|खोल|ऑन|करके|करो|कर|पे|पर|में|को|का|की|के|से|वीडियो|विडियो|गाना|गीत|सॉन्ग|प्ले|चलाओ|चला|बजाओ|सर्च|दिखाओ|दो)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            try {
+                if (q.isNotEmpty()) {
+                    val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                        setPackage("com.google.android.youtube")
+                        putExtra(SearchManager.QUERY, q)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(searchIntent)
+                    val msg = "YouTube par $q khol rahi hoon."
+                    showPopup("Hinata AI", msg, autoHide = true)
+                    speakHindi(msg)
+                    return
+                } else {
+                    val launch = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "YouTube app khol rahi hoon."
+                        showPopup("Hinata AI", msg)
+                        speakHindi(msg)
+                        return
+                    }
+                }
+            } catch (_: Exception) {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "YouTube app khol rahi hoon."
+                        showPopup("Hinata AI", msg)
+                        speakHindi(msg)
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 4. Open Spotify / JioCinema / Hotstar / WhatsApp / Instagram / UPI / Chrome / any installed app
         val openHints = listOf(
-            "youtube" to "com.google.android.youtube",
-            "यूट्यूब" to "com.google.android.youtube",
             "spotify" to "com.spotify.music",
             "स्पॉटिफाई" to "com.spotify.music",
+            "स्पाटिफाई" to "com.spotify.music",
             "whatsapp" to "com.whatsapp",
             "व्हाट्सएप" to "com.whatsapp",
+            "वॉट्सएप" to "com.whatsapp",
             "instagram" to "com.instagram.android",
             "इंस्टाग्राम" to "com.instagram.android",
             "jiocinema" to "com.jio.media.ondemand",
@@ -368,9 +419,11 @@ class BubbleService : Service() {
             "hotstar" to "in.startv.hotstar",
             "हॉटस्टार" to "in.startv.hotstar",
             "netflix" to "com.netflix.mediaclient",
+            "नेटफ्लिक्स" to "com.netflix.mediaclient",
             "chrome" to "com.android.chrome",
             "क्रोम" to "com.android.chrome",
             "telegram" to "org.telegram.messenger",
+            "टेलीग्राम" to "org.telegram.messenger",
             "facebook" to "com.facebook.katana",
             "google pay" to "com.google.android.apps.nbu.paisa.user",
             "gpay" to "com.google.android.apps.nbu.paisa.user",
@@ -380,27 +433,53 @@ class BubbleService : Service() {
             "paytm" to "net.one97.paytm",
             "पेटीएम" to "net.one97.paytm"
         )
-        val wantsOpen = Regex("(open|kholo|खोलो|खोल|ओपन|play|प्ले|chalao|चलाओ|bajao|बजाओ)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        val hit = openHints.firstOrNull { l.contains(it.first) }
+        if (hit != null) {
+            try {
+                val launch = packageManager.getLaunchIntentForPackage(hit.second)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    val msg = "${hit.first} khol rahi hoon."
+                    showPopup("Hinata AI", msg, autoHide = true)
+                    speakHindi(msg)
+                    return
+                }
+            } catch (_: Exception) {}
+        }
+        val wantsOpen = Regex("(open|kholo|खोलो|खोल|ओपन|play|प्ले|chalao|चलाओ|bajao|बजाओ|on karo|चला)", RegexOption.IGNORE_CASE).containsMatchIn(l)
         if (wantsOpen) {
-            val hit = openHints.firstOrNull { l.contains(it.first) }
-            if (hit != null) {
-                try {
-                    val launch = packageManager.getLaunchIntentForPackage(hit.second)
-                    if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(launch)
-                        val msg = "${hit.first} khol rahi hoon."
-                        showPopup("Hinata AI", msg)
-                        speakHindi(msg)
-                        return
-                    }
-                } catch (_: Exception) {}
-            }
             if (l.contains("setting") || l.contains("सेटिंग")) {
                 try {
                     startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    showPopup("Hinata AI", "Settings khol rahi hoon.")
+                    showPopup("Hinata AI", "Settings khol rahi hoon.", autoHide = true)
                     return
+                } catch (_: Exception) {}
+            }
+            // Scan all installed launchable apps dynamically before falling back to Chrome
+            val strippedName = l
+                .replace(Regex("(hinata|open|kholo|khol|on karo|karo|app|ऐप|ओपन|खोलो|खोल)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            if (strippedName.length >= 3) {
+                try {
+                    val pmIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val resolved = packageManager.queryIntentActivities(pmIntent, 0)
+                    val match = resolved.firstOrNull {
+                        it.loadLabel(packageManager).toString().lowercase().contains(strippedName)
+                    }
+                    if (match != null) {
+                        val pkg = match.activityInfo.packageName
+                        val launch = packageManager.getLaunchIntentForPackage(pkg)
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(launch)
+                            val label = match.loadLabel(packageManager).toString()
+                            val msg = "$label khol rahi hoon."
+                            showPopup("Hinata AI", msg)
+                            speakHindi(msg)
+                            return
+                        }
+                    }
                 } catch (_: Exception) {}
             }
         }
@@ -410,11 +489,11 @@ class BubbleService : Service() {
             val url = "https://www.google.com/search?q=" + Uri.encode(raw)
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val msg = "Google par search kar rahi hoon."
-            showPopup("Hinata AI", msg)
+            showPopup("Hinata AI", msg, autoHide = true)
             speakHindi(msg)
         } catch (_: Exception) {
             val msg = "App, alarm, timer ya Google search bolein."
-            showPopup("Hinata AI", msg)
+            showPopup("Hinata AI", msg, autoHide = true)
             speakHindi(msg)
         }
     }
@@ -471,111 +550,113 @@ class BubbleService : Service() {
         return if (lines.isNotEmpty()) lines.sortedByDescending { it.length }.take(6).joinToString("\n").take(900) else screenTxt.take(900)
     }
 
-    private fun showPopup(title: String, bodyText: String) {
+    private val autoHideRunnable = Runnable {
+        removePopup(stopAudio = false)
+    }
+
+    private fun schedulePopupAutoHide(delayMs: Long = 2600L) {
+        mainHandler.removeCallbacks(autoHideRunnable)
+        mainHandler.postDelayed(autoHideRunnable, delayMs)
+    }
+
+    private fun showPopup(title: String, bodyText: String, autoHide: Boolean = false) {
+        mainHandler.removeCallbacks(autoHideRunnable)
+        if (popupView != null && popupTitleView != null && popupBodyView != null) {
+            popupBodyView?.text = bodyText
+            if (autoHide) schedulePopupAutoHide()
+            return
+        }
         removePopup(stopAudio = false)
         val params = WindowManager.LayoutParams(
-            dp(336),
+            dp(268),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.CENTER
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(44)
         }
 
         val cardBg = GradientDrawable().apply {
-            cornerRadius = dp(20).toFloat()
-            setColor(Color.parseColor("#130D26"))
+            cornerRadius = dp(24).toFloat()
+            setColor(Color.parseColor("#E6130D26"))
             setStroke(dp(1), Color.parseColor("#7C3AED"))
         }
 
         val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBg
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        }
-
-        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = cardBg
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+
+        val cmdBtn = TextView(this).apply {
+            text = "🎙️"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#6D28D9"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            setOnClickListener { startVoiceCommandForScreen() }
         }
 
         val titleView = TextView(this).apply {
             text = title
-            textSize = 15f
-            setTextColor(Color.parseColor("#C4B5FD"))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            visibility = android.view.View.GONE
         }
+
+        val bodyView = TextView(this).apply {
+            text = bodyText
+            textSize = 12.5f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#F8FAFC"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+                marginEnd = dp(6)
+            }
+        }
+
         val cornerCloseBtn = TextView(this).apply {
             text = "✕"
-            textSize = 14f
+            textSize = 11f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#BE123C"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
             setOnClickListener {
                 stopSpeaking()
                 removePopup(stopAudio = true)
             }
         }
-        header.addView(titleView)
-        header.addView(cornerCloseBtn)
 
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        container.addView(titleView)
+        container.addView(cmdBtn)
+        container.addView(bodyView)
+        container.addView(cornerCloseBtn)
 
-        val cmdBtn = TextView(this).apply {
-            text = "🎙️ Command"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#6D28D9"))
-            }
-            setPadding(dp(14), dp(11), dp(14), dp(11))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { startVoiceCommandForScreen() }
-        }
-
-        actionRow.addView(cmdBtn)
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(230)
-            ).apply { topMargin = dp(10) }
-        }
-
-        val bodyView = TextView(this).apply {
-            text = bodyText
-            textSize = 16.5f
-            setLineSpacing(6f, 1.18f)
-            setTextColor(Color.parseColor("#F8FAFC"))
-        }
-        scroll.addView(bodyView)
-
-        container.addView(header)
-        container.addView(actionRow)
-        container.addView(scroll)
-
+        popupTitleView = titleView
+        popupBodyView = bodyView
         popupView = container
         windowManager.addView(container, params)
+        if (autoHide) schedulePopupAutoHide()
     }
 
     private fun removePopup(stopAudio: Boolean = true) {
+        mainHandler.removeCallbacks(autoHideRunnable)
         if (stopAudio) stopSpeaking()
         popupView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
             popupView = null
+            popupTitleView = null
+            popupBodyView = null
         }
     }
 

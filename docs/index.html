@@ -175,9 +175,6 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button id="stopAudioBtn" type="button" title="Stop Voice" class="w-9 h-9 rounded-full bg-rose-900/50 hover:bg-rose-700 border border-rose-500/40 flex items-center justify-center text-rose-200 icon-btn-glow cursor-pointer" aria-label="Stop Voice">
-          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5"/></svg>
-        </button>
         <button id="menuBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Chat History Menu">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
         </button>
@@ -246,20 +243,9 @@
           </div>
         </button>
         <div class="flex-1 min-w-0">
-          <div id="voiceHeadline" class="text-[13.5px] font-semibold text-white truncate">Tap Hinata or Mic to talk</div>
-          <div id="voiceStatus" class="text-[11px] text-slate-400 mt-0.5 truncate">Voice &bull; Study &bull; Screen Assistant</div>
-          <div class="flex items-center gap-2.5 mt-2.5">
-            <button id="micBtn" type="button" title="Mic ON / OFF" class="w-10 h-10 rounded-full bg-violet-600 hover:bg-violet-500 border border-violet-300/40 flex items-center justify-center text-white icon-btn-glow cursor-pointer" aria-label="Toggle Microphone">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-            </button>
-            <button id="wakeBtn" type="button" title="Wake Hinata" class="w-10 h-10 rounded-full bg-slate-800/90 hover:bg-violet-700/70 border border-violet-400/30 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Wake Hinata">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-            </button>
-            <button id="readScreenBtn" type="button" title="Read Screen" class="w-10 h-10 rounded-full bg-indigo-600/80 hover:bg-indigo-500 border border-indigo-400/40 flex items-center justify-center text-white icon-btn-glow cursor-pointer" aria-label="Read Screen">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
+          <div id="voiceHeadline" class="text-[13.5px] font-semibold text-white truncate">Tap Hinata to talk</div>
+          <div id="voiceStatus" class="text-[11px] text-slate-400 mt-0.5 truncate">Tap Hinata avatar to speak</div>
           </div>
-        </div>
       </div>
 
       <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3">
@@ -573,7 +559,7 @@
     } catch (e) {}
 
     const stopAudioBtn = document.getElementById('stopAudioBtn');
-    stopAudioBtn.addEventListener('click', () => {
+    if (stopAudioBtn) stopAudioBtn.addEventListener('click', () => {
       try { if (window.AndroidBridge && window.AndroidBridge.stopSpeaking) window.AndroidBridge.stopSpeaking(); } catch (e) {}
       try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
       setAvatarState('idle');
@@ -677,7 +663,7 @@
       if (ownerPinInput.value.trim() === 'LD50K') {
         ownerUnlocked = true;
         ownerPinInput.value = '';
-        try { localStorage.setItem(OWNER_KEY, '1'); } catch (e) {}
+        try { localStorage.setItem(OWNER_KEY, '1'); if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) window.AndroidBridge.setOwnerMode(true); } catch (e) {}
         applyOwnerUI();
         openTab('Hinata');
         addBubble('Hinata', 'Ji <strong>LD Sir</strong>! Private Mode turant unlock ho gaya hai.');
@@ -689,7 +675,7 @@
     ownerLockBtn.addEventListener('click', () => {
       ownerUnlocked = false;
       hinataMood = 'bestfriend';
-      try { localStorage.removeItem(OWNER_KEY); localStorage.setItem(MOOD_KEY, 'bestfriend'); } catch (e) {}
+      try { localStorage.removeItem(OWNER_KEY); localStorage.setItem(MOOD_KEY, 'bestfriend'); if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) window.AndroidBridge.setOwnerMode(false); } catch (e) {}
       updateMoodButtons();
       applyOwnerUI();
       if (!tabBusiness.classList.contains('hidden')) {
@@ -796,7 +782,7 @@
     }
 
     if (dismissStageBtn) dismissStageBtn.addEventListener('click', closeHinataStage3D);
-    if (stageMicBtn) stageMicBtn.addEventListener('click', () => micBtn.click());
+    if (stageMicBtn) stageMicBtn.addEventListener('click', () => triggerVoiceListening());
     if (stageStopBtn) stageStopBtn.addEventListener('click', () => {
       try { if (window.AndroidBridge && window.AndroidBridge.stopSpeaking) window.AndroidBridge.stopSpeaking(); } catch (e) {}
       if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -1744,7 +1730,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     orbBtn.addEventListener('click', () => {
       openHinataStage3D('Ji Sir! Boliye, main sun rahi hoon...');
-      micBtn.click();
+      triggerVoiceListening();
     });
 
     const readScreenBtn = document.getElementById('readScreenBtn');
@@ -1926,7 +1912,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       } catch (e) {}
     });
 
-    readScreenBtn.addEventListener('click', () => {
+    if (readScreenBtn) readScreenBtn.addEventListener('click', () => {
       try {
         if (!window.AndroidBridge || typeof window.AndroidBridge.isAccessibilityEnabled !== 'function') {
           addBubble('Hinata', 'Screen Read feature aapke phone APK ke andar kaam karega.');
@@ -2010,8 +1996,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     window.onNativeSpeechReady = () => {
       listening = true;
-      micBtn.classList.add('is-active');
-      micBtn.classList.replace('bg-violet-600', 'bg-emerald-600');
+      if (micBtn) { micBtn.classList.add('is-active'); micBtn.classList.replace('bg-violet-600', 'bg-emerald-600'); }
       if (stageMicBtn) stageMicBtn.textContent = '🟢 Sun rahi hoon...';
       voiceStatus.textContent = 'Boliye Sir... (Sun rahi hoon)';
       if (stageCaption) stageCaption.textContent = 'Boliye Sir... (Sun rahi hoon)';
@@ -2026,8 +2011,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     window.onNativeSpeechResult = (txt) => {
       listening = false;
-      micBtn.classList.remove('is-active');
-      micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
+      if (micBtn) { micBtn.classList.remove('is-active'); micBtn.classList.replace('bg-emerald-600', 'bg-violet-600'); }
       if (stageMicBtn) stageMicBtn.textContent = 'Speak';
       const spoken = String(txt || chatInput.value || '').trim();
       chatInput.value = '';
@@ -2043,28 +2027,26 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const cleaned = spoken.replace(/^(hey\s+)?hinata[,\s]*/i, '').trim() || spoken;
         askHinata(cleaned);
       } else {
-        voiceStatus.textContent = 'Tap Hinata or Mic to talk';
+        voiceStatus.textContent = 'Tap Hinata to talk';
       }
     };
 
     window.onNativeSpeechEnd = (errCode) => {
       listening = false;
-      micBtn.classList.remove('is-active');
-      micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
+      if (micBtn) { micBtn.classList.remove('is-active'); micBtn.classList.replace('bg-emerald-600', 'bg-violet-600'); }
       if (stageMicBtn) stageMicBtn.textContent = 'Speak';
       if (errCode && errCode !== 'error_7' && errCode !== 'error_6') {
         voiceStatus.textContent = 'Dobara Mic dabakar boliye.';
       }
     };
 
-    micBtn.addEventListener('click', () => {
+    function triggerVoiceListening() {
       openHinataStage3D('Boliye Sir... (Sun rahi hoon)');
       if (window.AndroidBridge && typeof window.AndroidBridge.startNativeMic === 'function') {
         if (listening) {
           window.AndroidBridge.stopNativeMic();
           listening = false;
-          micBtn.classList.remove('is-active');
-          micBtn.classList.replace('bg-emerald-600', 'bg-violet-600');
+          if (micBtn) { micBtn.classList.remove('is-active'); micBtn.classList.replace('bg-emerald-600', 'bg-violet-600'); }
           if (stageMicBtn) stageMicBtn.textContent = 'Speak';
           return;
         }
@@ -2106,7 +2088,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       } catch (e) {
         window.onNativeSpeechEnd('exception');
       }
-    });
+    }
+    if (micBtn) micBtn.addEventListener('click', triggerVoiceListening);
+    try { applyOwnerUI(); } catch (e) {}
   </script>
 </body>
 </html>
