@@ -181,22 +181,7 @@ class BubbleService : Service() {
 
     private fun onBubbleTapped(customCommand: String = "") {
         stopSpeaking()
-        if (HinataAccessibilityService.instance == null) {
-            val msg = "Pehle Hinata app me Accessibility ON karein."
-            showPopup("Hinata AI", msg)
-            speakHindi(msg)
-            return
-        }
-        val freshTxt = HinataAccessibilityService.readCurrentScreenNow().trim()
-        val screenTxt = if (freshTxt.isNotEmpty()) freshTxt else lastCapturedScreenText
-        if (screenTxt.isEmpty()) {
-            val msg = "Is screen par koi text nahi mila."
-            showPopup("Hinata AI", msg)
-            speakHindi(msg)
-            return
-        }
-        lastCapturedScreenText = screenTxt
-        runFocusedSummary(screenTxt, customCommand)
+        startVoiceCommandForScreen()
     }
 
     private fun runFocusedSummary(screenTxt: String, customCommand: String) {
@@ -244,9 +229,18 @@ class BubbleService : Service() {
                         override fun onBeginningOfSpeech() {}
                         override fun onRmsChanged(rmsdB: Float) {}
                         override fun onBufferReceived(buffer: ByteArray?) {}
-                        override fun onEndOfSpeech() {}
+                        override fun onEndOfSpeech() {
+                            showPopup("Hinata AI", "Samajh rahi hoon...")
+                        }
                         override fun onError(error: Int) {
-                            showPopup("Hinata AI", "Awaz saaf nahi aayi, fir try karein.")
+                            val hint = when (error) {
+                                SpeechRecognizer.ERROR_AUDIO -> "Mic audio blocked (err 3)"
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission off (err 9)"
+                                SpeechRecognizer.ERROR_NO_MATCH -> "Awaz saaf nahi aayi, fir bolein"
+                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Kuch sunai nahi diya, fir bolein"
+                                else -> "Mic error ($error), fir try karein"
+                            }
+                            showPopup("Hinata AI", hint)
                         }
                         override fun onResults(results: Bundle?) {
                             val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -257,14 +251,24 @@ class BubbleService : Service() {
                                 showPopup("Hinata AI", "Kuch sunai nahi diya, fir try karein.")
                             }
                         }
-                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()?.trim().orEmpty()
+                            if (partial.isNotEmpty()) {
+                                showPopup("Hinata AI", "Sun rahi hoon: $partial")
+                            }
+                        }
                         override fun onEvent(eventType: Int, params: Bundle?) {}
                     })
                 }
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
                 }
                 speechRecognizer?.startListening(intent)
             } catch (_: Exception) {
@@ -367,7 +371,14 @@ class BubbleService : Service() {
             "chrome" to "com.android.chrome",
             "क्रोम" to "com.android.chrome",
             "telegram" to "org.telegram.messenger",
-            "facebook" to "com.facebook.katana"
+            "facebook" to "com.facebook.katana",
+            "google pay" to "com.google.android.apps.nbu.paisa.user",
+            "gpay" to "com.google.android.apps.nbu.paisa.user",
+            "गूगल पे" to "com.google.android.apps.nbu.paisa.user",
+            "phonepe" to "com.phonepe.app",
+            "फोनपे" to "com.phonepe.app",
+            "paytm" to "net.one97.paytm",
+            "पेटीएम" to "net.one97.paytm"
         )
         val wantsOpen = Regex("(open|kholo|खोलो|खोल|ओपन|play|प्ले|chalao|चलाओ|bajao|बजाओ)", RegexOption.IGNORE_CASE).containsMatchIn(l)
         if (wantsOpen) {
@@ -394,13 +405,15 @@ class BubbleService : Service() {
             }
         }
 
-        // 5. Fallback: read / explain requested part of the current screen
-        val screenTxt = HinataAccessibilityService.readCurrentScreenNow().trim().ifEmpty { lastCapturedScreenText }
-        if (screenTxt.isNotEmpty()) {
-            lastCapturedScreenText = screenTxt
-            runFocusedSummary(screenTxt, raw)
-        } else {
-            val msg = "Screen kholein ya command bolein."
+        // 5. Fallback: Google search anything else the user asked
+        try {
+            val url = "https://www.google.com/search?q=" + Uri.encode(raw)
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val msg = "Google par search kar rahi hoon."
+            showPopup("Hinata AI", msg)
+            speakHindi(msg)
+        } catch (_: Exception) {
+            val msg = "App, alarm, timer ya Google search bolein."
             showPopup("Hinata AI", msg)
             speakHindi(msg)
         }
@@ -454,7 +467,8 @@ class BubbleService : Service() {
                 }
             } catch (_: Exception) {}
         }
-        return screenTxt.take(350)
+        val lines = screenTxt.split("\n").map { it.trim() }.filter { it.length > 15 }
+        return if (lines.isNotEmpty()) lines.sortedByDescending { it.length }.take(6).joinToString("\n").take(900) else screenTxt.take(900)
     }
 
     private fun showPopup(title: String, bodyText: String) {
@@ -520,36 +534,19 @@ class BubbleService : Service() {
 
         val cmdBtn = TextView(this).apply {
             text = "🎙️ Command"
-            textSize = 13.5f
+            textSize = 14f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
                 setColor(Color.parseColor("#6D28D9"))
             }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(8)
-            }
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { startVoiceCommandForScreen() }
         }
 
-        val scanBtn = TextView(this).apply {
-            text = "📖 Scan"
-            textSize = 13.5f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#4C1D95"))
-            }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { onBubbleTapped("") }
-        }
-
         actionRow.addView(cmdBtn)
-        actionRow.addView(scanBtn)
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(

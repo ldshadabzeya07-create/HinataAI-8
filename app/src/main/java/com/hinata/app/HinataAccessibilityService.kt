@@ -85,7 +85,8 @@ class HinataAccessibilityService : AccessibilityService() {
         val junkSubstrings = listOf(
             "open sidebar", "close sidebar", "good response", "bad response",
             "more options", "task progress", "navigate up", "double tap to",
-            "show drafts", "copy text", "listen to response", "add to playlist"
+            "show drafts", "copy text", "listen to response", "add to playlist",
+            "ask meta ai", "inbox filters", "radio group", "analyzed app", "thought for ", "thinking..."
         )
 
         val items = mutableListOf<Pair<Int, String>>()

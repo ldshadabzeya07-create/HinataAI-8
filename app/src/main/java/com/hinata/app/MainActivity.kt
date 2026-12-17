@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
         }
         cb.onReceiveValue(uris)
     }
-    private val liveUpdateUrl = ""
+    private val liveUpdateUrl = "https://shadabzeya6-lab.github.io/HinataAI-8/"
     private val localAssetUrl = "file:///android_asset/index.html"
 
     inner class HinataBridge {
@@ -537,6 +537,9 @@ class MainActivity : AppCompatActivity() {
                 n.contains("facebook") || n.contains("फेसबुक") -> "com.facebook.katana"
                 n.contains("snapchat") || n.contains("स्नैपचैट") -> "com.snapchat.android"
                 n.contains("map") || n.contains("मैप") -> "com.google.android.apps.maps"
+                n.contains("google pay") || n.contains("gpay") || n.contains("गूगल पे") -> "com.google.android.apps.nbu.paisa.user"
+                n.contains("phonepe") || n.contains("फोनपे") -> "com.phonepe.app"
+                n.contains("paytm") || n.contains("पेटीएम") -> "net.one97.paytm"
                 n.contains("play store") -> "com.android.vending"
                 else -> null
             }
