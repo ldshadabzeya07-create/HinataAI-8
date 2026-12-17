@@ -989,13 +989,25 @@
       return sObj;
     }
 
+    let pendingEditMsgIdx = null;
+
+    function getPlainMessageText(htmlStr) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = String(htmlStr || '').replace(/<br\s*\/?>/gi, ' ');
+      return (tmp.textContent || tmp.innerText || '').trim();
+    }
+
+    function hideAllMsgActions() {
+      document.querySelectorAll('.msg-action-bar').forEach((el) => el.classList.add('hidden'));
+    }
+
     function renderChat() {
       const active = getActiveSession();
       chatFeed.innerHTML = '';
-      active.messages.forEach((m) => {
+      active.messages.forEach((m, idx) => {
         const wrapper = document.createElement('div');
         wrapper.className = m.sender === 'Boss'
-          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed'
+          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed select-text'
           : 'group relative bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3.5 text-[15px] mr-4 leading-relaxed text-slate-100';
 
         const content = document.createElement('div');
@@ -1003,6 +1015,73 @@
           ? m.html
           : `<span class="text-violet-400 font-semibold">Hinata:</span> ${m.html}`;
         wrapper.appendChild(content);
+
+        if (m.sender === 'Boss') {
+          const actionBar = document.createElement('div');
+          actionBar.className = 'msg-action-bar hidden mt-2 pt-2 border-t border-white/20 flex items-center justify-end gap-2';
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer';
+          editBtn.textContent = '✏️ Edit';
+          editBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const txt = getPlainMessageText(m.html);
+            pendingEditMsgIdx = idx;
+            chatInput.value = txt;
+            chatInput.focus();
+            try { chatInput.setSelectionRange(txt.length, txt.length); } catch (err) {}
+            hideAllMsgActions();
+          });
+
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer';
+          retryBtn.textContent = '🔄 Retry';
+          retryBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const txt = getPlainMessageText(m.html);
+            if (!txt) return;
+            const sess = getActiveSession();
+            sess.messages = sess.messages.slice(0, idx);
+            saveSessions();
+            renderChat();
+            askHinata(txt);
+          });
+
+          actionBar.appendChild(editBtn);
+          actionBar.appendChild(retryBtn);
+          wrapper.appendChild(actionBar);
+
+          const toggleActions = () => {
+            const wasHidden = actionBar.classList.contains('hidden');
+            hideAllMsgActions();
+            if (wasHidden) actionBar.classList.remove('hidden');
+          };
+
+          // Double-click / double-tap
+          let lastTap = 0;
+          wrapper.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            toggleActions();
+          });
+          // Long-press (450ms) for mobile
+          let pressTimer = null;
+          wrapper.addEventListener('touchstart', () => {
+            const now = Date.now();
+            if (now - lastTap < 300) {
+              toggleActions();
+            }
+            lastTap = now;
+            pressTimer = setTimeout(() => toggleActions(), 450);
+          }, { passive: true });
+          wrapper.addEventListener('touchend', () => {
+            if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+          }, { passive: true });
+          wrapper.addEventListener('touchmove', () => {
+            if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+          }, { passive: true });
+        }
 
 
 
@@ -1990,6 +2069,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const promptToSend = val || `Maine ek file attach ki hai (${att.name}). Is file ko check karke batao isme kya important hai, aur puchho ki aap khud padhenge ya main padh kar suna doon.`;
         askHinata(promptToSend, userDisplay);
       } else {
+        if (pendingEditMsgIdx !== null) {
+          const sess = getActiveSession();
+          if (pendingEditMsgIdx >= 0 && pendingEditMsgIdx < sess.messages.length) {
+            sess.messages = sess.messages.slice(0, pendingEditMsgIdx);
+            saveSessions();
+          }
+          pendingEditMsgIdx = null;
+        }
         askHinata(val);
       }
     });
@@ -2089,6 +2176,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.onNativeSpeechEnd('exception');
       }
     }
+    if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
     if (micBtn) micBtn.addEventListener('click', triggerVoiceListening);
     try { applyOwnerUI(); } catch (e) {}
   </script>
