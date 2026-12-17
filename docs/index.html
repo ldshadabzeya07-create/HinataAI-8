@@ -445,7 +445,7 @@
         <div id="jarvisHudScroll" class="flex-1 overflow-y-auto px-2 py-1 space-y-1.5 scroll-smooth">
           <div id="jarvisUserLine" class="hidden text-[11px] font-medium text-indigo-300/90 tracking-wide drop-shadow-[0_0_6px_rgba(129,140,248,0.6)]"></div>
           <div id="stageCaption" class="text-[14px] leading-relaxed font-medium text-violet-50 drop-shadow-[0_0_10px_rgba(167,139,250,0.7)]">
-            Ji Sir! Boliye, main sun rahi hoon...
+            Ji LD Sir! Boliye, main sun rahi hoon...
           </div>
         </div>
 
@@ -655,8 +655,8 @@
 
     function updateModeLabel() {
       modeSubtitle.textContent = savedApiKey
-        ? (ownerUnlocked ? 'LD Sir • Live Gemini AI' : 'Hinata AI • Live Gemini')
-        : (ownerUnlocked ? 'LD Sir • Offline Mode' : 'Hinata AI • Offline Mode');
+        ? 'LD Sir • Live Gemini AI'
+        : 'LD Sir • Offline Mode';
     }
 
     ownerUnlockBtn.addEventListener('click', () => {
@@ -959,7 +959,7 @@
     const sessionList = document.getElementById('sessionList');
 
     const SESSIONS_KEY = 'hinata_sessions_v2';
-    const WELCOME_HTML = 'Namaste! Main <strong>Hinata AI</strong> hoon. Aap mujhse padhai, news, ya kisi bhi topic par sawal poochh sakte hain!';
+    const WELCOME_HTML = 'Namaste! Main <strong>Hinata AI</strong> hoon. Aapka din kaisa ja raha hai? Bina jhijhak koi bhi baat ya sawal poochh lijiye — main hamesha saath dene ke liye hoon! ❤️';
     let sessions = [];
     let activeSessionId = null;
 
@@ -1310,7 +1310,7 @@
 
     function localResearch(query) {
       const q = query.toLowerCase();
-      const prefix = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : 'Ji <strong>Sir</strong>! ';
+      const prefix = 'Ji <strong>LD Sir</strong>! ';
       if (/(yaad rakh|remember|happy moment|aaj main|birthday)/i.test(q)) {
         const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
         memoryData.moments.unshift({ date: today, text: query });
@@ -1446,7 +1446,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     async function tryExecuteDeviceCommand(cmd) {
       const raw = cmd.trim();
       const l = raw.toLowerCase();
-      const prefix = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : '';
+      const prefix = 'Ji <strong>LD Sir</strong>! ';
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
@@ -1660,7 +1660,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
       const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
       if (userCmd !== '__READ_SCREEN__' && dismissRe.test(userCmd)) {
-        const byeMsg = ownerUnlocked ? 'Ji LD Sir! Main apni jagah par baith rahi hoon.' : 'Ji Sir! Main apni jagah par baith rahi hoon.';
+        const byeMsg = 'Ji LD Sir! Main apni jagah par baith rahi hoon.';
         addBubble('Hinata', byeMsg);
         if (stageCaption) stageCaption.textContent = byeMsg;
         speakText(byeMsg);
@@ -1726,7 +1726,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 - Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
         const systemPrompt = ownerUnlocked
           ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
-          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
+          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
@@ -1808,7 +1808,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     }
 
     orbBtn.addEventListener('click', () => {
-      openHinataStage3D('Ji Sir! Boliye, main sun rahi hoon...');
+      openHinataStage3D('Ji LD Sir! Boliye, main sun rahi hoon...');
       triggerVoiceListening();
     });
 
@@ -2106,9 +2106,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const lower = spoken.toLowerCase();
         if (lower === 'hey hinata' || lower === 'hinata') {
           awake = true;
-          openHinataStage3D('Ji Sir! Boliye...');
-          addBubble('Hinata', '<strong>Ji Sir!</strong> Boliye, kya madad karoon?');
-          speakText('Ji Sir! Boliye, kya madad karoon?');
+          openHinataStage3D('Ji LD Sir! Boliye...');
+          addBubble('Hinata', '<strong>Ji LD Sir!</strong> Boliye, kya madad karoon?');
+          speakText('Ji LD Sir! Boliye, kya madad karoon?');
           return;
         }
         const cleaned = spoken.replace(/^(hey\s+)?hinata[,\s]*/i, '').trim() || spoken;
