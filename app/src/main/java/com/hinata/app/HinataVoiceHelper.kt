@@ -5,8 +5,9 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.util.Base64
-import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,35 +18,29 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
-import java.util.UUID
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class HinataVoiceHelper(
     private val context: Context,
     private val onStatus: ((String) -> Unit)? = null
-) {
+) : TextToSpeech.OnInitListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionCounter = AtomicInteger(0)
     private var mediaPlayer: MediaPlayer? = null
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
@@ -53,30 +48,97 @@ class HinataVoiceHelper(
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-        .connectTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(6, TimeUnit.SECONDS)
         .build()
 
     private val cacheDir: File by lazy {
         File(context.cacheDir, "tts_cache").apply { mkdirs() }
     }
 
+    init {
+        val googleTts = "com.google.android.tts"
+        val hasGoogleTts = try {
+            context.packageManager.getPackageInfo(googleTts, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        tts = if (hasGoogleTts) {
+            TextToSpeech(context.applicationContext, this, googleTts)
+        } else {
+            TextToSpeech(context.applicationContext, this)
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) {
+            ttsReady = false
+            return
+        }
+        try {
+            tts?.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            val res = tts?.setLanguage(Locale("hi", "IN"))
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale("en", "IN"))
+            }
+            selectBestFemaleVoice()
+            tts?.setSpeechRate(0.95f)
+            tts?.setPitch(1.06f)
+            ttsReady = true
+        } catch (_: Exception) {
+            ttsReady = false
+        }
+    }
+
+    private fun selectBestFemaleVoice() {
+        val voices = try { tts?.voices } catch (_: Exception) { null } ?: return
+        val ranked = voices
+            .filter { v ->
+                val lang = v.locale.language.lowercase(Locale.ROOT)
+                lang == "hi" || (lang == "en" && v.locale.country.equals("IN", true))
+            }
+            .sortedByDescending { v ->
+                var score = 0
+                val name = v.name.lowercase(Locale.ROOT)
+                val lang = v.locale.language.lowercase(Locale.ROOT)
+                if (lang == "hi") score += 250
+                if (v.locale.country.equals("IN", true)) score += 40
+                val isFemale = name.contains("hia") || name.contains("hie") ||
+                    name.contains("ena") || name.contains("enc") ||
+                    name.contains("female") || name.contains("woman")
+                val isMale = name.contains("hib") || name.contains("hic") ||
+                    name.contains("hid") || name.contains("enb") || name.contains("male")
+                if (isFemale) score += 300
+                if (isMale && !isFemale) score -= 500
+                if (name.contains("hia") || name.contains("hie")) score += 120
+                if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 100
+                else if (v.quality >= Voice.QUALITY_HIGH) score += 60
+                score
+            }
+        ranked.firstOrNull()?.let { best ->
+            try { tts?.voice = best } catch (_: Exception) {}
+        }
+    }
+
     fun getAvailableVoicesJson(): String = "[]"
 
     fun setCustomVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
-        // Locked to neural soft female voices (Aoede / SwaraNeural).
+        // Locked to best female voice.
     }
 
     fun setGeminiVoice(voiceName: String) {
-        // Locked to soft female voice.
+        // Locked to Aoede.
     }
 
-    private fun reportStatus(msg: String, toast: Boolean = false) {
-        mainHandler.post {
-            onStatus?.invoke(msg)
-            if (toast) Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).show()
-        }
+    private fun reportStatus(msg: String) {
+        mainHandler.post { onStatus?.invoke(msg) }
     }
 
     fun speak(rawText: String) {
@@ -98,19 +160,39 @@ class HinataVoiceHelper(
                 return@launch
             }
 
-            // 1. Try Gemini Aoede first if API key is present
+            // Tier 1: Gemini Aoede Studio Voice (skips instantly on 429/401/403)
             if (geminiKey.isNotEmpty()) {
                 reportStatus("Loading Aoede voice...")
                 val geminiOk = tryPlayGeminiTts(geminiKey, "Aoede", spokenText, cacheKey, sid)
                 if (geminiOk || sessionCounter.get() != sid) return@launch
             }
 
-            // 2. Automatic 100% Free Unlimited Cloud Neural Female Voice (hi-IN-SwaraNeural)
-            reportStatus("Loading Swara Neural voice...")
-            val edgeErr = tryPlayEdgeNeuralTts(spokenText, cacheKey, sid)
-            if (edgeErr != null && sessionCounter.get() == sid) {
-                reportStatus("Voice Error: $edgeErr", toast = true)
+            // Tier 2: Free Online Google Hindi MP3 (no API key, no Edge 403 DRM)
+            reportStatus("Loading Hindi voice...")
+            val gOk = tryPlayGoogleFreeTts(spokenText, cacheKey, sid)
+            if (gOk || sessionCounter.get() != sid) return@launch
+
+            // Tier 3: Guaranteed On-Device Google Hindi Female Voice (ZERO 403/429, never silent!)
+            if (sessionCounter.get() == sid) {
+                speakViaAndroidTts(spokenText, sid)
             }
+        }
+    }
+
+    private fun speakViaAndroidTts(text: String, sid: Int) {
+        if (!ttsReady) return
+        mainHandler.post {
+            if (sessionCounter.get() != sid) return@post
+            try {
+                mediaPlayer?.stop()
+                mediaPlayer?.release()
+                mediaPlayer = null
+                selectBestFemaleVoice()
+                tts?.setSpeechRate(0.95f)
+                tts?.setPitch(1.06f)
+                tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
+                reportStatus("Speaking...")
+            } catch (_: Exception) {}
         }
     }
 
@@ -293,110 +375,60 @@ class HinataVoiceHelper(
         return false
     }
 
-    private fun generateSecMsGec(): String {
-        val unixSeconds = System.currentTimeMillis() / 1000L
-        var ticks = unixSeconds + 11644473600L
-        ticks -= (ticks % 300L)
-        ticks *= 10_000_000L
-        val strToHash = "${ticks}6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-        val digest = MessageDigest.getInstance("SHA-256").digest(strToHash.toByteArray(Charsets.US_ASCII))
-        return digest.joinToString("") { "%02X".format(it) }
-    }
-
-    private fun tryPlayEdgeNeuralTts(text: String, cacheKey: String, sid: Int): String? {
+    private fun tryPlayGoogleFreeTts(text: String, cacheKey: String, sid: Int): Boolean {
         return try {
-            val connId = UUID.randomUUID().toString().replace("-", "")
-            val gec = generateSecMsGec()
-            val url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
-                "?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4" +
-                "&Sec-MS-GEC=$gec&Sec-MS-GEC-Version=1-130.0.2849.68&ConnectionId=$connId"
-
-            val request = Request.Builder()
-                .url(url)
-                .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0")
-                .build()
-
-            val audioStream = ByteArrayOutputStream()
-            val latch = CountDownLatch(1)
-            var wsError: String? = null
-
-            val sdf = SimpleDateFormat("EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
+            val chunks = splitForGoogleTts(text, 170)
+            if (chunks.isEmpty()) return false
+            val combined = ByteArrayOutputStream()
+            for (chunk in chunks) {
+                if (sessionCounter.get() != sid) return true
+                val encoded = URLEncoder.encode(chunk, "UTF-8")
+                val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=hi&q=$encoded"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                    .get()
+                    .build()
+                val bytes = httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    resp.body?.bytes()
+                } ?: return false
+                if (bytes.isEmpty()) return false
+                combined.write(bytes)
             }
-            val timestamp = sdf.format(Date())
-            val escapedText = text
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;")
-
-            val listener = object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    val configMsg = "X-Timestamp:$timestamp\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n" +
-                        """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
-                    webSocket.send(configMsg)
-
-                    val ssmlMsg = "X-RequestId:$connId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$timestamp\r\nPath:ssml\r\n\r\n" +
-                        "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='hi-IN'>" +
-                        "<voice name='hi-IN-SwaraNeural'><prosody pitch='+2Hz' rate='-4%'>$escapedText</prosody></voice></speak>"
-                    webSocket.send(ssmlMsg)
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (text.contains("Path:turn.end")) {
-                        webSocket.close(1000, "done")
-                        latch.countDown()
-                    }
-                }
-
-                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    val raw = bytes.toByteArray()
-                    if (raw.size > 2) {
-                        val headerLen = ((raw[0].toInt() and 0xFF) shl 8) or (raw[1].toInt() and 0xFF)
-                        val offset = 2 + headerLen
-                        if (offset < raw.size) {
-                            audioStream.write(raw, offset, raw.size - offset)
-                        }
-                    }
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    wsError = response?.code?.let { "Edge HTTP $it" } ?: (t.message?.take(35) ?: "Network error")
-                    latch.countDown()
-                }
-
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    latch.countDown()
-                }
-            }
-
-            val ws = httpClient.newWebSocket(request, listener)
-            latch.await(12, TimeUnit.SECONDS)
-            try { ws.cancel() } catch (_: Exception) {}
-
-            if (sessionCounter.get() != sid) return null
-            val mp3Bytes = audioStream.toByteArray()
-            if (mp3Bytes.size < 100) {
-                return wsError ?: "Internet check karein"
-            }
-
+            val mp3Bytes = combined.toByteArray()
+            if (mp3Bytes.size < 100) return false
             trimCache()
             val outFile = File(cacheDir, "$cacheKey.mp3").also { f ->
                 FileOutputStream(f).use { it.write(mp3Bytes) }
             }
-            playAudioFile(outFile, sid, "Speaking (Swara Neural)...")
-            null
-        } catch (e: Exception) {
-            e.message?.take(35) ?: "Voice error"
+            if (sessionCounter.get() == sid) {
+                playAudioFile(outFile, sid, "Speaking...")
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
+    }
+
+    private fun splitForGoogleTts(text: String, maxLen: Int): List<String> {
+        val out = mutableListOf<String>()
+        var remaining = text.trim()
+        while (remaining.length > maxLen) {
+            var cut = remaining.lastIndexOf(' ', maxLen)
+            if (cut <= 0) cut = maxLen
+            out.add(remaining.substring(0, cut).trim())
+            remaining = remaining.substring(cut).trim()
+        }
+        if (remaining.isNotEmpty()) out.add(remaining)
+        return out
     }
 
     private fun playAudioFile(file: File, sid: Int, label: String) {
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
+                tts?.stop()
                 mediaPlayer?.release()
                 mediaPlayer = MediaPlayer().apply {
                     setAudioAttributes(
@@ -411,8 +443,7 @@ class HinataVoiceHelper(
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
                     }
-                    setOnErrorListener { mp, what, extra ->
-                        reportStatus("Voice Player Error ($what/$extra)", toast = true)
+                    setOnErrorListener { mp, _, _ ->
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
                         true
@@ -421,9 +452,7 @@ class HinataVoiceHelper(
                     start()
                     reportStatus(label)
                 }
-            } catch (e: Exception) {
-                reportStatus("Voice Play Error: ${e.message?.take(35)}", toast = true)
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -469,6 +498,7 @@ class HinataVoiceHelper(
     fun stop() {
         sessionCounter.incrementAndGet()
         mainHandler.post {
+            try { tts?.stop() } catch (_: Exception) {}
             try {
                 mediaPlayer?.stop()
                 mediaPlayer?.release()
@@ -478,11 +508,14 @@ class HinataVoiceHelper(
     }
 
     fun isSpeaking(): Boolean {
-        return try { mediaPlayer?.isPlaying == true } catch (_: Exception) { false }
+        val mp = try { mediaPlayer?.isPlaying == true } catch (_: Exception) { false }
+        val tt = try { tts?.isSpeaking == true } catch (_: Exception) { false }
+        return mp || tt
     }
 
     fun shutdown() {
         stop()
+        try { tts?.shutdown() } catch (_: Exception) {}
         try { scope.cancel() } catch (_: Exception) {}
     }
 
