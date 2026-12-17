@@ -178,11 +178,11 @@
         <button id="stopAudioBtn" type="button" title="Stop Voice" class="w-9 h-9 rounded-full bg-rose-900/50 hover:bg-rose-700 border border-rose-500/40 flex items-center justify-center text-rose-200 icon-btn-glow cursor-pointer" aria-label="Stop Voice">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1.5"/></svg>
         </button>
-        <button id="settingsIconBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Settings">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-        </button>
         <button id="menuBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Chat History Menu">
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
+        </button>
+        <button id="settingsIconBtn" type="button" class="w-9 h-9 rounded-full bg-violet-900/40 hover:bg-violet-800/60 border border-violet-700/40 flex items-center justify-center text-violet-200 icon-btn-glow cursor-pointer" aria-label="Settings">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </button>
       </div>
     </header>
@@ -1009,8 +1009,8 @@
       active.messages.forEach((m) => {
         const wrapper = document.createElement('div');
         wrapper.className = m.sender === 'Boss'
-          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 pr-8 text-[15px] ml-8 leading-relaxed'
-          : 'group relative bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3.5 pr-8 text-[15px] mr-4 leading-relaxed text-slate-100';
+          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed'
+          : 'group relative bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3.5 text-[15px] mr-4 leading-relaxed text-slate-100';
 
         const content = document.createElement('div');
         content.innerHTML = m.sender === 'Boss'
@@ -1018,18 +1018,7 @@
           : `<span class="text-violet-400 font-semibold">Hinata:</span> ${m.html}`;
         wrapper.appendChild(content);
 
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'absolute top-2 right-2 w-5 h-5 rounded-full bg-black/25 hover:bg-rose-600 text-white/70 hover:text-white text-[11px] flex items-center justify-center cursor-pointer';
-        delBtn.title = 'Delete message';
-        delBtn.innerHTML = '&times;';
-        delBtn.addEventListener('click', () => {
-          active.messages = active.messages.filter(x => x.id !== m.id);
-          saveSessions();
-          renderChat();
-          renderSessionList();
-        });
-        wrapper.appendChild(delBtn);
+
 
 
 
@@ -1137,7 +1126,14 @@
         }
       }
     } catch (e) {}
-    if (!sessions.length) createSession(true);
+    if (!sessions.length) {
+      createSession(true);
+    } else {
+      const lastActive = sessions.find(s => s.id === activeSessionId) || sessions[0];
+      if (lastActive && Array.isArray(lastActive.messages) && lastActive.messages.length > 0) {
+        createSession(true);
+      }
+    }
     renderChat();
 
     menuBtn.addEventListener('click', () => {
@@ -1353,7 +1349,12 @@ Examples:
 IMPORTANT FOR WHATSAPP: Always write the WhatsApp "query" message in Roman Hinglish (English alphabet letters, Hindi words — NEVER Devanagari script), e.g.:
 - "Hinata WhatsApp open karo aur Abbu ko message karo ki Abbu kahan hai" -> {"action":"whatsapp","query":"Abbu aap kahan ho?","fullVolume":false}
 - "WhatsApp ओपन करो और मेरे बाबा जान को बोलो कि मैं 10:00 बजे खाना खाने आऊंगा" -> {"action":"whatsapp","query":"Baba jaan main 10:00 baje khana khane aaunga","fullVolume":false}
-Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|none","query":"clean text","fullVolume":false}`;
+- "Hinata subah 7:00 baje ka alarm set kar do" -> {"action":"alarm","hour":7,"minute":0,"query":"Morning Alarm","fullVolume":false}
+- "Raat 9:30 ka alarm laga do" -> {"action":"alarm","hour":21,"minute":30,"query":"Night Alarm","fullVolume":false}
+- "5 minute ka timer laga do" -> {"action":"timer","seconds":300,"query":"5 Min Timer","fullVolume":false}
+- "JioCinema open karo aur Bigg Boss play karo" -> {"action":"open_app_search","app":"jiocinema","query":"Bigg Boss","fullVolume":false}
+- "Hotstar pe cricket chalao" -> {"action":"open_app_search","app":"hotstar","query":"cricket","fullVolume":false}
+Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|timer|open_app_search|open_app|none","app":"optional app name","hour":0,"minute":0,"seconds":0,"query":"clean text","fullVolume":false}`;
       for (const m of ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash']) {
         try {
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
@@ -1378,7 +1379,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
-        /(spotify|स्पॉटिफाई|youtube|यूट्यूब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना)/i.test(l);
+        /(spotify|स्पॉटिफाई|youtube|यूट्यूब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना)/i.test(l);
       if (!looksLikeAction) return false;
 
       if (wantsFullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
@@ -1413,6 +1414,92 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
         } else if (/(whatsapp|व्हाट्सएप|chrome|क्रोम|gemini|spotify|स्पॉटिफाई|instagram|इंस्टाग्राम|maps|play store|settings|सेटिंग)/i.test(l) && /(kholo|open|on karo|chalu|खोलो|खोल|ओपन)/i.test(l)) {
           action = 'open_app';
           cleanQuery = l;
+        }
+      }
+
+      // Local fallback parsing for Alarm & Timer (works even offline or on 429 quota)
+      if (action === 'none' && /(alarm|अलार्म)/i.test(l)) {
+        const tm = raw.match(/(\d{1,2})(?:[:.](\d{2}))?/);
+        if (tm) {
+          let h = parseInt(tm[1], 10);
+          const m = tm[2] ? parseInt(tm[2], 10) : 0;
+          const isPm = /(pm|shaam|sham|raat|dopahar|शाम|रात|दोपहर)/i.test(l);
+          const isAm = /(am|subah|सुबह|सवेरे)/i.test(l);
+          if (isPm && h < 12) h += 12;
+          if (isAm && h === 12) h = 0;
+          action = 'alarm';
+          if (aiParsed) { aiParsed.hour = h; aiParsed.minute = m; }
+          else { cleanQuery = `${h}:${m}`; }
+        } else {
+          action = 'open_app';
+          cleanQuery = 'alarm';
+        }
+      } else if (action === 'none' && /(timer|टाइमर)/i.test(l)) {
+        const tm = raw.match(/(\d+)/);
+        if (tm) {
+          const val = parseInt(tm[1], 10);
+          const secs = /(hour|ghante|घंटे|घंटा)/i.test(l) ? val * 3600 : (/(sec|second|सेकंड)/i.test(l) ? val : val * 60);
+          action = 'timer';
+          cleanQuery = String(secs);
+        }
+      } else if (action === 'none' && /(jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime video|amazon prime)/i.test(l)) {
+        action = 'open_app_search';
+        const appName = /(jiocinema|jio cinema|जियो सिनेमा)/i.test(l) ? 'jiocinema'
+          : /(hotstar|हॉटस्टार)/i.test(l) ? 'hotstar'
+          : /(netflix|नेटफ्लिक्स)/i.test(l) ? 'netflix'
+          : 'prime video';
+        const q = fallbackExtractPayload(raw, 'youtube')
+          .replace(/\b(jiocinema|jio|cinema|hotstar|jiohotstar|netflix|prime|amazon|usme|usmein| उसमें)\b/gi, ' ')
+          .replace(/(जियो|सिनेमा|हॉटस्टार|नेटफ्लिक्स|उसमें|उसमे)/g, ' ')
+          .replace(/\s+/g, ' ').trim();
+        cleanQuery = `${appName}|||${q}`;
+      }
+
+      if (action === 'alarm') {
+        let h = aiParsed && typeof aiParsed.hour === 'number' ? aiParsed.hour : -1;
+        let m = aiParsed && typeof aiParsed.minute === 'number' ? aiParsed.minute : 0;
+        if (h < 0) {
+          const tm = raw.match(/(\d{1,2})(?:[:.](\d{2}))?/);
+          if (tm) {
+            h = parseInt(tm[1], 10);
+            m = tm[2] ? parseInt(tm[2], 10) : 0;
+            const isPm = /(pm|shaam|sham|raat|dopahar|शाम|रात|दोपहर)/i.test(l);
+            const isAm = /(am|subah|सुबह|सवेरे)/i.test(l);
+            if (isPm && h < 12) h += 12;
+            if (isAm && h === 12) h = 0;
+          }
+        }
+        if (h >= 0 && window.AndroidBridge && typeof window.AndroidBridge.setAlarm === 'function') {
+          window.AndroidBridge.setAlarm(h, m, (aiParsed && aiParsed.query) || 'Hinata Alarm');
+          const ampm = h >= 12 ? 'PM' : 'AM';
+          const h12 = h % 12 === 0 ? 12 : h % 12;
+          const mStr = String(m).padStart(2, '0');
+          addBubble('Hinata', `${prefix}Asli alarm <strong>${h12}:${mStr} ${ampm}</strong> par Clock app mein set kar diya hai!`);
+          return true;
+        }
+      }
+
+      if (action === 'timer') {
+        const secs = (aiParsed && Number(aiParsed.seconds)) || Number(cleanQuery) || 0;
+        if (secs > 0 && window.AndroidBridge && typeof window.AndroidBridge.setTimer === 'function') {
+          window.AndroidBridge.setTimer(secs, (aiParsed && aiParsed.query) || 'Hinata Timer');
+          addBubble('Hinata', `${prefix}Clock app mein <strong>${secs >= 60 ? Math.round(secs / 60) + ' minute' : secs + ' second'}</strong> ka timer set kar diya hai!`);
+          return true;
+        }
+      }
+
+      if (action === 'open_app_search') {
+        let appName = (aiParsed && aiParsed.app) || '';
+        let q = (aiParsed && aiParsed.query) || '';
+        if (cleanQuery.includes('|||')) {
+          const parts = cleanQuery.split('|||');
+          appName = appName || parts[0];
+          q = q || parts[1];
+        }
+        if (appName && window.AndroidBridge && typeof window.AndroidBridge.openAppWithSearch === 'function') {
+          window.AndroidBridge.openAppWithSearch(appName, q || '');
+          addBubble('Hinata', `${prefix}<strong>${escapeHtml(appName)}</strong> khol kar ${q ? `<strong>"${escapeHtml(q)}"</strong> search kar diya hai!` : 'open kar diya hai!'}`);
+          return true;
         }
       }
 
@@ -1549,7 +1636,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|open_app|n
 - When the user asks you to search, find, or inspect something (text, topic, or an attached file), present the key findings clearly first and then naturally offer PA help—e.g. "Sir, maine yeh details nikal li hain—kya aap khud padhenge ya main aapko padh kar suna doon?"
 - Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you opened Spotify/YouTube/WhatsApp or changed phone volume unless you actually did it. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
+          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
           : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji Sir!" before answering. ${paBehavior} Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {

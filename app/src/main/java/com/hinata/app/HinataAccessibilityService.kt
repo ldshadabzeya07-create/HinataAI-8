@@ -44,7 +44,6 @@ class HinataAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
         val isWindowChange = event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        // Throttle content-change events so scrolling never causes phone lag or hangs
         if (!isWindowChange && now - lastEventMs < 500L) return
         lastEventMs = now
 
@@ -75,14 +74,25 @@ class HinataAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
         val screenH = dm.heightPixels
-        val topSafe = (dm.density * 40).toInt()
-        val bottomSafe = screenH - (dm.density * 84).toInt()
-        val statusNoise = Regex("^(\\d{1,2}:\\d{2}(:\\d{2})?|\\d{1,3}%|\\d+(\\.\\d+)?\\s*(KB|MB|B)/s|VoLTE|LTE|5G|4G|Wi-?Fi|Home|Shorts|Subscriptions|Library|You|Create|Premium|Search|Send|Like|Share|Comment|Subscribe|Back)$", RegexOption.IGNORE_CASE)
+        val topSafe = (dm.density * 44).toInt()
+        val bottomSafe = screenH - (dm.density * 88).toInt()
+
+        val statusNoise = Regex(
+            "^(\\d{1,2}:\\d{2}(:\\d{2})?|\\d{1,3}%|\\d+(\\.\\d+)?\\s*(KB|MB|B)/s|VoLTE|LTE|5G|4G|Wi-?Fi|Home|Shorts|Subscriptions|Library|You|Create|Premium|Search|Send|Like|Dislike|Share|Comment|Subscribe|Back|Copy|Listen|Stop|Close|Menu|More|More options|Open sidebar|Close sidebar|New chat|Task progress|Good response|Bad response|Show drafts|Gemini|Gemini Hydrogen|Gemini Flash|Gemini Pro|Retry|Edit|Regenerate|Navigate up|Voice search|Attach|Add|Upload|Camera|Mic|Speak|Reply|Forward|Delete|Pin|Archive|Mute|Settings|Notifications|Downloads|History|Bookmarks|Tabs|Share page|Reload)$",
+            RegexOption.IGNORE_CASE
+        )
+
+        val junkSubstrings = listOf(
+            "open sidebar", "close sidebar", "good response", "bad response",
+            "more options", "task progress", "navigate up", "double tap to",
+            "show drafts", "copy text", "listen to response", "add to playlist"
+        )
+
         val items = mutableListOf<Pair<Int, String>>()
         val seen = LinkedHashSet<String>()
 
         fun walk(node: AccessibilityNodeInfo?) {
-            if (node == null || items.size >= 100) return
+            if (node == null || items.size >= 120) return
             if (!node.isVisibleToUser) return
 
             val rect = Rect()
@@ -94,14 +104,21 @@ class HinataAccessibilityService : AccessibilityService() {
             if (onScreen) {
                 val txt = node.text?.toString()?.trim()
                 val desc = node.contentDescription?.toString()?.trim()
+                val cls = node.className?.toString()?.lowercase() ?: ""
+                val isButtonLike = node.isClickable || cls.contains("button") || cls.contains("imagebutton") || cls.contains("imageview")
+
+                // Prefer real visible text; skip clickable/icon accessibility labels
                 val raw = when {
                     !txt.isNullOrEmpty() -> txt
-                    !desc.isNullOrEmpty() && desc.length > 2 -> desc
+                    !isButtonLike && !desc.isNullOrEmpty() && desc.length > 18 -> desc
                     else -> null
                 }
+
                 if (raw != null) {
                     val clean = raw.replace(Regex("\\s+"), " ").trim()
-                    if (clean.length > 3 && !statusNoise.matches(clean) && seen.add(clean)) {
+                    val lower = clean.lowercase()
+                    val isJunk = statusNoise.matches(clean) || junkSubstrings.any { lower.contains(it) }
+                    if (clean.length > 3 && !isJunk && seen.add(clean)) {
                         items.add(rect.top to clean)
                     }
                 }
@@ -117,7 +134,7 @@ class HinataAccessibilityService : AccessibilityService() {
         val sorted = items.sortedBy { it.first }.map { it.second }
         val sb = StringBuilder()
         for (line in sorted) {
-            if (sb.length + line.length + 1 > 2400) break
+            if (sb.length + line.length + 1 > 2800) break
             sb.append(line).append('\n')
         }
         return sb.toString().trim()

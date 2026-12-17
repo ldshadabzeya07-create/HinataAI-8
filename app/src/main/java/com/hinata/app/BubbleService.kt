@@ -16,6 +16,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.app.SearchManager
+import android.provider.AlarmClock
+import android.provider.MediaStore
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -178,7 +182,7 @@ class BubbleService : Service() {
     private fun onBubbleTapped(customCommand: String = "") {
         stopSpeaking()
         if (HinataAccessibilityService.instance == null) {
-            val msg = "जी LD Sir! पहले Hinata ऐप में जाकर Accessibility ON करें, तब मैं स्क्रीन पढ़कर सुना पाऊँगी।"
+            val msg = "Pehle Hinata app me Accessibility ON karein."
             showPopup("Hinata AI", msg)
             speakHindi(msg)
             return
@@ -186,7 +190,7 @@ class BubbleService : Service() {
         val freshTxt = HinataAccessibilityService.readCurrentScreenNow().trim()
         val screenTxt = if (freshTxt.isNotEmpty()) freshTxt else lastCapturedScreenText
         if (screenTxt.isEmpty()) {
-            val msg = "इस स्क्रीन पर कोई टेक्स्ट नहीं मिला।"
+            val msg = "Is screen par koi text nahi mila."
             showPopup("Hinata AI", msg)
             speakHindi(msg)
             return
@@ -207,9 +211,9 @@ class BubbleService : Service() {
         }
 
         val waitMsg = when {
-            customCommand.isNotBlank() -> "सिर्फ \"$customCommand\" देख रही हूँ... ⏳"
-            isOwner -> "जी LD Sir, मुख्य हिस्सा पढ़ रही हूँ... ⏳"
-            else -> "मुख्य हिस्सा पढ़ रही हूँ... ⏳"
+            customCommand.isNotBlank() -> "Sirf \"$customCommand\" dekh rahi hoon..."
+            isOwner -> "Main padh rahi hoon..."
+            else -> "Main padh rahi hoon..."
         }
         showPopup("Hinata AI", waitMsg)
 
@@ -226,40 +230,31 @@ class BubbleService : Service() {
     private fun startVoiceCommandForScreen() {
         stopSpeaking()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            showPopup("Hinata AI", "फोन पर वॉइस कमांड उपलब्ध नहीं है।")
+            showPopup("Hinata AI", "Phone par voice command available nahi hai.")
             return
         }
-        val screenTxt = HinataAccessibilityService.readCurrentScreenNow().trim().ifEmpty { lastCapturedScreenText }
-        if (screenTxt.isEmpty()) {
-            val msg = "पहले कोई स्क्रीन खोलें, फिर बोलें कि क्या पढ़ना है।"
-            showPopup("Hinata AI", msg)
-            speakHindi(msg)
-            return
-        }
-        lastCapturedScreenText = screenTxt
-
         mainHandler.post {
             try {
                 speechRecognizer?.destroy()
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                     setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) {
-                            showPopup("Hinata AI 🎙️", "सुन रही हूँ... बोलिए स्क्रीन का कौन सा हिस्सा पढ़ना है?")
+                            showPopup("Hinata AI", "Sun rahi hoon... boliye")
                         }
                         override fun onBeginningOfSpeech() {}
                         override fun onRmsChanged(rmsdB: Float) {}
                         override fun onBufferReceived(buffer: ByteArray?) {}
                         override fun onEndOfSpeech() {}
                         override fun onError(error: Int) {
-                            showPopup("Hinata AI", "आवाज़ साफ़ नहीं आई। '🎙️ Jo Bolu Padho' फिर से दबाएं।")
+                            showPopup("Hinata AI", "Awaz saaf nahi aayi, fir try karein.")
                         }
                         override fun onResults(results: Bundle?) {
                             val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             val spoken = list?.firstOrNull()?.trim() ?: ""
                             if (spoken.isNotEmpty()) {
-                                runFocusedSummary(screenTxt, spoken)
+                                handleUniversalBubbleCommand(spoken)
                             } else {
-                                showPopup("Hinata AI", "कुछ सुनाई नहीं दिया। फिर से कोशिश करें।")
+                                showPopup("Hinata AI", "Kuch sunai nahi diya, fir try karein.")
                             }
                         }
                         override fun onPartialResults(partialResults: Bundle?) {}
@@ -273,27 +268,160 @@ class BubbleService : Service() {
                 }
                 speechRecognizer?.startListening(intent)
             } catch (_: Exception) {
-                showPopup("Hinata AI", "माइक शुरू नहीं हो सका। ऐप में जाकर Mic permission चेक करें।")
+                showPopup("Hinata AI", "Mic start nahi hua, permission check karein.")
             }
+        }
+    }
+
+    private fun handleUniversalBubbleCommand(raw: String) {
+        val l = raw.lowercase().trim()
+        // 1. Alarm
+        if (l.contains("alarm") || l.contains("अलार्म")) {
+            val tm = Regex("(\\d{1,2})(?:[:.](\\d{2}))?").find(raw)
+            if (tm != null) {
+                var h = tm.groupValues[1].toIntOrNull() ?: 7
+                val m = tm.groupValues[2].toIntOrNull() ?: 0
+                val isPm = Regex("(pm|shaam|sham|raat|dopahar|शाम|रात|दोपहर)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+                val isAm = Regex("(am|subah|सुबह|सवेरे)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+                if (isPm && h < 12) h += 12
+                if (isAm && h == 12) h = 0
+                try {
+                    val i = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                        putExtra(AlarmClock.EXTRA_HOUR, h.coerceIn(0, 23))
+                        putExtra(AlarmClock.EXTRA_MINUTES, m.coerceIn(0, 59))
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Hinata Alarm")
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
+                    val ampm = if (h >= 12) "PM" else "AM"
+                    val h12 = if (h % 12 == 0) 12 else h % 12
+                    val msg = "Alarm ${h12}:${"%02d".format(m)} $ampm set ho gaya."
+                    showPopup("Hinata AI", msg)
+                    speakHindi(msg)
+                    return
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 2. Timer
+        if (l.contains("timer") || l.contains("टाइमर")) {
+            val tm = Regex("(\\d+)").find(raw)
+            if (tm != null) {
+                val v = tm.groupValues[1].toIntOrNull() ?: 1
+                val secs = when {
+                    Regex("(hour|ghante|घंटे|घंटा)", RegexOption.IGNORE_CASE).containsMatchIn(l) -> v * 3600
+                    Regex("(sec|second|सेकंड)", RegexOption.IGNORE_CASE).containsMatchIn(l) -> v
+                    else -> v * 60
+                }
+                try {
+                    val i = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                        putExtra(AlarmClock.EXTRA_LENGTH, secs.coerceAtLeast(1))
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Hinata Timer")
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
+                    val msg = "Timer set ho gaya."
+                    showPopup("Hinata AI", msg)
+                    speakHindi(msg)
+                    return
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 3. Google Search
+        if (Regex("(google|गूगल|search|सर्च)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            !Regex("(youtube|यूट्यूब|spotify|स्पॉटिफाई|jiocinema|hotstar)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+            val q = raw
+                .replace(Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            if (q.isNotEmpty()) {
+                try {
+                    val url = "https://www.google.com/search?q=" + Uri.encode(q)
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val msg = "Google par \"$q\" search kar rahi hoon."
+                    showPopup("Hinata AI", msg)
+                    speakHindi(msg)
+                    return
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 4. Open YouTube / Spotify / JioCinema / Hotstar / WhatsApp / Instagram / Chrome / any app
+        val openHints = listOf(
+            "youtube" to "com.google.android.youtube",
+            "यूट्यूब" to "com.google.android.youtube",
+            "spotify" to "com.spotify.music",
+            "स्पॉटिफाई" to "com.spotify.music",
+            "whatsapp" to "com.whatsapp",
+            "व्हाट्सएप" to "com.whatsapp",
+            "instagram" to "com.instagram.android",
+            "इंस्टाग्राम" to "com.instagram.android",
+            "jiocinema" to "com.jio.media.ondemand",
+            "jio cinema" to "com.jio.media.ondemand",
+            "जियो सिनेमा" to "com.jio.media.ondemand",
+            "hotstar" to "in.startv.hotstar",
+            "हॉटस्टार" to "in.startv.hotstar",
+            "netflix" to "com.netflix.mediaclient",
+            "chrome" to "com.android.chrome",
+            "क्रोम" to "com.android.chrome",
+            "telegram" to "org.telegram.messenger",
+            "facebook" to "com.facebook.katana"
+        )
+        val wantsOpen = Regex("(open|kholo|खोलो|खोल|ओपन|play|प्ले|chalao|चलाओ|bajao|बजाओ)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsOpen) {
+            val hit = openHints.firstOrNull { l.contains(it.first) }
+            if (hit != null) {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage(hit.second)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "${hit.first} khol rahi hoon."
+                        showPopup("Hinata AI", msg)
+                        speakHindi(msg)
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
+            if (l.contains("setting") || l.contains("सेटिंग")) {
+                try {
+                    startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    showPopup("Hinata AI", "Settings khol rahi hoon.")
+                    return
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 5. Fallback: read / explain requested part of the current screen
+        val screenTxt = HinataAccessibilityService.readCurrentScreenNow().trim().ifEmpty { lastCapturedScreenText }
+        if (screenTxt.isNotEmpty()) {
+            lastCapturedScreenText = screenTxt
+            runFocusedSummary(screenTxt, raw)
+        } else {
+            val msg = "Screen kholein ya command bolein."
+            showPopup("Hinata AI", msg)
+            speakHindi(msg)
         }
     }
 
     private fun callGeminiSummary(apiKey: String, screenTxt: String, isOwner: Boolean, userCommand: String): String {
         val models = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash")
         val prefixRule = if (isOwner) {
-            "You are Hinata, LD Sir's caring best friend. Start with 'जी LD Sir,' and"
+            "You are Hinata, LD Sir's caring best friend. Start with 'Ji LD Sir,' and"
         } else {
-            "You are Hinata AI, a friendly assistant. Start with 'नमस्ते,' and"
+            "You are Hinata AI, a friendly assistant. Start with 'Ji,' and"
         }
 
         val focusRule = if (userCommand.isNotBlank()) {
-            "STRICT RULE: The user asked: \"$userCommand\". Read and explain ONLY that exact requested part from the visible screen text below in 1 to 3 very short, simple Hindi sentences (Devanagari script). Do NOT read or mention any other text, menus, or sections on the screen."
+            "STRICT RULE: The user asked: \"$userCommand\". Read and explain ONLY that exact requested part from the visible screen text below in 1 to 2 very short Roman Hinglish sentences. Do NOT read or mention any other text, menus, or sections on the screen."
         } else {
-            "Read ONLY the main visible foreground content (like the main message, article, or price) in 2 to 3 very short, simple Hindi sentences (max 35 words, Devanagari script). Ignore navigation bars, menus, buttons, timestamps, and sidebars."
+            "Read ONLY the main visible foreground content (like the main message, article, or price) in 2 short Roman Hinglish sentences (max 30 words). Ignore navigation bars, menus, buttons, timestamps, and sidebars."
         }
 
         val strictRule = "STRICT RULE: NEVER read time, battery percentage, Wi-Fi speed, status bar icons, or unrelated buttons. If the user asks for a specific part/topic, read ONLY that exact part in 2-4 crisp lines."
-        val prompt = "$prefixRule write ONLY in smooth, natural Hindi (Devanagari) without any English markdown or symbols. $focusRule\n\nVisible Screen Text:\n$screenTxt"
+        val prompt = "$prefixRule write ONLY in very short, natural Roman Hinglish (English alphabet letters, Hindi words — NEVER Devanagari script) without any markdown or symbols. $focusRule\n\nVisible Screen Text:\n$screenTxt"
 
         for (model in models) {
             try {
@@ -360,55 +488,27 @@ class BubbleService : Service() {
 
         val titleView = TextView(this).apply {
             text = title
-            textSize = 15.5f
+            textSize = 15f
             setTextColor(Color.parseColor("#C4B5FD"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-
-        val speakBtn = TextView(this).apply {
-            text = "⏹ Stop"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#6D28D9"))
-            }
-            setPadding(dp(14), dp(9), dp(14), dp(9))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(8) }
-            setOnClickListener {
-                if (voiceHelper?.isSpeaking() == true) {
-                    stopSpeaking()
-                    text = "🔊 Sunen"
-                } else {
-                    speakHindi(bodyText)
-                    text = "⏹ Stop"
-                }
-            }
-        }
-
-        val closeBtn = TextView(this).apply {
+        val cornerCloseBtn = TextView(this).apply {
             text = "✕"
-            textSize = 16f
+            textSize = 14f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#BE123C"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
             setOnClickListener {
                 stopSpeaking()
                 removePopup(stopAudio = true)
             }
         }
-
         header.addView(titleView)
-        header.addView(speakBtn)
-        header.addView(closeBtn)
+        header.addView(cornerCloseBtn)
 
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -418,26 +518,43 @@ class BubbleService : Service() {
             ).apply { topMargin = dp(10) }
         }
 
-        val voiceFocusBtn = TextView(this).apply {
-            text = "🎙️ Speak"
-            textSize = 13f
+        val cmdBtn = TextView(this).apply {
+            text = "🎙️ Command"
+            textSize = 13.5f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
                 setColor(Color.parseColor("#6D28D9"))
             }
-            setPadding(dp(14), dp(9), dp(14), dp(9))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8)
+            }
             setOnClickListener { startVoiceCommandForScreen() }
         }
 
-        actionRow.addView(voiceFocusBtn)
+        val scanBtn = TextView(this).apply {
+            text = "📖 Scan"
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#4C1D95"))
+            }
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onBubbleTapped("") }
+        }
+
+        actionRow.addView(cmdBtn)
+        actionRow.addView(scanBtn)
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(250)
+                dp(230)
             ).apply { topMargin = dp(10) }
         }
 

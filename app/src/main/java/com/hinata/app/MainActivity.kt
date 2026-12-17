@@ -12,6 +12,7 @@ import android.os.Build
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Environment
+import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -455,24 +456,159 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun openAppByName(name: String): Boolean {
-            val n = name.lowercase().trim()
-            val pkg = when {
-                n.contains("youtube") -> "com.google.android.youtube"
-                n.contains("spotify") -> "com.spotify.music"
-                n.contains("whatsapp") -> "com.whatsapp"
-                n.contains("chrome") -> "com.android.chrome"
-                n.contains("gemini") -> "com.google.android.apps.bard"
-                n.contains("instagram") -> "com.instagram.android"
-                n.contains("map") -> "com.google.android.apps.maps"
-                n.contains("play store") -> "com.android.vending"
-                n.contains("setting") -> null
-                else -> null
-            }
+        fun setAlarm(hour: Int, minute: Int, label: String): Boolean {
+            val h = hour.coerceIn(0, 23)
+            val m = minute.coerceIn(0, 59)
+            val msg = label.trim().ifEmpty { "Hinata Alarm" }
             return try {
                 runOnUiThread {
-                    if (n.contains("setting")) {
-                        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    try {
+                        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                            putExtra(AlarmClock.EXTRA_HOUR, h)
+                            putExtra(AlarmClock.EXTRA_MINUTES, m)
+                            putExtra(AlarmClock.EXTRA_MESSAGE, msg)
+                            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        try {
+                            val fallback = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                                putExtra(AlarmClock.EXTRA_HOUR, h)
+                                putExtra(AlarmClock.EXTRA_MINUTES, m)
+                                putExtra(AlarmClock.EXTRA_MESSAGE, msg)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(fallback)
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun setTimer(seconds: Int, label: String): Boolean {
+            val sec = seconds.coerceAtLeast(1)
+            val msg = label.trim().ifEmpty { "Hinata Timer" }
+            return try {
+                runOnUiThread {
+                    try {
+                        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                            putExtra(AlarmClock.EXTRA_LENGTH, sec)
+                            putExtra(AlarmClock.EXTRA_MESSAGE, msg)
+                            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        try {
+                            startActivity(Intent(AlarmClock.ACTION_SHOW_TIMERS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {}
+                    }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        private fun resolvePackageForName(name: String): String? {
+            val n = name.lowercase().trim()
+            val mapped = when {
+                n.contains("youtube") || n.contains("यूट्यूब") -> "com.google.android.youtube"
+                n.contains("spotify") || n.contains("स्पॉटिफाई") -> "com.spotify.music"
+                n.contains("whatsapp") || n.contains("व्हाट्सएप") -> "com.whatsapp"
+                n.contains("chrome") || n.contains("क्रोम") -> "com.android.chrome"
+                n.contains("gemini") || n.contains("जेमिनी") -> "com.google.android.apps.bard"
+                n.contains("instagram") || n.contains("इंस्टाग्राम") -> "com.instagram.android"
+                n.contains("jiocinema") || n.contains("jio cinema") || n.contains("जियो सिनेमा") -> "com.jio.media.ondemand"
+                n.contains("hotstar") || n.contains("jiohotstar") || n.contains("हॉटस्टार") -> "in.startv.hotstar"
+                n.contains("netflix") || n.contains("नेटफ्लिक्स") -> "com.netflix.mediaclient"
+                n.contains("prime video") || n.contains("amazon prime") -> "com.amazon.avod.thirdpartyclient"
+                n.contains("mx player") -> "com.mxtech.videoplayer.ad"
+                n.contains("telegram") || n.contains("टेलीग्राम") -> "org.telegram.messenger"
+                n.contains("facebook") || n.contains("फेसबुक") -> "com.facebook.katana"
+                n.contains("snapchat") || n.contains("स्नैपचैट") -> "com.snapchat.android"
+                n.contains("map") || n.contains("मैप") -> "com.google.android.apps.maps"
+                n.contains("play store") -> "com.android.vending"
+                else -> null
+            }
+            if (mapped != null && packageManager.getLaunchIntentForPackage(mapped) != null) {
+                return mapped
+            }
+            // Fallback: scan all installed launchable apps by label or package name
+            return try {
+                val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val resolved = packageManager.queryIntentActivities(mainIntent, 0)
+                val clean = n.replace(Regex("[^a-z0-9]+"), "")
+                val hit = resolved.firstOrNull { ri ->
+                    val label = ri.loadLabel(packageManager).toString().lowercase().replace(Regex("[^a-z0-9]+"), "")
+                    val pkgName = ri.activityInfo.packageName.lowercase()
+                    clean.isNotEmpty() && (label.contains(clean) || clean.contains(label) || pkgName.contains(clean))
+                }
+                hit?.activityInfo?.packageName
+            } catch (_: Exception) {
+                mapped
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppWithSearch(appName: String, query: String): Boolean {
+            val q = query.trim()
+            val n = appName.lowercase().trim()
+            val pkg = resolvePackageForName(n)
+            return try {
+                runOnUiThread {
+                    if (q.isNotEmpty() && pkg != null) {
+                        // Try media/search intent inside target app first
+                        val tried = listOf(
+                            Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q),
+                            Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q)
+                        )
+                        for (it in tried) {
+                            try {
+                                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(it)
+                                return@runOnUiThread
+                            } catch (_: Exception) {}
+                        }
+                        // App-specific deep links if installed
+                        val deepUrl = when {
+                            pkg == "com.jio.media.ondemand" -> "https://www.jiocinema.com/search/" + Uri.encode(q)
+                            pkg == "in.startv.hotstar" -> "https://www.hotstar.com/in/explore?search_query=" + Uri.encode(q)
+                            pkg == "com.netflix.mediaclient" -> "https://www.netflix.com/search?q=" + Uri.encode(q)
+                            else -> null
+                        }
+                        if (deepUrl != null) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(deepUrl)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                return@runOnUiThread
+                            } catch (_: Exception) {}
+                        }
+                        // Otherwise just launch the app directly
+                        val launch = packageManager.getLaunchIntentForPackage(pkg)
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(launch)
+                            return@runOnUiThread
+                        }
+                    }
+                    // Web fallback for streaming apps not installed on phone
+                    val webUrl = when {
+                        n.contains("jiocinema") || n.contains("jio cinema") -> "https://www.jiocinema.com/search/" + Uri.encode(q)
+                        n.contains("hotstar") -> "https://www.hotstar.com/in/explore?search_query=" + Uri.encode(q)
+                        n.contains("netflix") -> "https://www.netflix.com/search?q=" + Uri.encode(q)
+                        else -> null
+                    }
+                    if (webUrl != null) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } else if (pkg != null) {
                         val launch = packageManager.getLaunchIntentForPackage(pkg)
                         if (launch != null) {
@@ -481,7 +617,43 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                pkg != null || n.contains("setting")
+                pkg != null || n.contains("jiocinema") || n.contains("hotstar") || n.contains("netflix")
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppByName(name: String): Boolean {
+            val n = name.lowercase().trim()
+            if (n.contains("setting") || n.contains("सेटिंग")) {
+                return try {
+                    runOnUiThread {
+                        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    true
+                } catch (_: Exception) { false }
+            }
+            if (n.contains("alarm") || n.contains("clock") || n.contains("अलार्म")) {
+                return try {
+                    runOnUiThread {
+                        startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    true
+                } catch (_: Exception) { false }
+            }
+            val pkg = resolvePackageForName(n)
+            return try {
+                runOnUiThread {
+                    if (pkg != null) {
+                        val launch = packageManager.getLaunchIntentForPackage(pkg)
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(launch)
+                        }
+                    }
+                }
+                pkg != null
             } catch (_: Exception) {
                 false
             }
