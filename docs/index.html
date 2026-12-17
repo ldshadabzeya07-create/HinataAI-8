@@ -268,7 +268,7 @@
           </div>
       </div>
 
-      <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3" style="background: radial-gradient(circle at 50% 38%, rgba(88, 70, 210, 0.22) 0%, rgba(16, 12, 36, 0.0) 68%);"></div>
+      <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-3" style="background: radial-gradient(circle at 50% 38%, rgba(88, 70, 210, 0.22) 0%, rgba(16, 12, 36, 0.0) 68%);"></div>
     </main>
 
     <!-- TAB 2: MY BUSINESS (LD PRIME NUTS SNAPSHOT) -->
@@ -1053,8 +1053,8 @@
       active.messages.forEach((m, idx) => {
         const wrapper = document.createElement('div');
         wrapper.className = m.sender === 'Boss'
-          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed select-text'
-          : 'group relative bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3.5 text-[15px] mr-4 leading-relaxed text-slate-100';
+          ? 'group relative bg-violet-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 text-[15px] ml-8 leading-relaxed select-text break-words [overflow-wrap:anywhere] max-w-full overflow-hidden'
+          : 'group relative bg-[#1b1435] border border-violet-800/40 rounded-2xl rounded-tl-sm px-4 py-3.5 text-[15px] mr-4 leading-relaxed text-slate-100 break-words [overflow-wrap:anywhere] max-w-full overflow-hidden';
 
         const content = document.createElement('div');
         content.innerHTML = m.sender === 'Boss'
@@ -1201,6 +1201,65 @@
         sessionList.appendChild(row);
       });
     }
+
+    function formatRichReplyHtml(rawText, groundingChunks) {
+      let s = String(rawText || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      // Convert markdown links [Label](https://...) -> clean 1-tap clickable links
+      const placeholders = [];
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_, label, url) => {
+        const safeUrl = url.replace(/"/g, '&quot;');
+        const safeLabel = label.trim() || 'Open Link';
+        const isPdf = /\.pdf(\b|\?)/i.test(url);
+        const tag = `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline decoration-sky-400/70 text-sky-300 font-medium hover:text-sky-200 break-words [overflow-wrap:anywhere]">${isPdf ? '📄 ' : '🔗 '}${safeLabel} ↗</a>`;
+        const token = `__LINK_TOK_${placeholders.length}__`;
+        placeholders.push(tag);
+        return token;
+      });
+      // Convert bare URLs -> clean clickable links (capped display text so it never stretches screen)
+      s = s.replace(/(https?:\/\/[^\s<]+)/gi, (url) => {
+        const cleanUrl = url.replace(/[.,;!?)]+$/, '');
+        const trailing = url.slice(cleanUrl.length);
+        const safeUrl = cleanUrl.replace(/"/g, '&quot;');
+        let label = cleanUrl.replace(/^https?:\/\//i, '');
+        if (label.length > 42) label = label.slice(0, 39) + '...';
+        return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="underline decoration-sky-400/70 text-sky-300 break-all">${label} ↗</a>${trailing}`;
+      });
+      // Bold **text**
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      // Restore markdown link placeholders
+      placeholders.forEach((tag, i) => { s = s.replace(`__LINK_TOK_${i}__`, tag); });
+      s = s.replace(/\n/g, '<br>');
+
+      // Append real verified Google Search source links as compact 1-tap chips
+      if (Array.isArray(groundingChunks) && groundingChunks.length > 0) {
+        const seen = new Set();
+        const chips = [];
+        for (const ch of groundingChunks) {
+          const web = ch && ch.web;
+          if (!web || !web.uri || !/^https?:\/\//i.test(web.uri)) continue;
+          if (seen.has(web.uri)) continue;
+          seen.add(web.uri);
+          let title = String(web.title || '').trim();
+          if (!title) {
+            try { title = new URL(web.uri).hostname.replace(/^www\./, ''); } catch (e) { title = 'Source Link'; }
+          }
+          if (title.length > 34) title = title.slice(0, 31) + '...';
+          const safeUri = web.uri.replace(/"/g, '&quot;');
+          const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          chips.push(`<a href="${safeUri}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-medium break-words max-w-full">🔗 ${safeTitle} ↗</a>`);
+          if (chips.length >= 4) break;
+        }
+        if (chips.length > 0) {
+          s += `<div class="mt-3 pt-2.5 border-t border-violet-500/25 flex flex-wrap gap-2">${chips.join('')}</div>`;
+        }
+      }
+      return s;
+    }
+
+    function formatRichReplyAnchor() {}
 
     function addBubble(sender, html) {
       const active = getActiveSession();
@@ -1771,8 +1830,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 - When the user asks you to search, find, or inspect something (text, topic, or an attached file), present the key findings clearly first and then naturally offer PA help—e.g. "Sir, maine yeh details nikal li hain—kya aap khud padhenge ya main aapko padh kar suna doon?"
 - Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real clickable links right inside chat. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
-          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real clickable links right inside chat. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
+          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links (official PDF or study page) right inside chat. NEVER invent fake google.com/search?q=... URLs. Share only direct real URLs in clean [Short Title](URL) format (no long raw URLs). Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
+          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links (official PDF or study page) right inside chat. NEVER invent fake google.com/search?q=... URLs. Share only direct real URLs in clean [Short Title](URL) format (no long raw URLs). Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
@@ -1829,9 +1888,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               clearTimeout(timer);
               const data = await res.json();
               const text = data?.candidates?.[0]?.content?.parts?.map(pt => pt.text || '').join('')?.trim();
+              const groundingChunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
               if (res.ok && text) {
                 removeTypingBubble();
-                addBubble('Hinata', text.replace(/\n/g, '<br>'));
+                addBubble('Hinata', formatRichReplyHtml(text, groundingChunks));
                 
                 speak(text);
                 voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
