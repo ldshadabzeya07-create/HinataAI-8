@@ -4,12 +4,22 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 
 class VoiceCommandActivity : Activity() {
 
     companion object {
         private const val REQ_VOICE = 701
+    }
+
+    private val timeoutHandler = Handler(Looper.getMainLooper())
+    private val timeoutRunnable = Runnable {
+        if (!isFinishing) {
+            finish()
+            overridePendingTransition(0, 0)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,6 +35,7 @@ class VoiceCommandActivity : Activity() {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             }
             @Suppress("DEPRECATION")
+            timeoutHandler.postDelayed(timeoutRunnable, 6000L)
             startActivityForResult(intent, REQ_VOICE)
         } catch (_: Exception) {
             sendResultBack("")
@@ -35,6 +46,7 @@ class VoiceCommandActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        timeoutHandler.removeCallbacks(timeoutRunnable)
         if (requestCode == REQ_VOICE && resultCode == RESULT_OK) {
             val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()?.trim().orEmpty()
@@ -42,6 +54,11 @@ class VoiceCommandActivity : Activity() {
         }
         finish()
         overridePendingTransition(0, 0)
+    }
+
+    override fun onDestroy() {
+        timeoutHandler.removeCallbacks(timeoutRunnable)
+        super.onDestroy()
     }
 
     private fun sendResultBack(spoken: String) {

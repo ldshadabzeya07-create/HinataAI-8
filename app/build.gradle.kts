@@ -11,8 +11,8 @@ android {
         applicationId = "com.hinata.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "11.0"
+        versionCode = 15
+        versionName = "11.3"
     }
 
     buildTypes {

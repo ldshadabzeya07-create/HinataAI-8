@@ -73,6 +73,8 @@
         <activity
             android:name=".VoiceCommandActivity"
             android:exported="false"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />

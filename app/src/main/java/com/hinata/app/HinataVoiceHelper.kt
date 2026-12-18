@@ -277,7 +277,7 @@ class HinataVoiceHelper(
                         put("contents", JSONArray().put(JSONObject().apply {
                             put("role", "user")
                             put("parts", JSONArray().put(JSONObject().apply {
-                                put("text", "Speak naturally, warmly, and clearly like a real friendly Indian woman talking in Hindi. Pronounce हिनाता as Hi-naa-taa (never Hinta). Say: $text")
+                                put("text", "$text")
                             }))
                         }))
                         put("generationConfig", JSONObject().apply {

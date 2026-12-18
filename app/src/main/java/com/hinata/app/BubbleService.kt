@@ -253,7 +253,7 @@ class BubbleService : Service() {
         }
         try {
             val intent = Intent(this, VoiceCommandActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             }
             startActivity(intent)
         } catch (_: Exception) {
@@ -554,7 +554,7 @@ class BubbleService : Service() {
 
         // 3. Google Search (only when Google is explicitly requested!)
         if (Regex("(google|गूगल)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
-            !Regex("(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|spotify|स्पॉटिफाई|jiocinema|hotstar|amazon|अमेजन|अमेज़न|flipkart|फ्लिपकार्ट|myntra|मिंत्रा|meesho|मीशो|maps|मैप्स|play\\s*store|प्ले\\s*स्टोर)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+            !Regex("(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|spotify|स्पॉटिफाई|jiocinema|hotstar|amazon|अमेजॉन|अमेज़ॉन|अमेजन|अमेज़न|flipkart|फ्लिपकार्ट|फ्लिपकार्ड|myntra|मिंत्रा|meesho|मीशो|maps|मैप्स|play\\s*store|प्ले\\s*स्टोर)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
             val q = raw
                 .replace(Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("\\s+"), " ").trim()
@@ -654,7 +654,7 @@ class BubbleService : Service() {
         fun extractProductQuery(src: String): String {
             return src
                 .replace(Regex("(hinata|heena|mere\\s+liye|kya\\s+karo|tum|abhi|yahan\\s+se|yaha\\s+se|is\\s+page\\s+pe|is\\s+page\\s+par|yahan|amazon|flipkart|myntra|meesho|play\\s*store|playstore|maps|google\\s*maps|open|kholo|khol|jao|jakar|jaker|aur|pe|par|se|ka|ki|ke|ko|me|mein|koi|accha\\s+sa|acha\\s+sa|achha\\s+sa|good|best|product|search|dikhao|rakho|rakhiye|karke|karo|kar|do|please)", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("(हीनता|हिनाता|मेरे\\s+लिए|तुम|अभी|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज\\s+पे|इस\\s+पेज\\s+पर|यहाँ|यहां|अमेजन|अमेज़न|अमेज़ॉन|फ्लिपकार्ट|मिंत्रा|मीशो|प्ले\\s*स्टोर|मैप्स|ओपन|खोलो|खोल|जाओ|जाकर|और|पे|पर|से|का|की|के|को|में|कोई|अच्छा\\s+सा|बढ़िया|प्रोडक्ट|सर्च|दिखाओ|रखो|रखिए|करके|करो|कर|दो)"), " ")
+                .replace(Regex("(हीनता|हिनाता|मेरे\\s+लिए|तुम|अभी|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज\\s+पे|इस\\s+पेज\\s+पर|यहाँ|यहां|अमेजन|कनाडा|इनाता|इनता|हिंटा|अमेजॉन|अमेज़ॉन|अमेज़न|अमेज़ॉन|फ्लिपकार्ट|फ्लिपकार्ड|मिंत्रा|मीशो|प्ले\\s*स्टोर|मैप्स|ओपन|खोलो|खोल|जाओ|जाकर|और|पे|पर|से|का|की|के|को|में|कोई|अच्छा\\s+सा|बढ़िया|प्रोडक्ट|सर्च|दिखाओ|रखो|रखिए|करके|करो|कर|दो)"), " ")
                 .replace(Regex("\\s+"), " ").trim()
         }
 
@@ -662,17 +662,51 @@ class BubbleService : Service() {
         val hasHereIntent = Regex("(yahan\\s+se|yaha\\s+se|is\\s+page|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज|isi\\s+app|इसी\\s+ऐप)", RegexOption.IGNORE_CASE).containsMatchIn(l)
 
         val shopTargets = listOf(
-            Triple(Regex("(amazon|अमेजन|अमेज़न|अमेज़ॉन)", RegexOption.IGNORE_CASE), "in.amazon.mShop.android.shopping", "Amazon") to { q: String -> "https://www.amazon.in/s?k=" + Uri.encode(q) },
-            Triple(Regex("(flipkart|फ्लिपकार्ट)", RegexOption.IGNORE_CASE), "com.flipkart.android", "Flipkart") to { q: String -> "https://www.flipkart.com/search?q=" + Uri.encode(q) },
-            Triple(Regex("(myntra|मिंत्रा)", RegexOption.IGNORE_CASE), "com.myntra.android", "Myntra") to { q: String -> "https://www.myntra.com/" + Uri.encode(q.replace(" ", "-")) },
+            Triple(Regex("(amazon|अमेजॉन|अमेज़ॉन|अमेजन|अमेज़न|अमेज़ॉन|अमज़ॉन|अमजॉन)", RegexOption.IGNORE_CASE), "in.amazon.mShop.android.shopping", "Amazon") to { q: String -> "https://www.amazon.in/s?k=" + Uri.encode(q) },
+            Triple(Regex("(flipkart|फ्लिपकार्ट|फ्लिपकार्ड)", RegexOption.IGNORE_CASE), "com.flipkart.android", "Flipkart") to { q: String -> "https://www.flipkart.com/search?q=" + Uri.encode(q) },
+            Triple(Regex("(myntra|मिंत्रा|मिंटरा|मंत्रा)", RegexOption.IGNORE_CASE), "com.myntra.android", "Myntra") to { q: String -> "https://www.myntra.com/" + Uri.encode(q.replace(" ", "-")) },
             Triple(Regex("(meesho|मीशो)", RegexOption.IGNORE_CASE), "com.meesho.supply", "Meesho") to { q: String -> "https://www.meesho.com/search?q=" + Uri.encode(q) },
             Triple(Regex("(play\\s*store|playstore|प्ले\\s*स्टोर)", RegexOption.IGNORE_CASE), "com.android.vending", "Play Store") to { q: String -> "market://search?q=" + Uri.encode(q) },
             Triple(Regex("(google\\s*maps|maps|मैप्स)", RegexOption.IGNORE_CASE), "com.google.android.apps.maps", "Maps") to { q: String -> "geo:0,0?q=" + Uri.encode(q) }
         )
 
+        val wantsCart = Regex("(cart|add\\s*to\\s*cart|bucket|bag|कार्ट|ऐड\\s*टू\\s*कार्ट|एडमिट\\s*कार्ड|एक्टिव\\s*कार्ड|कार्ड)", RegexOption.IGNORE_CASE).containsMatchIn(l)
         val namedShop = shopTargets.firstOrNull { it.first.first.containsMatchIn(l) }
         if (namedShop != null) {
             val (pkg, label) = namedShop.first.second to namedShop.first.third
+            if (wantsCart) {
+                val cartUrl = when (pkg) {
+                    "in.amazon.mShop.android.shopping" -> "https://www.amazon.in/gp/cart/view.html"
+                    "com.flipkart.android" -> "https://www.flipkart.com/viewcart"
+                    "com.myntra.android" -> "https://www.myntra.com/checkout/cart"
+                    else -> ""
+                }
+                if (cartUrl.isNotEmpty()) {
+                    try {
+                        val ci = Intent(Intent.ACTION_VIEW, Uri.parse(cartUrl)).apply {
+                            setPackage(pkg)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(ci)
+                        val msg = "$label ka Cart khol rahi hoon."
+                        showPopup("Hinata AI", msg, autoHide = true, hideDelayMs = 3500L)
+                        speakHindi("Ji Sir! $label app ka cart khol rahi hoon.")
+                        return
+                    } catch (_: Exception) {}
+                }
+                // Guaranteed fallback: open NATIVE app directly (NEVER Chrome!)
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "$label app khol diya — Cart check karein."
+                        showPopup("Hinata AI", msg, autoHide = true, hideDelayMs = 3500L)
+                        speakHindi("Ji Sir! $label app khol diya hai, upar Cart par tap karein.")
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
             val q = extractProductQuery(raw)
             if (q.length >= 2) {
                 if (openAppProductSearch(pkg, namedShop.second(q), label, q)) return
