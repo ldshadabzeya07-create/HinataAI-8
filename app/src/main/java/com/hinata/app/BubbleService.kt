@@ -381,7 +381,7 @@ class BubbleService : Service() {
             val noteText = raw
                 .replace(Regex("^.*?(?:likho|likh\\s+do|likh\\s+kar|type\\s+karke|write|save\\s+karo|mein\\s+likho|लिखो|लिख\\s+दो|टाइप\\s+करके|सेव\\s+करो)\\s*", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("(save\\s+karo|save\\s+kar\\s+do|सेव\\s+करो|सेव\\s+कर\\s+दो)$", RegexOption.IGNORE_CASE), "")
-                .trim(" :,-")
+                .trim(' ', ':', ',', '-')
             if (noteText.isNotEmpty()) {
                 // Always copy to clipboard as backup
                 try {

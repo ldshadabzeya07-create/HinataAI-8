@@ -290,7 +290,7 @@ object HinataReminderManager {
         val clean = candidate
             .replace(Regex("(dene\\s+hai|dena\\s+hai|karna\\s+hai|de\\s+dena|hai|है|दिलाना|याद|चाहे\\s+कोई\\s+भी.+)", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s+"), " ")
-            .trim(" ,.:;-")
+            .trim(' ', ',', '.', ':', ';', '-')
         return clean.ifEmpty { "Aapka zaroori kaam / task" }
     }
 }
