@@ -11,11 +11,26 @@ android {
         applicationId = "com.hinata.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "11.3"
+        versionCode = 20
+        versionName = "20.0"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            val fixedKs = file("hinata-debug.keystore")
+            if (fixedKs.exists()) {
+                storeFile = fixedKs
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
