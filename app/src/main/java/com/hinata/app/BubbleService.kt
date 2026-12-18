@@ -348,7 +348,7 @@ class BubbleService : Service() {
                 .replace(Regex("(हीनता|हिनाता|मेरा|मेरे|वाला|वाली|रिमाइंडर|हटा\\s*दो|डिलीट|कैंसल|बंद\\s*करो|करो|दो)"), " ")
                 .replace(Regex("\\s+"), " ").trim()
             val removed = HinataReminderManager.deleteMatching(this, kw)
-            val msg = if (removed != null) "Hata diya: ${removed.title}" else ""$kw" naam ka reminder nahi mila."
+            val msg = if (removed != null) "Hata diya: ${removed.title}" else "'$kw' naam ka reminder nahi mila."
             showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3500L)
             speakHindi(msg)
             return
@@ -438,7 +438,7 @@ class BubbleService : Service() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 startActivity(pIntent)
-                val msg = "Google Photos mein "$qUse" search kiya."
+                val msg = "Google Photos mein '$qUse' search kiya."
                 showPopup("Hinata Photos", msg, autoHide = true, hideDelayMs = 3500L)
                 speakHindi("Ji Sir! Google Photos mein $qUse dhoond rahi hoon.")
                 return

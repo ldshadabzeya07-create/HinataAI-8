@@ -132,7 +132,7 @@ class HinataAccessibilityService : AccessibilityService() {
                     if (newBox != null && svc.fillAndSubmitSearch(newBox, cleanQ)) {
                         onResult?.invoke(true, "Search kar diya: $cleanQ")
                     } else {
-                        onResult?.invoke(false, "Search bar khula hai — "$cleanQ" type karein.")
+                        onResult?.invoke(false, "Search bar khula hai — '$cleanQ' type karein.")
                     }
                 }, 520L)
                 return
