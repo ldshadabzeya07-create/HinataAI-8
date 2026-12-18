@@ -179,6 +179,33 @@
       background: radial-gradient(circle, rgba(139,92,246,0.32) 0%, rgba(56,189,248,0.12) 55%, transparent 72%);
       pointer-events: none;
     }
+  
+    /* Smooth 60fps mobile scroll & instant tap feedback */
+    html, body, #chatBox {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      scroll-behavior: smooth;
+    }
+    button, a, [onclick] {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, background-color 0.15s ease;
+    }
+    button:active, a:active {
+      transform: scale(0.965);
+    }
+    .hinata-carousel {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .hinata-carousel::-webkit-scrollbar {
+      display: none;
+    }
+    .hinata-halo-ring {
+      will-change: transform;
+      transform: translateZ(0);
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex justify-center">
@@ -1202,38 +1229,124 @@
       });
     }
 
+    window.openHinataLink = function(url) {
+      const u = String(url || '').trim();
+      if (!u) return false;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openExternalUrl === 'function') {
+          window.AndroidBridge.openExternalUrl(u);
+          return false;
+        }
+      } catch (e) {}
+      try { window.open(u, '_blank', 'noopener,noreferrer'); } catch (e) { window.location.href = u; }
+      return false;
+    };
+
+    window.handleProductImgError = function(imgEl, iconEmoji) {
+      if (!imgEl || !imgEl.parentElement) return;
+      imgEl.style.display = 'none';
+      const wrap = imgEl.parentElement;
+      if (wrap.querySelector('.hinata-prod-fallback')) return;
+      wrap.classList.remove('bg-white');
+      wrap.classList.add('bg-gradient-to-br', 'from-violet-900/80', 'to-slate-900');
+      const fb = document.createElement('div');
+      fb.className = 'hinata-prod-fallback w-full h-full flex flex-col items-center justify-center gap-1 text-slate-300';
+      fb.innerHTML = `<span class="text-3xl">${iconEmoji || '🛍️'}</span><span class="text-[10px] text-violet-200/80">Tap to view HD photo</span>`;
+      wrap.appendChild(fb);
+    };
+
+    function getProductIcon(title) {
+      const t = String(title || '').toLowerCase();
+      if (/shoe|sneaker|running|boot|sandal|slipper|footwear|campus|nike|puma|adidas/.test(t)) return '👟';
+      if (/phone|mobile|iphone|samsung|redmi|realme|oneplus|vivo|oppo|pixel/.test(t)) return '📱';
+      if (/earbud|headphone|airpod|neckband|speaker|tws|audio|boat/.test(t)) return '🎧';
+      if (/watch|smartwatch|band|fitbit/.test(t)) return '⌚';
+      if (/laptop|macbook|tablet|ipad|pc|monitor/.test(t)) return '💻';
+      if (/shirt|tshirt|t-shirt|jacket|hoodie|jeans|kurta|cloth/.test(t)) return '👕';
+      if (/bag|backpack|wallet|luggage/.test(t)) return '🎒';
+      return '🛍️';
+    }
+
     function formatRichReplyHtml(rawText, groundingChunks) {
-      let s = String(rawText || '')
+      let text = String(rawText || '');
+      // Extract optional ```products-json ... ``` carousel block
+      let productCardsHtml = '';
+      text = text.replace(/```products-json\s*([\s\S]*?)```/gi, (_, jsonRaw) => {
+        try {
+          const items = JSON.parse(jsonRaw.trim());
+          if (Array.isArray(items) && items.length > 0) {
+            const cards = items.slice(0, 8).map((it) => {
+              const title = String(it.title || 'Product').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              const price = String(it.price || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              const rating = String(it.rating || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              const note = String(it.note || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              const url = String(it.url || '').trim();
+              const safeUrl = url.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+              const hasValidUrl = url && /^https?:\/\//i.test(url);
+              const imgUrl = String(it.image || it.img || '').trim();
+              const hasValidImg = imgUrl && /^https?:\/\//i.test(imgUrl);
+              const safeImg = imgUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+              const icon = getProductIcon(title);
+              const mediaClick = hasValidUrl ? `onclick="return window.openHinataLink('${safeUrl}')"` : '';
+              const mediaHtml = hasValidImg
+                ? `<div ${mediaClick} class="w-full h-36 rounded-xl overflow-hidden bg-white border border-white/10 flex items-center justify-center ${hasValidUrl ? 'cursor-pointer' : ''}">
+                    <img src="${safeImg}" alt="${title}" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-contain p-1.5" onerror="window.handleProductImgError(this, '${icon}')" />
+                  </div>`
+                : `<div ${mediaClick} class="w-full h-32 rounded-xl overflow-hidden bg-gradient-to-br from-violet-900/80 to-slate-900 border border-violet-500/30 flex flex-col items-center justify-center gap-1 ${hasValidUrl ? 'cursor-pointer' : ''}">
+                    <span class="text-3xl">${icon}</span>
+                    <span class="text-[10px] text-violet-200/80">Tap to view HD photo</span>
+                  </div>`;
+              return `<div class="snap-start shrink-0 w-56 rounded-2xl bg-[#120d26] border border-violet-500/40 p-2.5 flex flex-col justify-between gap-2 shadow-lg">
+                ${mediaHtml}
+                <div class="px-0.5">
+                  <div class="text-[13px] font-semibold text-white leading-snug line-clamp-2">${title}</div>
+                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    ${price ? `<span class="text-emerald-300 text-xs font-bold">${price}</span>` : ''}
+                    ${rating ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-semibold">⭐ ${rating}</span>` : ''}
+                  </div>
+                  ${note ? `<div class="mt-1 text-[11px] text-slate-300 leading-snug line-clamp-2">${note}</div>` : ''}
+                </div>
+                ${hasValidUrl
+                  ? `<a href="${safeUrl}" onclick="return window.openHinataLink('${safeUrl}')" class="mt-0.5 inline-flex items-center justify-center w-full py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-95 transition-transform text-white text-xs font-semibold cursor-pointer no-underline">View Product ↗</a>`
+                  : ''}
+              </div>`;
+            }).join('');
+            productCardsHtml = `<div class="hinata-carousel mt-3 flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-2 -mx-1 px-1">${cards}</div>`;
+          }
+        } catch (e) {}
+        return '';
+      }).trim();
+
+      let s = text
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-      // Convert markdown links [Label](https://...) -> clean 1-tap clickable links
+
       const placeholders = [];
       s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_, label, url) => {
-        const safeUrl = url.replace(/"/g, '&quot;');
+        const safeUrl = url.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         const safeLabel = label.trim() || 'Open Link';
         const isPdf = /\.pdf(\b|\?)/i.test(url);
-        const tag = `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline decoration-sky-400/70 text-sky-300 font-medium hover:text-sky-200 break-words [overflow-wrap:anywhere]">${isPdf ? '📄 ' : '🔗 '}${safeLabel} ↗</a>`;
+        const tag = `<a href="${safeUrl}" onclick="return window.openHinataLink('${safeUrl}')" class="inline-flex items-center gap-1 underline decoration-sky-400/70 text-sky-300 font-medium hover:text-sky-200 break-words [overflow-wrap:anywhere] cursor-pointer">${isPdf ? '📄 ' : '🔗 '}${safeLabel} ↗</a>`;
         const token = `__LINK_TOK_${placeholders.length}__`;
         placeholders.push(tag);
         return token;
       });
-      // Convert bare URLs -> clean clickable links (capped display text so it never stretches screen)
       s = s.replace(/(https?:\/\/[^\s<]+)/gi, (url) => {
         const cleanUrl = url.replace(/[.,;!?)]+$/, '');
         const trailing = url.slice(cleanUrl.length);
-        const safeUrl = cleanUrl.replace(/"/g, '&quot;');
+        const safeUrl = cleanUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         let label = cleanUrl.replace(/^https?:\/\//i, '');
         if (label.length > 42) label = label.slice(0, 39) + '...';
-        return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="underline decoration-sky-400/70 text-sky-300 break-all">${label} ↗</a>${trailing}`;
+        return `<a href="${safeUrl}" onclick="return window.openHinataLink('${safeUrl}')" class="underline decoration-sky-400/70 text-sky-300 break-all cursor-pointer">${label} ↗</a>${trailing}`;
       });
-      // Bold **text**
       s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      // Restore markdown link placeholders
       placeholders.forEach((tag, i) => { s = s.replace(`__LINK_TOK_${i}__`, tag); });
       s = s.replace(/\n/g, '<br>');
 
-      // Append real verified Google Search source links as compact 1-tap chips
+      if (productCardsHtml) s += productCardsHtml;
+
+      // Append real verified Google Search source links as 1-tap chips
       if (Array.isArray(groundingChunks) && groundingChunks.length > 0) {
         const seen = new Set();
         const chips = [];
@@ -1247,9 +1360,9 @@
             try { title = new URL(web.uri).hostname.replace(/^www\./, ''); } catch (e) { title = 'Source Link'; }
           }
           if (title.length > 34) title = title.slice(0, 31) + '...';
-          const safeUri = web.uri.replace(/"/g, '&quot;');
+          const safeUri = web.uri.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
           const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-          chips.push(`<a href="${safeUri}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-medium break-words max-w-full">🔗 ${safeTitle} ↗</a>`);
+          chips.push(`<a href="${safeUri}" onclick="return window.openHinataLink('${safeUri}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-medium break-words max-w-full cursor-pointer no-underline">🔗 ${safeTitle} ↗</a>`);
           if (chips.length >= 4) break;
         }
         if (chips.length > 0) {
@@ -1403,6 +1516,125 @@
       }
     }
     checkBirthdayBanner();
+
+    const QUIZ_STATE_KEY = 'hinata_quiz_active_v1';
+    function updateQuizModeFromMessage(msg) {
+      const m = String(msg || '').toLowerCase();
+      if (/quiz\s*(band|stop|khatam|off)|क्विज़\s*(बंद|खत्म)/.test(m)) {
+        try { localStorage.removeItem(QUIZ_STATE_KEY); } catch (e) {}
+        return false;
+      }
+      if (/quiz|test\s*lo|practice\s*karwao|study\s*coach|mcq\s*puchho|सवाल\s*पूछो|टेस्ट\s*लो|क्विज़/.test(m)) {
+        try { localStorage.setItem(QUIZ_STATE_KEY, '1'); } catch (e) {}
+        return true;
+      }
+      try { return localStorage.getItem(QUIZ_STATE_KEY) === '1'; } catch (e) { return false; }
+    }
+
+    function getQuizModePrompt() {
+      let active = false;
+      try { active = localStorage.getItem(QUIZ_STATE_KEY) === '1'; } catch (e) {}
+      if (!active) return '';
+      return ' SENIOR MENTOR QUIZ & EXPLANATION MODE ACTIVE (teach like Gemini, Hinata\x27s calm expert senior): Ask ONLY 1 exam-style MCQ (A/B/C/D) or short question at a time and WAIT for the user\x27s answer. When they answer, respond like a great teacher in clear simple Hindi: 1) Clearly say Sahi/Galat + running Score (e.g., Score: 2/3). 2) Give a thorough, easy-to-grasp explanation of WHY the answer is right (with a real-life daily example). 3) For MCQs, briefly clarify why the closest wrong option is incorrect. 4) Add a 1-line "Yaad Rakhne ki Trick" (memory shortcut). 5) For short-answer questions, give a clean exam-ready format (Definition + 2-3 Key Points + Example). Then immediately ask the next question until they say "quiz band karo".';
+    }
+
+    const HABIT_KEY = 'hinata_habit_profile_v1';
+    function loadHabitProfile() {
+      try {
+        const raw = localStorage.getItem(HABIT_KEY);
+        if (raw) {
+          const obj = JSON.parse(raw);
+          return {
+            topics: obj.topics || {},
+            prefs: Array.isArray(obj.prefs) ? obj.prefs : [],
+            recentMood: obj.recentMood || 'normal'
+          };
+        }
+      } catch (e) {}
+      return { topics: {}, prefs: [], recentMood: 'normal' };
+    }
+
+    function saveHabitProfile(p) {
+      try { localStorage.setItem(HABIT_KEY, JSON.stringify(p)); } catch (e) {}
+    }
+
+    function detectUserMoodAndTone(msg) {
+      const m = String(msg || '').toLowerCase();
+      if (/stress|tension|pareshan|thak|tired|sar\s*dard|dimag\s*kharab|akela|sad|dukhi|rona|bahut\s*kaam|परेशान|टेंशन|थक|सिर\s*दर्द|दिमाग\s*खराब|उदास|दुखी/.test(m)) {
+        return {
+          mood: 'stressed',
+          guide: 'USER MOOD: Stressed/Tired. Respond calmly, warmly, and empathetically in 1 short comforting line first, then simplify the task into max 2-3 tiny stress-free steps. Offer one gentle shortcut (like setting a short break/reminder).'
+        };
+      }
+      if (/jaldi|urgent|abhi|turant|fast|last\s*date|late|जल्दी|अभी|तुरंत|अर्जेंट/.test(m)) {
+        return {
+          mood: 'urgent',
+          guide: 'USER MOOD: Urgent/In a hurry. Zero fluff, skip small talk, give the direct answer or action steps immediately in crisp bullets.'
+        };
+      }
+      if (/kaam\s*nahi|nahi\s*ho\s*raha|glitch|bug|galat|fir\s*wahi|error|bekar|नहीं\s*हो\s*रहा|गलत|बग|दिक्कत/.test(m)) {
+        return {
+          mood: 'frustrated',
+          guide: 'USER MOOD: Frustrated by an issue/error. Acknowledge directly without excuses, keep it honest and brief, and offer the cleanest working fix/alternative.'
+        };
+      }
+      if (/class\s*10|bihar\s*board|exam|test|model\s*paper|science|math|syllabus|पढ़ाई|एग्जाम|टेस्ट|मॉडल\s*पेपर|सवाल/.test(m)) {
+        return {
+          mood: 'study',
+          guide: 'USER MOOD: Focused Study/Exam prep. Give clear, structured, easy-to-remember points with crisp takeaways.'
+        };
+      }
+      if (/shabash|mast|badhiya|awesome|khush|maza|thanks|thank\s*you|shukriya|बढ़िया|मस्त|खुश|शुक्रिया/.test(m)) {
+        return {
+          mood: 'happy',
+          guide: 'USER MOOD: Happy/Appreciative. Match their upbeat warm energy briefly and stay helpful.'
+        };
+      }
+      return {
+        mood: 'normal',
+        guide: 'USER MOOD: Normal/Practical. Stay crisp, warm, perceptive, and proactively helpful without overdoing emotion.'
+      };
+    }
+
+    function learnHabitFromMessage(msg) {
+      const m = String(msg || '').trim();
+      if (!m) return;
+      const lower = m.toLowerCase();
+      const profile = loadHabitProfile();
+      const topicRules = [
+        ['study', /exam|test|class\s*10|bihar\s*board|science|math|pdf|model\s*paper|पढ़ाई|एग्जाम|पेपर/],
+        ['shopping', /shoe|juta|amazon|flipkart|myntra|meesho|price|rating|earbud|phone|जूता|खरीद|प्रोडक्ट/],
+        ['reminders', /reminder|yaad\s*dila|alarm|timer|task|meeting|रिमाइंडर|याद\s*दिला|अलार्म/],
+        ['tech', /app|apk|github|code|bug|bubble|voice|ऐप|बग|कोड|बबल/],
+        ['business', /nuts|pouch|kirana|business|sale|batch|बिजनेस|पाउच/]
+      ];
+      for (const [k, rx] of topicRules) {
+        if (rx.test(lower)) profile.topics[k] = (profile.topics[k] || 0) + 1;
+      }
+      // Capture explicit style/preference statements the user teaches Hinata
+      const isPref = /(yaad\s*rakhna|remember|hamesha|short\s*mein|detail\s*mein|simple\s*language|pasand\s*hai|nahi\s*pasand|याद\s*रखना|हमेशा|पसंद\s*है|नहीं\s*पसंद|सरल\s*भाषा|छोटे\s*में)/i.test(m);
+      if (isPref && m.length >= 6 && m.length <= 160) {
+        if (!profile.prefs.includes(m)) {
+          profile.prefs.push(m);
+          if (profile.prefs.length > 8) profile.prefs = profile.prefs.slice(-8);
+        }
+      }
+      profile.recentMood = detectUserMoodAndTone(m).mood;
+      saveHabitProfile(profile);
+    }
+
+    function buildHabitContext() {
+      const p = loadHabitProfile();
+      const topTopics = Object.entries(p.topics || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([k, v]) => `${k}(${v})`)
+        .join(', ');
+      const parts = [];
+      if (topTopics) parts.push(`Frequent user focus areas: ${topTopics}`);
+      if (p.prefs && p.prefs.length) parts.push(`User preferences learned: ${p.prefs.join(' | ')}`);
+      return parts.length ? ' ' + parts.join('. ') + '.' : '';
+    }
 
     function buildMemoryContext() {
       const todayStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -1829,9 +2061,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 - Match your emotional depth strictly to the user's message: normal questions/commands get a crisp, helpful, friendly answer; only personal/emotional talks get deeper warmth and emotional care.
 - When the user asks you to search, find, or inspect something (text, topic, or an attached file), present the key findings clearly first and then naturally offer PA help—e.g. "Sir, maine yeh details nikal li hain—kya aap khud padhenge ya main aapko padh kar suna doon?"
 - Keep normal greetings ("Hi", "Hello") brief, natural, and balanced without over-explaining or acting overly emotional.`;
+        try { learnHabitFromMessage(userText || ''); } catch (e) {}
+        const _moodInfo = detectUserMoodAndTone(userText || '');
+        const _habitCtx = buildHabitContext();
+        updateQuizModeFromMessage(userText || '');
+        const _quizCtx = getQuizModePrompt();
+        const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_quizCtx}`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links (official PDF or study page) right inside chat. NEVER invent fake google.com/search?q=... URLs. Share only direct real URLs in clean [Short Title](URL) format (no long raw URLs). Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.`
-          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links (official PDF or study page) right inside chat. NEVER invent fake google.com/search?q=... URLs. Share only direct real URLs in clean [Short Title](URL) format (no long raw URLs). Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.`;
+          ? `You are Hinata, LD Sir's loyal and intelligent human-like Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${personaStyle} ${paBehavior} On normal greetings like "Hi", "Hello", or casual chat, just chat naturally and NEVER mention business, pouches, or nuts unless the user explicitly asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links (official PDF or study page) right inside chat. NEVER invent fake google.com/search?q=... URLs. Share only direct real URLs in clean [Short Title](URL) format (no long raw URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and then output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products so the app renders horizontal scrollable cards with HD product photos. For "image", use ONLY a real direct HTTPS image URL (.jpg/.jpeg/.png/.webp from the official store/CDN found in search results, e.g., Amazon/Flipkart/Myntra/brand CDN); if you do not have a verified direct image URL, set "image": "" (never invent a fake URL). Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Write replies in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles.${_adaptiveCtx}`
+          : `You are Hinata AI, a soft-spoken, warm, intelligent female Personal Assistant. CRITICAL RULE: Always start EVERY reply with "Ji LD Sir!" before answering. ${paBehavior} STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. NEVER pretend you opened an app, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links (official PDF or study page) right inside chat. NEVER invent fake google.com/search?q=... URLs. Share only direct real URLs in clean [Short Title](URL) format (no long raw URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and then output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products so the app renders horizontal scrollable cards with HD product photos. For "image", use ONLY a real direct HTTPS image URL (.jpg/.jpeg/.png/.webp from the official store/CDN found in search results, e.g., Amazon/Flipkart/Myntra/brand CDN); if you do not have a verified direct image URL, set "image": "" (never invent a fake URL). Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code — be honest and simple. Help clearly with casual chat, studies, files, and daily questions in smooth, natural, consistent Hindi (Devanagari script with only common everyday words) so voice playback sounds clear and never stumbles. Memories: ${buildMemoryContext()}.${_adaptiveCtx}`;
         let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
         try {
           const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
@@ -2241,18 +2479,31 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
     };
 
+    let lastMicTapMs = 0;
+    let micReadyWatchdog = null;
     function triggerVoiceListening() {
+      const now = Date.now();
+      if (now - lastMicTapMs < 350) return; // debounce accidental double-fire
+      lastMicTapMs = now;
       openHinataStage3D('Boliye Sir... (Sun rahi hoon)');
       if (window.AndroidBridge && typeof window.AndroidBridge.startNativeMic === 'function') {
-        if (listening) {
-          window.AndroidBridge.stopNativeMic();
+        const uiShowsListening = stageMicBtn && /stop|sun rahi|listen/i.test(stageMicBtn.textContent || '');
+        if (listening && uiShowsListening) {
+          if (micReadyWatchdog) { clearTimeout(micReadyWatchdog); micReadyWatchdog = null; }
+          try { window.AndroidBridge.stopNativeMic(); } catch (e) {}
           listening = false;
           if (micBtn) { micBtn.classList.remove('is-active'); micBtn.classList.replace('bg-emerald-600', 'bg-violet-600'); }
           if (stageMicBtn) stageMicBtn.textContent = 'Speak';
           return;
         }
+        // Always cleanly reset ghost state before starting so 1 tap ALWAYS works!
+        listening = false;
         chatInput.value = '';
-        window.AndroidBridge.startNativeMic();
+        if (micReadyWatchdog) clearTimeout(micReadyWatchdog);
+        try { window.AndroidBridge.startNativeMic(); } catch (e) {}
+        micReadyWatchdog = setTimeout(() => {
+          if (!listening && stageMicBtn) stageMicBtn.textContent = 'Speak';
+        }, 2000);
         return;
       }
 

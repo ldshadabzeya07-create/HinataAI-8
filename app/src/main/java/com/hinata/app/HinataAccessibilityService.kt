@@ -2,6 +2,10 @@ package com.hinata.app
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -30,6 +34,110 @@ class HinataAccessibilityService : AccessibilityService() {
                 lastActivePackage = pkg
             }
             return lastExternalScreenText
+        }
+
+        fun getCurrentForegroundPackage(): String {
+            val svc = instance ?: return lastActivePackage
+            val root = svc.rootInActiveWindow ?: return lastActivePackage
+            val pkg = root.packageName?.toString() ?: ""
+            return if (pkg.isNotEmpty() && pkg != svc.packageName && !svc.isIgnoredPackage(pkg)) pkg else lastActivePackage
+        }
+
+        private fun isPaymentOrBankingPackage(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return p.contains("paisa") || p.contains("phonepe") || p.contains("paytm") ||
+                p.contains("bhim") || p.contains("upi") || p.contains("bank") ||
+                p.contains("yono") || p.contains("hdfc") || p.contains("icici") ||
+                p.contains("axis") || p.contains("cred") || p.contains("mobikwik") ||
+                p.contains("freecharge") || p.contains("wallet")
+        }
+
+        fun pasteTextIntoEditor(textToPaste: String, onResult: ((Boolean) -> Unit)? = null) {
+            val svc = instance
+            if (svc == null) {
+                onResult?.invoke(false)
+                return
+            }
+            val root = svc.rootInActiveWindow
+            if (root == null) {
+                onResult?.invoke(false)
+                return
+            }
+            val pkg = root.packageName?.toString() ?: ""
+            if (isPaymentOrBankingPackage(pkg)) {
+                onResult?.invoke(false)
+                return
+            }
+            var target: AccessibilityNodeInfo? = null
+            fun walk(node: AccessibilityNodeInfo?) {
+                if (node == null || target != null) return
+                if (node.isVisibleToUser && node.isEditable) {
+                    target = node
+                    return
+                }
+                for (i in 0 until node.childCount) walk(node.getChild(i))
+            }
+            walk(root)
+            val edit = target
+            if (edit != null) {
+                val ok = try {
+                    edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToPaste)
+                    }
+                    edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                } catch (_: Exception) { false }
+                onResult?.invoke(ok)
+            } else {
+                onResult?.invoke(false)
+            }
+        }
+
+        fun performInAppSearch(query: String, onResult: ((Boolean, String) -> Unit)? = null) {
+            val svc = instance
+            if (svc == null) {
+                onResult?.invoke(false, "Accessibility service chalu nahi hai.")
+                return
+            }
+            val cleanQ = query.trim()
+            if (cleanQ.isEmpty()) {
+                onResult?.invoke(false, "Search text khali hai.")
+                return
+            }
+            val root = svc.rootInActiveWindow
+            if (root == null) {
+                onResult?.invoke(false, "Current screen read nahi hui.")
+                return
+            }
+            val fgPkg = root.packageName?.toString() ?: ""
+            if (isPaymentOrBankingPackage(fgPkg)) {
+                onResult?.invoke(false, "Safety rule: Payment apps automate nahi karti.")
+                return
+            }
+            // Step 1: Try already-open editable search box first
+            val editBox = svc.findSearchEditText(root)
+            if (editBox != null && svc.fillAndSubmitSearch(editBox, cleanQ)) {
+                onResult?.invoke(true, "Search kar diya: $cleanQ")
+                return
+            }
+            // Step 2: Click visible search bar / icon, then wait & type
+            val searchTrigger = svc.findSearchTriggerNode(root)
+            if (searchTrigger != null) {
+                try {
+                    searchTrigger.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } catch (_: Exception) {}
+                Handler(Looper.getMainLooper()).postDelayed({
+                    val newRoot = svc.rootInActiveWindow
+                    val newBox = if (newRoot != null) svc.findSearchEditText(newRoot) else null
+                    if (newBox != null && svc.fillAndSubmitSearch(newBox, cleanQ)) {
+                        onResult?.invoke(true, "Search kar diya: $cleanQ")
+                    } else {
+                        onResult?.invoke(false, "Search bar khula hai — "$cleanQ" type karein.")
+                    }
+                }, 520L)
+                return
+            }
+            onResult?.invoke(false, "Is page par search bar nahi mila.")
         }
     }
 
@@ -139,6 +247,94 @@ class HinataAccessibilityService : AccessibilityService() {
             sb.append(line).append('\n')
         }
         return sb.toString().trim()
+    }
+
+    private fun findSearchEditText(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var fallbackEditable: AccessibilityNodeInfo? = null
+        fun walk(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            if (node.isVisibleToUser && node.isEditable) {
+                val cls = node.className?.toString()?.lowercase() ?: ""
+                val id = node.viewIdResourceName?.lowercase() ?: ""
+                val desc = node.contentDescription?.toString()?.lowercase() ?: ""
+                val txt = node.text?.toString()?.lowercase() ?: ""
+                val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    node.hintText?.toString()?.lowercase() ?: ""
+                } else ""
+                val isSearchLike = id.contains("search") || desc.contains("search") ||
+                    hint.contains("search") || txt.contains("search") ||
+                    hint.contains("खोज") || desc.contains("खोज") ||
+                    id.contains("query") || id.contains("rs_search") ||
+                    cls.contains("autocompletetextview")
+                if (isSearchLike) {
+                    fallbackEditable = node
+                    return
+                }
+                if (fallbackEditable == null && cls.contains("edittext")) {
+                    fallbackEditable = node
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i))
+            }
+        }
+        walk(root)
+        return fallbackEditable
+    }
+
+    private fun findSearchTriggerNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        fun walk(node: AccessibilityNodeInfo?) {
+            if (node == null || best != null) return
+            if (node.isVisibleToUser) {
+                val id = node.viewIdResourceName?.lowercase() ?: ""
+                val desc = node.contentDescription?.toString()?.lowercase() ?: ""
+                val txt = node.text?.toString()?.lowercase() ?: ""
+                val matchesSearch = id.contains("search_bar") || id.contains("search_box") ||
+                    id.contains("chrome_search") || id.contains("rs_search") ||
+                    id.contains("search_src_text") || id.contains("search_button") ||
+                    id.contains("menu_search") || id.contains("search_hint") ||
+                    desc == "search" || desc.contains("search amazon") ||
+                    desc.contains("search flipkart") || desc.contains("search products") ||
+                    txt.startsWith("search ") || txt == "search" || txt.contains("search for") ||
+                    txt.contains("खोजें")
+                if (matchesSearch) {
+                    var target: AccessibilityNodeInfo? = node
+                    var depth = 0
+                    while (target != null && !target.isClickable && depth < 4) {
+                        target = target.parent
+                        depth++
+                    }
+                    if (target != null && target.isClickable) {
+                        best = target
+                        return
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i))
+            }
+        }
+        walk(root)
+        return best
+    }
+
+    private fun fillAndSubmitSearch(node: AccessibilityNodeInfo, query: String): Boolean {
+        return try {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
+            }
+            val setOk = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                } catch (_: Exception) {}
+            }
+            setOk
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onInterrupt() {}

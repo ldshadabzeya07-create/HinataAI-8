@@ -194,6 +194,23 @@ class MainActivity : AppCompatActivity() {
         fun isLiveCallActive(): Boolean = liveCallHelper?.isActive() == true
 
         @JavascriptInterface
+        fun openExternalUrl(url: String): Boolean {
+            val u = url.trim()
+            if (!(u.startsWith("http://") || u.startsWith("https://"))) return false
+            return try {
+                runOnUiThread {
+                    val i = Intent(Intent.ACTION_VIEW, Uri.parse(u)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(this@MainActivity)
 
         @JavascriptInterface

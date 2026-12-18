@@ -18,6 +18,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.app.SearchManager
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -43,6 +44,9 @@ class BubbleService : Service() {
     companion object {
         const val ACTION_CALL_ALERT = "com.hinata.app.ACTION_CALL_ALERT"
         const val ACTION_SCAM_ALERT = "com.hinata.app.ACTION_SCAM_ALERT"
+        const val ACTION_EXECUTE_VOICE_CMD = "com.hinata.app.ACTION_EXECUTE_VOICE_CMD"
+        const val ACTION_REMINDER_ALERT = "com.hinata.app.ACTION_REMINDER_ALERT"
+        const val ACTION_MORNING_BRIEFING = "com.hinata.app.ACTION_MORNING_BRIEFING"
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -57,6 +61,26 @@ class BubbleService : Service() {
                 mainHandler.post {
                     handleIncomingOrMissedCallAlert(callerName, callerNumber, isMissed, autoSmsSent, isSpam, spamReason)
                 }
+            }
+            ACTION_EXECUTE_VOICE_CMD -> {
+                val spoken = intent.getStringExtra("spoken_text")?.trim().orEmpty()
+                mainHandler.post {
+                    if (spoken.isNotEmpty()) {
+                        handleUniversalBubbleCommand(spoken)
+                    } else {
+                        showPopup("Hinata AI", "Kuch sunai nahi diya, fir bolein.", autoHide = true)
+                    }
+                }
+            }
+            ACTION_REMINDER_ALERT -> {
+                val rId = intent.getIntExtra("reminder_id", 2001)
+                val rTitle = intent.getStringExtra("reminder_title") ?: "Aapka zaroori kaam"
+                mainHandler.post {
+                    handleReminderAlert(rId, rTitle)
+                }
+            }
+            ACTION_MORNING_BRIEFING -> {
+                mainHandler.post { handleMorningBriefing() }
             }
             ACTION_SCAM_ALERT -> {
                 val sender = intent.getStringExtra("scam_sender") ?: "Unknown"
@@ -197,7 +221,7 @@ class BubbleService : Service() {
         val isOwner = prefs.getBoolean("owner_mode", false)
         if (apiKey.isEmpty()) {
             val shortTxt = screenTxt.take(350)
-            showPopup("Screen Text (API Key Missing)", shortTxt)
+            showPopup("Screen Text (API Key Missing)", shortTxt, autoHide = true, hideDelayMs = 4000L)
             speakHindi(shortTxt)
             return
         }
@@ -207,13 +231,13 @@ class BubbleService : Service() {
             isOwner -> "Main padh rahi hoon..."
             else -> "Main padh rahi hoon..."
         }
-        showPopup("Hinata AI", waitMsg)
+        showPopup("Hinata AI", waitMsg, autoHide = true, hideDelayMs = 5000L)
 
         thread {
             val summary = callGeminiSummary(apiKey, screenTxt, isOwner, customCommand)
             mainHandler.post {
                 val title = if (customCommand.isNotBlank()) "Hinata • Focused Read" else "Hinata • Screen Summary"
-                showPopup(title, summary)
+                showPopup(title, summary, autoHide = true, hideDelayMs = 4500L)
                 speakHindi(summary)
             }
         }
@@ -225,78 +249,223 @@ class BubbleService : Service() {
             showPopup("Hinata AI", "Phone par voice command available nahi hai.", autoHide = true)
             return
         }
-        mainHandler.post {
-            try {
-                lastPartialText = ""
-                speechRecognizer?.destroy()
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-                    setRecognitionListener(object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) {
-                            showPopup("Hinata AI", "Sun rahi hoon... boliye")
-                        }
-                        override fun onBeginningOfSpeech() {}
-                        override fun onRmsChanged(rmsdB: Float) {}
-                        override fun onBufferReceived(buffer: ByteArray?) {}
-                        override fun onEndOfSpeech() {
-                            showPopup("Hinata AI", "Samajh rahi hoon...")
-                        }
-                        override fun onError(error: Int) {
-                            if (lastPartialText.isNotBlank() &&
-                                (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-                                val recovered = lastPartialText
-                                lastPartialText = ""
-                                handleUniversalBubbleCommand(recovered)
-                                return
-                            }
-                            val hint = when (error) {
-                                SpeechRecognizer.ERROR_AUDIO -> "Mic audio blocked (err 3)"
-                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission off (err 9)"
-                                SpeechRecognizer.ERROR_NO_MATCH -> "Awaz saaf nahi aayi, fir bolein"
-                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Kuch sunai nahi diya, fir bolein"
-                                else -> "Mic error ($error), fir try karein"
-                            }
-                            showPopup("Hinata AI", hint, autoHide = true)
-                        }
-                        override fun onResults(results: Bundle?) {
-                            val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            val spoken = list?.firstOrNull()?.trim().orEmpty().ifBlank { lastPartialText }
-                            lastPartialText = ""
-                            if (spoken.isNotEmpty()) {
-                                handleUniversalBubbleCommand(spoken)
-                            } else {
-                                showPopup("Hinata AI", "Kuch sunai nahi diya, fir bolein.", autoHide = true)
-                            }
-                        }
-                        override fun onPartialResults(partialResults: Bundle?) {
-                            val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                ?.firstOrNull()?.trim().orEmpty()
-                            if (partial.isNotEmpty()) {
-                                lastPartialText = partial
-                                showPopup("Hinata AI", "Sun rahi hoon: $partial")
-                            }
-                        }
-                        override fun onEvent(eventType: Int, params: Bundle?) {}
-                    })
-                }
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L)
-                }
-                speechRecognizer?.startListening(intent)
-            } catch (_: Exception) {
-                showPopup("Hinata AI", "Mic start nahi hua, permission check karein.", autoHide = true)
+        try {
+            val intent = Intent(this, VoiceCommandActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             }
+            startActivity(intent)
+        } catch (_: Exception) {
+            showPopup("Hinata AI", "Mic start nahi hua, permission check karein.", autoHide = true)
         }
     }
 
     private fun handleUniversalBubbleCommand(raw: String) {
         val l = raw.lowercase().trim()
+        // 0d. Phone Dialer: Call Contact / Number (ACTION_DIAL) & Copy Number (from Contacts or active Dialer screen)
+        val wantsCopyNum = Regex("(number|no\\.?|नंबर|फ़ोन\\s*नंबर)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            Regex("(copy|batao|bata|nikalo|dikhao|कॉपी|बताओ|निकालो|दिखाओ)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsCopyNum) {
+            val nameQ = raw
+                .replace(Regex("(hinata|heena|mere|mera|ka|ki|ke|iska|uska|is\\s+contact|phone|dialer|se|mein|number|no\\.?|copy|karo|kar|do|batao|bata|nikalo|dikhao|please)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("(हीनता|हिनाता|मेरा|मेरे|का|की|के|इसका|उसका|फोन|डायलर|से|में|नंबर|कॉपी|करो|कर|दो|बताओ|निकालो|दिखाओ)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            val found: Pair<String, String>? = if (nameQ.length >= 2) {
+                lookupContactPhone(nameQ)
+            } else {
+                // Read currently visible phone number from Dialer / Call Log screen
+                val screenTxt = HinataAccessibilityService.readCurrentScreenNow()
+                val numMatch = Regex("(?:\\+91[\\s-]?)?[6-9]\\d{4}[\\s-]?\\d{5}|\\b\\d{10}\\b").find(screenTxt)
+                if (numMatch != null) "Screen Number" to numMatch.value.replace(Regex("[\\s-]"), "") else null
+            }
+            if (found != null) {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Phone Number", found.second))
+                } catch (_: Exception) {}
+                val msg = "Copied: ${found.first} — ${found.second}"
+                showPopup("📋 Number Copied", msg, autoHide = true, hideDelayMs = 4500L)
+                speakHindi("Ji Sir! ${found.first} ka number copy kar diya hai: ${found.second}.")
+                return
+            } else {
+                val msg = "Number nahi mila — naam ya screen saaf rakhein."
+                showPopup("Hinata Contacts", msg, autoHide = true, hideDelayMs = 3500L)
+                speakHindi("Sir, mujhe woh number nahi mila. Naam thoda saaf boliye.")
+                return
+            }
+        }
+
+        val wantsCall = Regex("(call|phone|dial|कॉल|फोन|फ़ोन|डायल)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            Regex("(karo|lagao|laga|kar|milo|milao|करो|लगाओ|लगा|मिलाओ)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            !Regex("(reminder|रिमाइंडर|note|नोट)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsCall) {
+            val rawDigits = raw.replace(Regex("[^0-9+]"), "")
+            val targetName = raw
+                .replace(Regex("(hinata|heena|ko|pe|par|call|phone|dial|karo|lagao|laga|kar|do|milo|milao|please)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("(हीनता|हिनाता|को|पे|पर|कॉल|फोन|फ़ोन|डायल|करो|लगाओ|लगा|दो|मिलाओ)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            val dialPair: Pair<String, String>? = when {
+                rawDigits.length >= 10 -> rawDigits to rawDigits
+                targetName.length >= 2 -> lookupContactPhone(targetName)
+                else -> null
+            }
+            if (dialPair != null) {
+                try {
+                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialPair.second))).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(dialIntent)
+                    val msg = "Dialer: ${dialPair.first} (${dialPair.second})"
+                    showPopup("📞 Call Ready", msg, autoHide = true, hideDelayMs = 3500L)
+                    speakHindi("Ji Sir! ${dialPair.first} ka number dialer mein laga diya hai.")
+                    return
+                } catch (_: Exception) {}
+            } else {
+                val msg = "Contact nahi mila — naam ya number bolein."
+                showPopup("Hinata Dialer", msg, autoHide = true, hideDelayMs = 3200L)
+                speakHindi("Sir, $targetName naam ka contact nahi mila.")
+                return
+            }
+        }
+
+        // 0a. Voice Reminder List & Delete ("mere reminders dikhao", "Monday wala reminder hata do")
+        val wantsListReminders = Regex("(reminders?\\s*(dikhao|batao|list|show|kya\\s+hain)|kaun\\s*kaun\\s*se\\s*reminder|aaj\\s+ke\\s+reminder|रिमाइंडर\\s*(दिखाओ|बताओ|लिस्ट))", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsListReminders) {
+            showRemindersListPopup()
+            return
+        }
+        val wantsDeleteReminder = Regex("(reminder|रिमाइंडर)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            Regex("(hata\\s*do|delete|remove|cancel|band\\s*karo|saaf\\s*karo|हटा\\s*दो|डिलीट|बंद\\s*करो|कैंसल)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsDeleteReminder) {
+            if (Regex("(saare|sab|sabhi|all|सारे|सभी|सब)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+                val cnt = HinataReminderManager.clearAllReminders(this)
+                val msg = if (cnt > 0) "$cnt reminders hata diye gaye." else "Koi pending reminder nahi tha."
+                showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3000L)
+                speakHindi(msg)
+                return
+            }
+            val kw = raw
+                .replace(Regex("(hinata|mere|mera|wala|wali|reminder|reminders|hata\\s*do|delete|remove|cancel|band\\s*karo|karo|do|please)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("(हीनता|हिनाता|मेरा|मेरे|वाला|वाली|रिमाइंडर|हटा\\s*दो|डिलीट|कैंसल|बंद\\s*करो|करो|दो)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            val removed = HinataReminderManager.deleteMatching(this, kw)
+            val msg = if (removed != null) "Hata diya: ${removed.title}" else ""$kw" naam ka reminder nahi mila."
+            showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3500L)
+            speakHindi(msg)
+            return
+        }
+
+        // 0. Built-in Hinata Reminder System (NOT Alarm app!)
+        val wantsReminder = Regex("(reminder|remind|yaad\\s*dila|yaad\\s*dilana|yaad\\s*rakh|रिमाइंडर|याद\\s*दिला)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsReminder) {
+            val parsed = HinataReminderManager.parseNaturalReminder(raw)
+            if (parsed != null) {
+                val (triggerMs, taskTitle) = parsed
+                HinataReminderManager.scheduleReminder(this, taskTitle, triggerMs)
+                val whenStr = HinataReminderManager.formatReadableTime(triggerMs)
+                val msg = "Reminder set: $taskTitle ($whenStr)"
+                showPopup("Hinata Reminder", msg, autoHide = true, hideDelayMs = 4500L)
+                speakHindi("Ji Sir! Maine apne reminder mein set kar diya hai: $taskTitle, $whenStr par. Main khud yaad dila dungi!")
+                return
+            } else {
+                val msg = "Time bolein, jaise: kal 2:30 baje yaad dilana"
+                showPopup("Hinata Reminder", msg, autoHide = true, hideDelayMs = 3800L)
+                speakHindi("Sir, kripya time bhi bataiye, jaise kal 2:30 baje test ka yaad dilana.")
+                return
+            }
+        }
+
+        // 0b. Notes App Open + Auto-Type / Pre-fill Text
+        val wantsNote = Regex("(note|notes|notepad|नोट|नोट्स|नोटपैड)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            Regex("(likho|likh|save|type|write|banao|add|लिखो|लिख|सेव|टाइप|बनाओ)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsNote) {
+            val noteText = raw
+                .replace(Regex("^.*?(?:likho|likh\\s+do|likh\\s+kar|type\\s+karke|write|save\\s+karo|mein\\s+likho|लिखो|लिख\\s+दो|टाइप\\s+करके|सेव\\s+करो)\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("(save\\s+karo|save\\s+kar\\s+do|सेव\\s+करो|सेव\\s+कर\\s+दो)$", RegexOption.IGNORE_CASE), "")
+                .trim(" :,-")
+            if (noteText.isNotEmpty()) {
+                // Always copy to clipboard as backup
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Note", noteText))
+                } catch (_: Exception) {}
+                // Try direct share/note intent into Keep or default Notes app first
+                var opened = false
+                try {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, noteText)
+                        setPackage("com.google.android.keep")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(sendIntent)
+                    opened = true
+                } catch (_: Exception) {}
+                if (!opened) {
+                    try {
+                        val genericNote = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, noteText)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val chooser = Intent.createChooser(genericNote, "Save Note").apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(chooser)
+                        opened = true
+                    } catch (_: Exception) {}
+                }
+                if (opened) {
+                    val msg = "Note taiyaar hai — bas Save dabayein."
+                    showPopup("Hinata Notes", msg, autoHide = true, hideDelayMs = 3500L)
+                    speakHindi("Ji Sir! Note mein text daal diya hai, bas Save daba dijiye.")
+                    return
+                }
+            }
+        }
+
+        // 0c. Gallery / Google Photos Smart Visual Search
+        val wantsPhotos = Regex("(gallery|photos|photo|pic|tasveer|गैलरी|फोटो|फ़ोटो|तस्वीर)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            Regex("(dhundho|dhoondo|search|dikhao|find|wala|wali|ढूंढो|सर्च|दिखाओ|वाला|वाली)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        if (wantsPhotos) {
+            val pq = raw
+                .replace(Regex("(hinata|heena|mere\\s+liye|tum|gallery|photos|photo|pic|tasveer|mein|me|jao|jakar|aur|aisa|waisa|wala|wali|dhundho|dhoondo|search|dikhao|find|karo|do|please|agar|nahi|hai|to|batao)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("(हीनता|हिनाता|मेरे\\s+लिए|गैलरी|फोटो|फ़ोटो|तस्वीर|में|जाओ|जाकर|और|ऐसा|वैसा|वाला|वाली|ढूंढो|सर्च|दिखाओ|करो|दो|अगर|नहीं|है|तो|बताओ)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            val qUse = pq.ifEmpty { "recent" }
+            try {
+                val pIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://photos.google.com/search/" + Uri.encode(qUse))).apply {
+                    setPackage("com.google.android.apps.photos")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(pIntent)
+                val msg = "Google Photos mein "$qUse" search kiya."
+                showPopup("Hinata Photos", msg, autoHide = true, hideDelayMs = 3500L)
+                speakHindi("Ji Sir! Google Photos mein $qUse dhoond rahi hoon.")
+                return
+            } catch (_: Exception) {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage("com.google.android.apps.photos")
+                        ?: packageManager.getLaunchIntentForPackage("com.coloros.gallery3d")
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "Gallery khol rahi hoon (search karein)."
+                        showPopup("Hinata Photos", msg, autoHide = true, hideDelayMs = 3500L)
+                        speakHindi("Ji Sir! Gallery khol di hai — kapde ya scene ke hisaab se Google Photos mein search karna sabse sahi rehta hai.")
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Safety: Never automate payment or bank transactions
+        if (Regex("(pay\\s+karo|paise\\s+bhejo|transfer\\s+karo|upi\\s+pin|send\\s+money|पैसे\\s+भेजो|पेमेंट\\s+करो)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+            val msg = "Safety rule: Payment sirf aap khud karein."
+            showPopup("Hinata Safety", msg, autoHide = true, hideDelayMs = 3500L)
+            speakHindi("Maaf kijiye Sir, safety ke liye main payment ya paise transfer nahi karti.")
+            return
+        }
+
         // 1. Alarm
         if (l.contains("alarm") || l.contains("अलार्म")) {
             val tm = Regex("(\\d{1,2})(?:[:.](\\d{2}))?").find(raw)
@@ -352,9 +521,9 @@ class BubbleService : Service() {
             }
         }
 
-        // 3. Google Search
-        if (Regex("(google|गूगल|search|सर्च)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
-            !Regex("(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|spotify|स्पॉटिफाई|jiocinema|hotstar)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
+        // 3. Google Search (only when Google is explicitly requested!)
+        if (Regex("(google|गूगल)", RegexOption.IGNORE_CASE).containsMatchIn(l) &&
+            !Regex("(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|spotify|स्पॉटिफाई|jiocinema|hotstar|amazon|अमेजन|अमेज़न|flipkart|फ्लिपकार्ट|myntra|मिंत्रा|meesho|मीशो|maps|मैप्स|play\\s*store|प्ले\\s*स्टोर)", RegexOption.IGNORE_CASE).containsMatchIn(l)) {
             val q = raw
                 .replace(Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("\\s+"), " ").trim()
@@ -394,7 +563,7 @@ class BubbleService : Service() {
                         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(launch)
                         val msg = "YouTube app khol rahi hoon."
-                        showPopup("Hinata AI", msg)
+                        showPopup("Hinata AI", msg, autoHide = true)
                         speakHindi(msg)
                         return
                     }
@@ -406,11 +575,124 @@ class BubbleService : Service() {
                         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(launch)
                         val msg = "YouTube app khol rahi hoon."
-                        showPopup("Hinata AI", msg)
+                        showPopup("Hinata AI", msg, autoHide = true)
                         speakHindi(msg)
                         return
                     }
                 } catch (_: Exception) {}
+            }
+        }
+
+        // 3c. Direct Shopping / App Product Search (Amazon, Flipkart, Myntra, Meesho, Play Store, Maps)
+        // AND smart in-page search ("yahan se juta search karo") inside the currently open app!
+        fun openAppProductSearch(pkg: String, deepUrl: String, label: String, q: String): Boolean {
+            return try {
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse(deepUrl)).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(i)
+                val msg = "$label par $q search kar rahi hoon."
+                showPopup("Hinata AI", msg, autoHide = true)
+                speakHindi(msg)
+                true
+            } catch (_: Exception) {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "$label khol rahi hoon."
+                        showPopup("Hinata AI", msg, autoHide = true)
+                        speakHindi(msg)
+                        true
+                    } else {
+                        val web = Intent(Intent.ACTION_VIEW, Uri.parse(deepUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(web)
+                        val msg = "$label par $q khol rahi hoon."
+                        showPopup("Hinata AI", msg, autoHide = true)
+                        speakHindi(msg)
+                        true
+                    }
+                } catch (_: Exception) { false }
+            }
+        }
+
+        fun extractProductQuery(src: String): String {
+            return src
+                .replace(Regex("(hinata|heena|mere\\s+liye|kya\\s+karo|tum|abhi|yahan\\s+se|yaha\\s+se|is\\s+page\\s+pe|is\\s+page\\s+par|yahan|amazon|flipkart|myntra|meesho|play\\s*store|playstore|maps|google\\s*maps|open|kholo|khol|jao|jakar|jaker|aur|pe|par|se|ka|ki|ke|ko|me|mein|koi|accha\\s+sa|acha\\s+sa|achha\\s+sa|good|best|product|search|dikhao|rakho|rakhiye|karke|karo|kar|do|please)", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("(हीनता|हिनाता|मेरे\\s+लिए|तुम|अभी|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज\\s+पे|इस\\s+पेज\\s+पर|यहाँ|यहां|अमेजन|अमेज़न|अमेज़ॉन|फ्लिपकार्ट|मिंत्रा|मीशो|प्ले\\s*स्टोर|मैप्स|ओपन|खोलो|खोल|जाओ|जाकर|और|पे|पर|से|का|की|के|को|में|कोई|अच्छा\\s+सा|बढ़िया|प्रोडक्ट|सर्च|दिखाओ|रखो|रखिए|करके|करो|कर|दो)"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+        }
+
+        val hasSearchIntent = Regex("(search|सर्च|dikhao|दिखाओ|dhundho|ढूंढो|dhoondo|find|karke\\s+rakho|करके\\s+रखो|रखो)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+        val hasHereIntent = Regex("(yahan\\s+se|yaha\\s+se|is\\s+page|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज|isi\\s+app|इसी\\s+ऐप)", RegexOption.IGNORE_CASE).containsMatchIn(l)
+
+        val shopTargets = listOf(
+            Triple(Regex("(amazon|अमेजन|अमेज़न|अमेज़ॉन)", RegexOption.IGNORE_CASE), "in.amazon.mShop.android.shopping", "Amazon") to { q: String -> "https://www.amazon.in/s?k=" + Uri.encode(q) },
+            Triple(Regex("(flipkart|फ्लिपकार्ट)", RegexOption.IGNORE_CASE), "com.flipkart.android", "Flipkart") to { q: String -> "https://www.flipkart.com/search?q=" + Uri.encode(q) },
+            Triple(Regex("(myntra|मिंत्रा)", RegexOption.IGNORE_CASE), "com.myntra.android", "Myntra") to { q: String -> "https://www.myntra.com/" + Uri.encode(q.replace(" ", "-")) },
+            Triple(Regex("(meesho|मीशो)", RegexOption.IGNORE_CASE), "com.meesho.supply", "Meesho") to { q: String -> "https://www.meesho.com/search?q=" + Uri.encode(q) },
+            Triple(Regex("(play\\s*store|playstore|प्ले\\s*स्टोर)", RegexOption.IGNORE_CASE), "com.android.vending", "Play Store") to { q: String -> "market://search?q=" + Uri.encode(q) },
+            Triple(Regex("(google\\s*maps|maps|मैप्स)", RegexOption.IGNORE_CASE), "com.google.android.apps.maps", "Maps") to { q: String -> "geo:0,0?q=" + Uri.encode(q) }
+        )
+
+        val namedShop = shopTargets.firstOrNull { it.first.first.containsMatchIn(l) }
+        if (namedShop != null) {
+            val (pkg, label) = namedShop.first.second to namedShop.first.third
+            val q = extractProductQuery(raw)
+            if (q.length >= 2) {
+                if (openAppProductSearch(pkg, namedShop.second(q), label, q)) return
+            } else {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        val msg = "$label khol rahi hoon."
+                        showPopup("Hinata AI", msg, autoHide = true)
+                        speakHindi(msg)
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // If user is ALREADY inside a shopping/video app and says "yahan se X search karo" or "X search karo"
+        if (hasHereIntent || (hasSearchIntent && !Regex("(google|गूगल)", RegexOption.IGNORE_CASE).containsMatchIn(l))) {
+            val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
+            val q = extractProductQuery(raw)
+            if (q.length >= 2) {
+                val fgShop = shopTargets.firstOrNull { it.first.second == fgPkg }
+                if (fgShop != null) {
+                    if (openAppProductSearch(fgShop.first.second, fgShop.second(q), fgShop.first.third, q)) return
+                }
+                if (fgPkg == "com.google.android.youtube") {
+                    try {
+                        val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                            setPackage("com.google.android.youtube")
+                            putExtra(SearchManager.QUERY, q)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(searchIntent)
+                        val msg = "YouTube par $q search kar rahi hoon."
+                        showPopup("Hinata AI", msg, autoHide = true)
+                        speakHindi(msg)
+                        return
+                    } catch (_: Exception) {}
+                }
+                // Generic Accessibility in-app search bar fill + Enter for ANY other open app!
+                if (HinataAccessibilityService.instance != null) {
+                    HinataAccessibilityService.performInAppSearch(q) { ok, info ->
+                        mainHandler.post {
+                            showPopup("Hinata AI", info, autoHide = true)
+                            if (ok) speakHindi("Search kar diya.")
+                        }
+                    }
+                    return
+                }
             }
         }
 
@@ -486,7 +768,7 @@ class BubbleService : Service() {
                             startActivity(launch)
                             val label = match.loadLabel(packageManager).toString()
                             val msg = "$label khol rahi hoon."
-                            showPopup("Hinata AI", msg)
+                            showPopup("Hinata AI", msg, autoHide = true)
                             speakHindi(msg)
                             return
                         }
@@ -562,7 +844,14 @@ class BubbleService : Service() {
     }
 
     private val autoHideRunnable = Runnable {
-        removePopup(stopAudio = false)
+        val v = popupView
+        if (v != null) {
+            v.animate().alpha(0f).setDuration(160L).withEndAction {
+                removePopup(stopAudio = false)
+            }.start()
+        } else {
+            removePopup(stopAudio = false)
+        }
     }
 
     private fun schedulePopupAutoHide(delayMs: Long = 2600L) {
@@ -570,11 +859,13 @@ class BubbleService : Service() {
         mainHandler.postDelayed(autoHideRunnable, delayMs)
     }
 
-    private fun showPopup(title: String, bodyText: String, autoHide: Boolean = false) {
+    private fun showPopup(title: String, bodyText: String, autoHide: Boolean = true, hideDelayMs: Long = 2600L) {
         mainHandler.removeCallbacks(autoHideRunnable)
         if (popupView != null && popupTitleView != null && popupBodyView != null) {
+            try { popupView?.animate()?.cancel() } catch (_: Exception) {}
+            popupView?.alpha = 1f
             popupBodyView?.text = bodyText
-            if (autoHide) schedulePopupAutoHide()
+            if (autoHide) schedulePopupAutoHide(hideDelayMs)
             return
         }
         removePopup(stopAudio = false)
@@ -655,15 +946,18 @@ class BubbleService : Service() {
 
         popupTitleView = titleView
         popupBodyView = bodyView
+        container.alpha = 0f
         popupView = container
         windowManager.addView(container, params)
-        if (autoHide) schedulePopupAutoHide()
+        container.animate().alpha(1f).setDuration(140L).start()
+        if (autoHide) schedulePopupAutoHide(hideDelayMs)
     }
 
     private fun removePopup(stopAudio: Boolean = true) {
         mainHandler.removeCallbacks(autoHideRunnable)
         if (stopAudio) stopSpeaking()
         popupView?.let {
+            try { it.animate().cancel() } catch (_: Exception) {}
             try { windowManager.removeView(it) } catch (_: Exception) {}
             popupView = null
             popupTitleView = null
@@ -680,6 +974,226 @@ class BubbleService : Service() {
             "Namaste! Main abhi busy hoon, thodi der mein call karunga."
         }
         return prefs.getString("call_reply_template", def)?.takeIf { it.isNotBlank() } ?: def
+    }
+
+    private fun lookupContactPhone(queryName: String): Pair<String, String>? {
+        val q = queryName.lowercase().trim()
+        if (q.isEmpty()) return null
+        return try {
+            val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+            val proj = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(uri, proj, null, null, null)?.use { cursor ->
+                var bestName = ""
+                var bestNum = ""
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0)?.trim().orEmpty()
+                    val num = cursor.getString(1)?.replace(Regex("[\\s-]"), "")?.trim().orEmpty()
+                    if (name.isEmpty() || num.isEmpty()) continue
+                    val nl = name.lowercase()
+                    if (nl == q) return name to num
+                    if (bestNum.isEmpty() && nl.contains(q)) {
+                        bestName = name
+                        bestNum = num
+                    }
+                }
+                if (bestNum.isNotEmpty()) bestName to bestNum else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun handleMorningBriefing() {
+        val todayList = HinataReminderManager.getTodayReminders(this)
+        val speech = if (todayList.isEmpty()) {
+            "Good morning Sir! Aaj aapke koi pending reminders nahi hain. Aaj ka din shandaar rahe!"
+        } else {
+            val top = todayList.take(3).joinToString(", ") {
+                "${it.title} (${HinataReminderManager.formatReadableTime(it.triggerAtMs).substringAfter("• ")})"
+            }
+            "Good morning Sir! Aaj aapke ${todayList.size} reminders hain: $top."
+        }
+        val body = if (todayList.isEmpty()) {
+            "Aaj koi pending reminder nahi hai."
+        } else {
+            "${todayList.size} reminders: " + todayList.take(2).joinToString(" | ") { it.title }
+        }
+        showPopup("☀️ Morning Briefing", body, autoHide = true, hideDelayMs = 6500L)
+        speakHindi(speech)
+    }
+
+    private fun showRemindersListPopup() {
+        val items = HinataReminderManager.getUpcomingReminders(this)
+        if (items.isEmpty()) {
+            val msg = "Abhi koi pending reminder nahi hai."
+            showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3000L)
+            speakHindi(msg)
+            return
+        }
+        val next = items.first()
+        speakHindi("Sir, aapke ${items.size} reminders hain. Agla hai ${next.title}, ${HinataReminderManager.formatReadableTime(next.triggerAtMs)} par.")
+
+        removePopup(stopAudio = false)
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            (dm.widthPixels * 0.90).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(76)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#140D2B"))
+                setStroke(dp(1), Color.parseColor("#8B5CF6"))
+            }
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "⏰ Pending Reminders (${items.size})"
+            textSize = 14.5f
+            setTextColor(Color.parseColor("#DDD6FE"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            setOnClickListener { removePopup(stopAudio = true) }
+        })
+        container.addView(header)
+
+        for (r in items.take(5)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(4))
+            }
+            row.addView(TextView(this).apply {
+                text = "• ${r.title}\n  ${HinataReminderManager.formatReadableTime(r.triggerAtMs)}"
+                textSize = 12.5f
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = "🗑️"
+                textSize = 14f
+                setPadding(dp(8), dp(4), dp(6), dp(4))
+                setOnClickListener {
+                    HinataReminderManager.markDone(this@BubbleService, r.id)
+                    showRemindersListPopup()
+                }
+            })
+            container.addView(row)
+        }
+
+        popupView = container
+        windowManager.addView(container, params)
+    }
+
+    private fun handleReminderAlert(reminderId: Int, title: String) {
+        val speech = "Sir! Aapka time ho gaya hai! Abhi $title ka samay hai, jaldi kar lijiye!"
+        speakHindi(speech)
+
+        removePopup(stopAudio = false)
+        val type = overlayType()
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            (dm.widthPixels * 0.90).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(76)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#1D1038"))
+                setStroke(dp(2), Color.parseColor("#A78BFA"))
+            }
+        }
+
+        val titleView = TextView(this).apply {
+            text = "⏰ Hinata Reminder — Time ho gaya!"
+            textSize = 15f
+            setTextColor(Color.parseColor("#DDD6FE"))
+        }
+        val bodyView = TextView(this).apply {
+            text = "Sir, abhi: $title"
+            textSize = 14.5f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, dp(12))
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val doneBtn = TextView(this).apply {
+            text = "✅ Done"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#059669"))
+            }
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                HinataReminderManager.markDone(this@BubbleService, reminderId)
+                removePopup(stopAudio = true)
+            }
+        }
+        val snoozeBtn = TextView(this).apply {
+            text = "⏰ +10 min"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#7C3AED"))
+            }
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                val r = HinataReminderManager.snoozeReminder(this@BubbleService, reminderId, title, 10)
+                val msg = "10 min baad (${HinataReminderManager.formatReadableTime(r.triggerAtMs)}) yaad dilaungi."
+                removePopup(stopAudio = true)
+                showPopup("Hinata Reminder", msg, autoHide = true, hideDelayMs = 3000L)
+            }
+        }
+
+        btnRow.addView(doneBtn)
+        btnRow.addView(snoozeBtn)
+        container.addView(titleView)
+        container.addView(bodyView)
+        container.addView(btnRow)
+
+        popupView = container
+        windowManager.addView(container, params)
     }
 
     private fun handleIncomingOrMissedCallAlert(

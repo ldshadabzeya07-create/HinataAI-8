@@ -48,9 +48,9 @@ class HinataVoiceHelper(
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .writeTimeout(6, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(14, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
     private val cacheDir: File by lazy {
@@ -89,8 +89,8 @@ class HinataVoiceHelper(
                 tts?.setLanguage(Locale("en", "IN"))
             }
             selectBestFemaleVoice()
-            tts?.setSpeechRate(0.95f)
-            tts?.setPitch(1.06f)
+            tts?.setSpeechRate(0.98f)
+            tts?.setPitch(1.02f)
             ttsReady = true
         } catch (_: Exception) {
             ttsReady = false
@@ -155,7 +155,7 @@ class HinataVoiceHelper(
             val cachedFile = findCachedAudio(cacheKey)
             if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 100) {
                 if (sessionCounter.get() == sid) {
-                    playAudioFile(cachedFile, sid, "Speaking...")
+                    playAudioFile(cachedFile, sid, "Speaking...", spokenText)
                 }
                 return@launch
             }
@@ -188,8 +188,8 @@ class HinataVoiceHelper(
                 mediaPlayer?.release()
                 mediaPlayer = null
                 selectBestFemaleVoice()
-                tts?.setSpeechRate(0.95f)
-                tts?.setPitch(1.06f)
+                tts?.setSpeechRate(0.98f)
+                tts?.setPitch(1.02f)
                 tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
                 reportStatus("Speaking...")
             } catch (_: Exception) {}
@@ -277,7 +277,7 @@ class HinataVoiceHelper(
                         put("contents", JSONArray().put(JSONObject().apply {
                             put("role", "user")
                             put("parts", JSONArray().put(JSONObject().apply {
-                                put("text", "Read clearly and steadily in your normal gentle female voice: $text")
+                                put("text", "Speak naturally, warmly, and clearly like a real friendly Indian woman talking in Hindi. Pronounce हिनाता as Hi-naa-taa (never Hinta). Say: $text")
                             }))
                         }))
                         put("generationConfig", JSONObject().apply {
@@ -364,7 +364,7 @@ class HinataVoiceHelper(
                     }
 
                     if (sessionCounter.get() == sid) {
-                        playAudioFile(outFile, sid, "Speaking (Aoede)...")
+                        playAudioFile(outFile, sid, "Speaking (Aoede)...", text)
                     }
                     return true
                 } catch (_: Exception) {
@@ -403,7 +403,7 @@ class HinataVoiceHelper(
                 FileOutputStream(f).use { it.write(mp3Bytes) }
             }
             if (sessionCounter.get() == sid) {
-                playAudioFile(outFile, sid, "Speaking...")
+                playAudioFile(outFile, sid, "Speaking...", text)
             }
             true
         } catch (_: Exception) {
@@ -424,7 +424,7 @@ class HinataVoiceHelper(
         return out
     }
 
-    private fun playAudioFile(file: File, sid: Int, label: String) {
+    private fun playAudioFile(file: File, sid: Int, label: String, fallbackText: String = "") {
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
@@ -446,13 +446,20 @@ class HinataVoiceHelper(
                     setOnErrorListener { mp, _, _ ->
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
+                        if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
+                            speakViaAndroidTts(fallbackText, sid)
+                        }
                         true
                     }
                     prepare()
                     start()
                     reportStatus(label)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
+                    speakViaAndroidTts(fallbackText, sid)
+                }
+            }
         }
     }
 
@@ -521,7 +528,16 @@ class HinataVoiceHelper(
 
     private fun sanitizeForSpeech(raw: String): String {
         return raw
+            .replace(Regex("```products-json[\\s\\S]*?```", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("https?://\\S+"), " ")
+            .replace(Regex("\\bHinata\\b", RegexOption.IGNORE_CASE), "हिनाता")
+            .replace(Regex("\\bLD\\s*Sir\\b", RegexOption.IGNORE_CASE), "एल डी सर")
+            .replace(Regex("\\bAI\\b"), "ए आई")
+            .replace(Regex("\\bPDF\\b", RegexOption.IGNORE_CASE), "पी डी एफ")
+            .replace(Regex("\\bMCQ\\b", RegexOption.IGNORE_CASE), "एम सी क्यू")
+            .replace(Regex("\\bYouTube\\b", RegexOption.IGNORE_CASE), "यूट्यूब")
+            .replace(Regex("\\bAmazon\\b", RegexOption.IGNORE_CASE), "अमेज़न")
+            .replace(Regex("\\bFlipkart\\b", RegexOption.IGNORE_CASE), "फ्लिपकार्ट")
             .replace(Regex("[*_#`~•|<>\\[\\](){}]+"), " ")
             .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), " ")
             .replace(Regex("[:;\\n]+"), ". ")
