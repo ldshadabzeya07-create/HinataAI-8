@@ -17,9 +17,34 @@ data class ToolDecision(
     val replyHinglish: String = ""
 )
 
+data class AgentPlan(
+    val steps: List<ToolDecision>,
+    val summaryHinglish: String = ""
+)
+
 object HinataToolRouter {
 
     private val MODELS = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+    private const val MAX_STEPS = 5
+
+    fun routePlanAsync(
+        apiKey: String,
+        userCommand: String,
+        foregroundPkg: String,
+        memorySummary: String,
+        inGame: Boolean = false,
+        onResult: (AgentPlan?) -> Unit
+    ) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) {
+            onResult(null)
+            return
+        }
+        thread {
+            val plan = routePlanBlocking(key, userCommand, foregroundPkg, memorySummary, inGame)
+            onResult(plan)
+        }
+    }
 
     fun routeAsync(
         apiKey: String,
@@ -28,31 +53,65 @@ object HinataToolRouter {
         memorySummary: String,
         onResult: (ToolDecision?) -> Unit
     ) {
-        val key = apiKey.trim()
-        if (key.isEmpty()) {
-            onResult(null)
-            return
-        }
-        thread {
-            val decision = routeBlocking(key, userCommand, foregroundPkg, memorySummary)
-            onResult(decision)
+        routePlanAsync(apiKey, userCommand, foregroundPkg, memorySummary, false) { plan ->
+            onResult(plan?.steps?.firstOrNull())
         }
     }
 
-    private fun routeBlocking(
+    private fun parseDecisionObj(obj: JSONObject): ToolDecision? {
+        val act = obj.optString("action", "").trim()
+        if (act.isEmpty()) return null
+        return ToolDecision(
+            action = act,
+            appName = obj.optString("app_name", "").trim(),
+            query = obj.optString("query", "").trim(),
+            task = obj.optString("task", "").trim(),
+            whenText = obj.optString("when_text", "").trim(),
+            target = obj.optString("target", "").trim(),
+            replyHinglish = obj.optString("reply_hinglish", "").trim()
+        )
+    }
+
+    private fun isUnsafeStep(step: ToolDecision): Boolean {
+        val combined = "${step.action} ${step.appName} ${step.query} ${step.task} ${step.target}".lowercase()
+        return CommandParser.isPaymentCommand(combined) ||
+            (step.action == "search_in_app" && AppLauncher.isPaymentOrBankingPackage(step.appName))
+    }
+
+    private fun routePlanBlocking(
         apiKey: String,
         userCommand: String,
         foregroundPkg: String,
-        memorySummary: String
-    ): ToolDecision? {
+        memorySummary: String,
+        inGame: Boolean
+    ): AgentPlan? {
+        if (CommandParser.isPaymentCommand(userCommand)) {
+            return AgentPlan(
+                steps = listOf(
+                    ToolDecision(
+                        action = "answer_only",
+                        replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
+                    )
+                ),
+                summaryHinglish = "Safety rule: Payment sirf aap khud karein."
+            )
+        }
+
         val memLine = if (memorySummary.isNotBlank()) "User memories: $memorySummary." else ""
-        val sysPrompt = "You are Hinata AI's smart action router on Android. " +
-            "Current open app package: '$foregroundPkg'. $memLine " +
+        val gameLine = if (inGame) {
+            "GAME-SAFE MODE ACTIVE (user is playing a game): NEVER use full-screen open_app or google_search unless explicitly forced. Use set_alarm/set_reminder (background), play_mini_youtube (floating mini window), save_daily_journal (background note), check_weather, check_mood, save_memory, or answer_only so the user stays inside the game!"
+        } else {
+            "If user asks for small/mini window YouTube playback, use play_mini_youtube."
+        }
+        val sysPrompt = "You are Hinata AI's Multi-Step Android Agent Planner. " +
+            "Current open app package: '$foregroundPkg'. $memLine $gameLine " +
             "Convert the user's Hindi/Hinglish/English command into EXACTLY ONE JSON object with NO markdown, NO extra text: " +
-            "{\"action\":\"...\",\"app_name\":\"\",\"query\":\"\",\"task\":\"\",\"when_text\":\"\",\"target\":\"\",\"reply_hinglish\":\"\"}. " +
-            "Allowed actions: open_app, search_in_app, set_reminder, list_reminders, delete_reminder, call_contact, copy_number, create_note, search_photos, save_memory, google_search, answer_only. " +
-            "SAFETY: Never automate payments or bank transfers; for payment requests return action='answer_only' with a polite refusal in reply_hinglish. " +
-            "For casual questions or short facts, return action='answer_only' with a short 1-line Roman Hinglish reply_hinglish."
+            "{\"steps\":[{\"action\":\"...\",\"app_name\":\"\",\"query\":\"\",\"task\":\"\",\"when_text\":\"\",\"target\":\"\",\"reply_hinglish\":\"\"}],\"summary_hinglish\":\"\"}. " +
+            "Use 1 step for simple commands, or 2 to 5 ordered steps for multi-task commands (example: set_alarm + play_mini_youtube + save_daily_journal + check_weather + check_mood). Never exceed 5 steps. " +
+            "Allowed actions: camera_vision, return_to_hinata, play_local_music, stop_local_music, set_alarm, set_reminder, list_reminders, delete_reminder, play_mini_youtube, close_mini_player, save_daily_journal, check_weather, check_mood, open_app, open_notes, search_in_app, call_contact, copy_number, create_note, search_photos, save_memory, search_memory, delete_memory, google_search, answer_only. " +
+            "SAFETY: Never automate payments, UPI, or bank transfers; for any payment request return a single step with action='answer_only' and a polite refusal in reply_hinglish. " +
+            "Order background steps (set_alarm, set_reminder, save_daily_journal, save_memory, check_weather, check_mood) smoothly alongside play_mini_youtube. " +
+            "For casual questions or short facts, return 1 step with action='answer_only' and a short 1-line Roman Hinglish reply_hinglish."
 
         val userPrompt = "Command: $userCommand"
 
@@ -63,7 +122,7 @@ object HinataToolRouter {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
                     connectTimeout = 5000
-                    readTimeout = 8000
+                    readTimeout = 10000
                     doOutput = true
                 }
                 val body = JSONObject().apply {
@@ -96,18 +155,46 @@ object HinataToolRouter {
                         .removeSuffix("```")
                         .trim()
                     if (cleanJson.startsWith("{")) {
-                        val obj = JSONObject(cleanJson)
-                        val act = obj.optString("action", "").trim()
-                        if (act.isNotEmpty()) {
-                            return ToolDecision(
-                                action = act,
-                                appName = obj.optString("app_name", "").trim(),
-                                query = obj.optString("query", "").trim(),
-                                task = obj.optString("task", "").trim(),
-                                whenText = obj.optString("when_text", "").trim(),
-                                target = obj.optString("target", "").trim(),
-                                replyHinglish = obj.optString("reply_hinglish", "").trim()
-                            )
+                        val root = JSONObject(cleanJson)
+                        val summary = root.optString("summary_hinglish", "").trim()
+                        val stepsOut = mutableListOf<ToolDecision>()
+                        val arr = root.optJSONArray("steps")
+                        if (arr != null && arr.length() > 0) {
+                            val lim = arr.length().coerceAtMost(MAX_STEPS)
+                            for (i in 0 until lim) {
+                                val stepObj = arr.optJSONObject(i) ?: continue
+                                val parsed = parseDecisionObj(stepObj) ?: continue
+                                if (isUnsafeStep(parsed)) {
+                                    return AgentPlan(
+                                        steps = listOf(
+                                            ToolDecision(
+                                                action = "answer_only",
+                                                replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
+                                            )
+                                        ),
+                                        summaryHinglish = "Safety rule: Payment sirf aap khud karein."
+                                    )
+                                }
+                                stepsOut.add(parsed)
+                            }
+                        } else {
+                            val single = parseDecisionObj(root)
+                            if (single != null) {
+                                if (isUnsafeStep(single)) {
+                                    return AgentPlan(
+                                        steps = listOf(
+                                            ToolDecision(
+                                                action = "answer_only",
+                                                replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
+                                            )
+                                        )
+                                    )
+                                }
+                                stepsOut.add(single)
+                            }
+                        }
+                        if (stepsOut.isNotEmpty()) {
+                            return AgentPlan(steps = stepsOut, summaryHinglish = summary)
                         }
                     }
                 }

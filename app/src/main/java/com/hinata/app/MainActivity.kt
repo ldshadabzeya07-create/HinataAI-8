@@ -36,6 +36,11 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        @Volatile
+        var isAppInForeground: Boolean = false
+    }
+
     private lateinit var webView: WebView
     private var voiceHelper: HinataVoiceHelper? = null
     private var liveCallHelper: HinataLiveCallHelper? = null
@@ -249,6 +254,36 @@ class MainActivity : AppCompatActivity() {
                 .edit()
                 .putBoolean("owner_mode", enabled)
                 .apply()
+        }
+
+        @JavascriptInterface
+        fun playLocalMusic(query: String, sleepMinutes: Int): String {
+            val (_, msg) = HinataMusicPlayer.playLocalMusic(this@MainActivity, query, sleepMinutes)
+            return msg
+        }
+
+        @JavascriptInterface
+        fun stopLocalMusic(): String {
+            return HinataMusicPlayer.stopMusic()
+        }
+
+        @JavascriptInterface
+        fun setWakeWordEnabled(enabled: Boolean) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("wake_word_enabled", enabled).apply()
+            try {
+                val i = Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_TOGGLE_WAKE_WORD
+                    putExtra("enabled", enabled)
+                }
+                startService(i)
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun isWakeWordEnabled(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("wake_word_enabled", true)
         }
 
         @JavascriptInterface
@@ -739,9 +774,12 @@ class MainActivity : AppCompatActivity() {
             webView.evaluateJavascript("if (window.onHinataVoiceStatus) window.onHinataVoiceStatus($safe);", null)
         }
 
-        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            perms.add(Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
         val missing = perms.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
@@ -750,6 +788,7 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, missing.toTypedArray(), 101)
         }
 
+        handleTaskNotificationIntent(intent)
         webView = WebView(this)
         setContentView(webView)
 
@@ -837,4 +876,42 @@ class MainActivity : AppCompatActivity() {
         voiceHelper?.shutdown()
         try { nativeSpeechRecognizer?.destroy() } catch (_: Exception) {}
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleTaskNotificationIntent(intent)
+    }
+
+    private fun handleTaskNotificationIntent(srcIntent: Intent?) {
+        val cmd = srcIntent?.getStringExtra(HinataTaskNotifier.EXTRA_TASK_COMMAND)?.trim().orEmpty()
+        val res = srcIntent?.getStringExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)?.trim().orEmpty()
+        if (cmd.isEmpty() && res.isEmpty()) return
+        srcIntent?.removeExtra(HinataTaskNotifier.EXTRA_TASK_COMMAND)
+        srcIntent?.removeExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)
+        runOnUiThread {
+            try {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("✅ Sir, yeh kaam ho gaya!")
+                    .setMessage("Aapne bola tha:\n$cmd\n\nHinata ne kiya:\n$res")
+                    .setPositiveButton("OK", null)
+                    .setNeutralButton("🔊 Suno") { _, _ ->
+                        voiceHelper?.speak("Ji Sir! Aapne bola tha $cmd. Result: $res")
+                    }
+                    .show()
+            } catch (_: Exception) {}
+        }
+    }
+
+
+    override fun onResume() {
+        super.onResume()
+        isAppInForeground = true
+    }
+
+    override fun onPause() {
+        isAppInForeground = false
+        super.onPause()
+    }
+
 }

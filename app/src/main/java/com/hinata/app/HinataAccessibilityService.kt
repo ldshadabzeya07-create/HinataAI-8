@@ -43,6 +43,23 @@ class HinataAccessibilityService : AccessibilityService() {
             return if (pkg.isNotEmpty() && pkg != svc.packageName && !svc.isIgnoredPackage(pkg)) pkg else lastActivePackage
         }
 
+        /**
+         * Safely locks/turns off the screen on Android 9+ when Accessibility is enabled.
+         * SECURITY: ONLY locks the screen — NEVER wakes or unlocks it.
+         */
+        fun lockScreenSafely(): Boolean {
+            val svc = instance ?: return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                } catch (_: Exception) {
+                    false
+                }
+            } else {
+                false
+            }
+        }
+
         private fun isPaymentOrBankingPackage(pkg: String): Boolean {
             val p = pkg.lowercase()
             return p.contains("paisa") || p.contains("phonepe") || p.contains("paytm") ||

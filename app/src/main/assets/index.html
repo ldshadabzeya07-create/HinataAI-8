@@ -206,6 +206,31 @@
       will-change: transform;
       transform: translateZ(0);
     }
+
+    /* v22.0 Premium 60fps Graphics & Contrast Polish */
+    body {
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      background-image: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.14), transparent 55%);
+    }
+    @keyframes msgFadeSlide {
+      from { opacity: 0; transform: translate3d(0, 8px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    #chatBox > div {
+      animation: msgFadeSlide 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+      contain: layout style;
+    }
+    .hinata-carousel > div, .hinata-carousel > a {
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+      will-change: transform;
+    }
+    .hinata-carousel > div:active, .hinata-carousel > a:active {
+      transform: scale(0.97);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #chatBox > div, .hinata-halo-ring, .hinata-holo-img { animation: none !important; }
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex justify-center">

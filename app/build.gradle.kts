@@ -11,8 +11,8 @@ android {
         applicationId = "com.hinata.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "20.0"
+        versionCode = 29
+        versionName = "29.0"
     }
 
     signingConfigs {

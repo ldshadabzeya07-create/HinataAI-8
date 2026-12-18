@@ -27,9 +27,15 @@ import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * Hinata v24.0 Continuous Studio Voice Engine.
+ * Supports long 8-10 minute spoken responses (up to 6,500 chars) via sentence-boundary chunking
+ * + background pre-fetching so Google Aoede (or optional ElevenLabs) plays smoothly without cutting off.
+ */
 class HinataVoiceHelper(
     private val context: Context,
     private val onStatus: ((String) -> Unit)? = null
@@ -48,9 +54,9 @@ class HinataVoiceHelper(
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(14, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private val cacheDir: File by lazy {
@@ -130,7 +136,7 @@ class HinataVoiceHelper(
     fun getAvailableVoicesJson(): String = "[]"
 
     fun setCustomVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
-        // Locked to best female voice.
+        // Locked to Hinata's studio Aoede / best Hindi female voice.
     }
 
     fun setGeminiVoice(voiceName: String) {
@@ -147,35 +153,212 @@ class HinataVoiceHelper(
 
         val prefs = context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val geminiKey = prefs.getString("gemini_api_key", "")?.trim() ?: ""
+        val elevenKey = prefs.getString("elevenlabs_api_key", "")?.trim() ?: ""
+        val elevenVoiceId = prefs.getString("elevenlabs_voice_id", "21m00Tcm4TlvDq8ikWAM")?.trim()
+            .orEmpty().ifEmpty { "21m00Tcm4TlvDq8ikWAM" }
+
         val sid = sessionCounter.incrementAndGet()
-        val spokenText = clean.take(900)
+        // Supports long 8-10 minute explanations without cutting off!
+        val fullText = clean.take(6500)
+        val chunks = splitIntoSpeechChunks(fullText, 340)
+        if (chunks.isEmpty()) return
+
+        val prefetched = ConcurrentHashMap<Int, File>()
 
         scope.launch {
-            val cacheKey = "hinata_${spokenText.hashCode()}"
-            val cachedFile = findCachedAudio(cacheKey)
-            if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 100) {
-                if (sessionCounter.get() == sid) {
-                    playAudioFile(cachedFile, sid, "Speaking...", spokenText)
+            reportStatus(if (elevenKey.isNotEmpty()) "Loading Studio voice..." else "Loading Aoede voice...")
+            val firstFile = synthesizeChunkToFile(
+                chunkText = chunks[0],
+                geminiKey = geminiKey,
+                elevenKey = elevenKey,
+                elevenVoiceId = elevenVoiceId,
+                sid = sid
+            )
+            if (sessionCounter.get() != sid) return@launch
+
+            if (firstFile != null) {
+                prefetched[0] = firstFile
+                // Pre-fetch remaining chunks sequentially in background while audio plays!
+                if (chunks.size > 1) {
+                    scope.launch {
+                        for (idx in 1 until chunks.size) {
+                            if (sessionCounter.get() != sid) break
+                            val f = synthesizeChunkToFile(
+                                chunkText = chunks[idx],
+                                geminiKey = geminiKey,
+                                elevenKey = elevenKey,
+                                elevenVoiceId = elevenVoiceId,
+                                sid = sid
+                            )
+                            if (f != null && sessionCounter.get() == sid) {
+                                prefetched[idx] = f
+                            }
+                        }
+                    }
                 }
-                return@launch
+                playChunkAt(
+                    index = 0,
+                    chunks = chunks,
+                    prefetched = prefetched,
+                    geminiKey = geminiKey,
+                    elevenKey = elevenKey,
+                    elevenVoiceId = elevenVoiceId,
+                    sid = sid
+                )
+            } else {
+                // Guaranteed on-device fallback so Hinata is never silent
+                speakViaAndroidTts(fullText, sid)
             }
+        }
+    }
 
-            // Tier 1: Gemini Aoede Studio Voice (skips instantly on 429/401/403)
-            if (geminiKey.isNotEmpty()) {
-                reportStatus("Loading Aoede voice...")
-                val geminiOk = tryPlayGeminiTts(geminiKey, "Aoede", spokenText, cacheKey, sid)
-                if (geminiOk || sessionCounter.get() != sid) return@launch
+    private fun playChunkAt(
+        index: Int,
+        chunks: List<String>,
+        prefetched: ConcurrentHashMap<Int, File>,
+        geminiKey: String,
+        elevenKey: String,
+        elevenVoiceId: String,
+        sid: Int
+    ) {
+        if (sessionCounter.get() != sid || index >= chunks.size) return
+        val ready = prefetched[index]
+        if (ready != null && ready.exists() && ready.length() > 100) {
+            val label = if (chunks.size > 1) "Speaking (${index + 1}/${chunks.size})..." else "Speaking (Aoede)..."
+            playAudioFile(
+                file = ready,
+                sid = sid,
+                label = label,
+                fallbackText = chunks[index],
+                onFinished = {
+                    if (sessionCounter.get() == sid && index + 1 < chunks.size) {
+                        playChunkAt(index + 1, chunks, prefetched, geminiKey, elevenKey, elevenVoiceId, sid)
+                    }
+                }
+            )
+        } else {
+            // Wait / synthesize on IO thread if background pre-fetch hasn't finished yet
+            scope.launch {
+                var waited = 0
+                while (sessionCounter.get() == sid && prefetched[index] == null && waited < 40) {
+                    try { Thread.sleep(150L) } catch (_: Exception) { break }
+                    waited++
+                }
+                if (sessionCounter.get() != sid) return@launch
+                val f = prefetched[index] ?: synthesizeChunkToFile(
+                    chunkText = chunks[index],
+                    geminiKey = geminiKey,
+                    elevenKey = elevenKey,
+                    elevenVoiceId = elevenVoiceId,
+                    sid = sid
+                )
+                if (sessionCounter.get() != sid) return@launch
+                if (f != null && f.exists() && f.length() > 100) {
+                    prefetched[index] = f
+                    playChunkAt(index, chunks, prefetched, geminiKey, elevenKey, elevenVoiceId, sid)
+                } else {
+                    speakViaAndroidTts(chunks.subList(index, chunks.size).joinToString(" "), sid)
+                }
             }
+        }
+    }
 
-            // Tier 2: Free Online Google Hindi MP3 (no API key, no Edge 403 DRM)
-            reportStatus("Loading Hindi voice...")
-            val gOk = tryPlayGoogleFreeTts(spokenText, cacheKey, sid)
-            if (gOk || sessionCounter.get() != sid) return@launch
+    private fun synthesizeChunkToFile(
+        chunkText: String,
+        geminiKey: String,
+        elevenKey: String,
+        elevenVoiceId: String,
+        sid: Int
+    ): File? {
+        if (sessionCounter.get() != sid) return null
+        val cacheKey = "hinata_v24_${chunkText.hashCode()}"
+        findCachedAudio(cacheKey)?.let { return it }
 
-            // Tier 3: Guaranteed On-Device Google Hindi Female Voice (ZERO 403/429, never silent!)
-            if (sessionCounter.get() == sid) {
-                speakViaAndroidTts(spokenText, sid)
+        // Optional Tier 0: ElevenLabs Multilingual v2 (only if user adds an ElevenLabs key)
+        if (elevenKey.isNotEmpty()) {
+            val elFile = fetchElevenLabsTtsFile(elevenKey, elevenVoiceId, chunkText, cacheKey, sid)
+            if (elFile != null) return elFile
+            if (sessionCounter.get() != sid) return null
+        }
+
+        // Tier 1: Gemini Aoede Studio Voice (the exact warm Hindi voice)
+        if (geminiKey.isNotEmpty()) {
+            val gFile = fetchGeminiTtsFile(geminiKey, "Aoede", chunkText, cacheKey, sid)
+            if (gFile != null) return gFile
+            if (sessionCounter.get() != sid) return null
+        }
+
+        // Tier 2: Free Online Google Hindi MP3
+        return fetchGoogleFreeTtsFile(chunkText, cacheKey, sid)
+    }
+
+    private fun splitIntoSpeechChunks(text: String, maxChars: Int): List<String> {
+        val out = mutableListOf<String>()
+        val sentences = text.split(Regex("(?<=[।.?!])\\s+"))
+        val cur = StringBuilder()
+        for (s in sentences) {
+            val part = s.trim()
+            if (part.isEmpty()) continue
+            if (cur.isNotEmpty() && cur.length + 1 + part.length > maxChars) {
+                out.add(cur.toString().trim())
+                cur.setLength(0)
             }
+            if (part.length > maxChars) {
+                var rem = part
+                while (rem.length > maxChars) {
+                    var cut = rem.lastIndexOf(' ', maxChars)
+                    if (cut <= 0) cut = maxChars
+                    out.add(rem.substring(0, cut).trim())
+                    rem = rem.substring(cut).trim()
+                }
+                if (rem.isNotEmpty()) {
+                    if (cur.isNotEmpty()) cur.append(' ')
+                    cur.append(rem)
+                }
+            } else {
+                if (cur.isNotEmpty()) cur.append(' ')
+                cur.append(part)
+            }
+        }
+        if (cur.isNotEmpty()) out.add(cur.toString().trim())
+        return out
+    }
+
+    private fun fetchElevenLabsTtsFile(
+        apiKey: String,
+        voiceId: String,
+        text: String,
+        cacheKey: String,
+        sid: Int
+    ): File? {
+        return try {
+            if (sessionCounter.get() != sid) return null
+            val jsonMedia = "application/json; charset=utf-8".toMediaType()
+            val payload = JSONObject().apply {
+                put("text", text)
+                put("model_id", "eleven_multilingual_v2")
+                put("voice_settings", JSONObject().apply {
+                    put("stability", 0.5)
+                    put("similarity_boost", 0.78)
+                })
+            }.toString()
+            val req = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/text-to-speech/$voiceId")
+                .header("xi-api-key", apiKey)
+                .header("Accept", "audio/mpeg")
+                .post(payload.toRequestBody(jsonMedia))
+                .build()
+            val bytes = httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                resp.body?.bytes()
+            } ?: return null
+            if (bytes.size < 100) return null
+            trimCache()
+            File(cacheDir, "$cacheKey.mp3").also { f ->
+                FileOutputStream(f).use { it.write(bytes) }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -207,8 +390,8 @@ class HinataVoiceHelper(
     private fun trimCache() {
         try {
             val files = cacheDir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
-            if (files.size > 20) {
-                files.drop(20).forEach { it.delete() }
+            if (files.size > 40) {
+                files.drop(40).forEach { it.delete() }
             }
         } catch (_: Exception) {}
     }
@@ -250,13 +433,13 @@ class HinataVoiceHelper(
         }
     }
 
-    private fun tryPlayGeminiTts(
+    private fun fetchGeminiTtsFile(
         apiKey: String,
         voiceName: String,
         text: String,
         cacheKey: String,
         sid: Int
-    ): Boolean {
+    ): File? {
         val discovered = discoverLiveTtsModels(apiKey)
         val fallbackList = listOf(
             "gemini-3.8-flash-tts",
@@ -268,16 +451,16 @@ class HinataVoiceHelper(
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
         for (modelId in ttsModels) {
-            if (sessionCounter.get() != sid) return true
+            if (sessionCounter.get() != sid) return null
             for (includeTemp in listOf(true, false)) {
-                if (sessionCounter.get() != sid) return true
+                if (sessionCounter.get() != sid) return null
                 try {
                     val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
                     val bodyJson = JSONObject().apply {
                         put("contents", JSONArray().put(JSONObject().apply {
                             put("role", "user")
                             put("parts", JSONArray().put(JSONObject().apply {
-                                put("text", "$text")
+                                put("text", text)
                             }))
                         }))
                         put("generationConfig", JSONObject().apply {
@@ -306,12 +489,12 @@ class HinataVoiceHelper(
                     }
 
                     if (respStr == null) {
-                        if (code == 429 || code == 401 || code == 403) return false
+                        if (code == 429 || code == 401 || code == 403) return null
                         if (code == 400 && includeTemp) continue
                         break
                     }
 
-                    if (sessionCounter.get() != sid) return true
+                    if (sessionCounter.get() != sid) return null
 
                     val json = JSONObject(respStr)
                     val candidates = json.optJSONArray("candidates") ?: continue
@@ -338,7 +521,7 @@ class HinataVoiceHelper(
 
                     trimCache()
 
-                    val outFile: File = when {
+                    return when {
                         mime.contains("mp3") || mime.contains("mpeg") -> {
                             File(cacheDir, "$cacheKey.mp3").also { f ->
                                 FileOutputStream(f).use { it.write(rawBytes) }
@@ -362,26 +545,21 @@ class HinataVoiceHelper(
                             }
                         }
                     }
-
-                    if (sessionCounter.get() == sid) {
-                        playAudioFile(outFile, sid, "Speaking (Aoede)...", text)
-                    }
-                    return true
                 } catch (_: Exception) {
                     break
                 }
             }
         }
-        return false
+        return null
     }
 
-    private fun tryPlayGoogleFreeTts(text: String, cacheKey: String, sid: Int): Boolean {
+    private fun fetchGoogleFreeTtsFile(text: String, cacheKey: String, sid: Int): File? {
         return try {
             val chunks = splitForGoogleTts(text, 170)
-            if (chunks.isEmpty()) return false
+            if (chunks.isEmpty()) return null
             val combined = ByteArrayOutputStream()
             for (chunk in chunks) {
-                if (sessionCounter.get() != sid) return true
+                if (sessionCounter.get() != sid) return null
                 val encoded = URLEncoder.encode(chunk, "UTF-8")
                 val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=hi&q=$encoded"
                 val req = Request.Builder()
@@ -392,22 +570,18 @@ class HinataVoiceHelper(
                 val bytes = httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
                     resp.body?.bytes()
-                } ?: return false
-                if (bytes.isEmpty()) return false
+                } ?: return null
+                if (bytes.isEmpty()) return null
                 combined.write(bytes)
             }
             val mp3Bytes = combined.toByteArray()
-            if (mp3Bytes.size < 100) return false
+            if (mp3Bytes.size < 100) return null
             trimCache()
-            val outFile = File(cacheDir, "$cacheKey.mp3").also { f ->
+            File(cacheDir, "$cacheKey.mp3").also { f ->
                 FileOutputStream(f).use { it.write(mp3Bytes) }
             }
-            if (sessionCounter.get() == sid) {
-                playAudioFile(outFile, sid, "Speaking...", text)
-            }
-            true
         } catch (_: Exception) {
-            false
+            null
         }
     }
 
@@ -424,7 +598,13 @@ class HinataVoiceHelper(
         return out
     }
 
-    private fun playAudioFile(file: File, sid: Int, label: String, fallbackText: String = "") {
+    private fun playAudioFile(
+        file: File,
+        sid: Int,
+        label: String,
+        fallbackText: String = "",
+        onFinished: (() -> Unit)? = null
+    ) {
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
@@ -442,6 +622,7 @@ class HinataVoiceHelper(
                     setOnCompletionListener { mp ->
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
+                        onFinished?.invoke()
                     }
                     setOnErrorListener { mp, _, _ ->
                         try { mp.release() } catch (_: Exception) {}
