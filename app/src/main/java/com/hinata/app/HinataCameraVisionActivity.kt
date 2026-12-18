@@ -30,10 +30,10 @@ import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
 /**
- * Hinata Open-Ended Smart Lens / Third Eye (v27.0).
+ * Hinata Open-Ended Smart Lens / Third Eye (v30.0).
  * - Click ONE photo and ask about ANYTHING (objects, scenes, actions, handwriting, printed text,
  *   any language translation, math/code/homework, food, medicine, plants, electronics, gadgets, etc.)
  * - Supports follow-up questions (text OR voice) on the same captured photo!
@@ -50,11 +50,15 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     private var resultText: TextView? = null
     private var followUpInput: EditText? = null
     private var voiceHelper: HinataVoiceHelper? = null
+    private var memoryDb: HinataMemoryDb? = null
     private var lastAnswer: String = ""
     private var userQuestion: String = ""
     private var currentPhotoFile: File? = null
     private var lastBitmap: Bitmap? = null
     private var lastPhotoBase64: String = ""
+    @Volatile
+    private var isActivityDestroyed: Boolean = false
+    private val visionExecutor = Executors.newSingleThreadExecutor()
 
     private val requestCameraPerm = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -74,12 +78,25 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     ) { savedOk: Boolean ->
         val f = currentPhotoFile
         if (savedOk && f != null && f.exists() && f.length() > 100) {
-            val bmp = decodeScaledBitmap(f, 1440)
-            if (bmp != null) {
-                setActivePhoto(bmp)
-                analyzeWithThirdEye(userQuestion)
-                return@registerForActivityResult
+            statusText?.text = "Photo process ho rahi hai..."
+            visionExecutor.execute {
+                val bmp = decodeScaledBitmap(f, 1440)
+                if (bmp != null && !isActivityDestroyed) {
+                    val b64 = compressToBase64(bmp)
+                    runOnUiThread {
+                        if (isActivityDestroyed) return@runOnUiThread
+                        setActivePhoto(bmp, b64)
+                        analyzeWithThirdEye(userQuestion)
+                    }
+                } else {
+                    runOnUiThread {
+                        if (isActivityDestroyed) return@runOnUiThread
+                        statusText?.text = "Photo cancel ho gayi"
+                        resultText?.text = "Naya Scan dabayein ya band karein."
+                    }
+                }
             }
+            return@registerForActivityResult
         }
         statusText?.text = "Photo cancel ho gayi"
         resultText?.text = "Naya Scan dabayein ya band karein."
@@ -93,8 +110,15 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             resultText?.text = "Naya Scan dabayein ya band karein."
             return@registerForActivityResult
         }
-        setActivePhoto(bitmap)
-        analyzeWithThirdEye(userQuestion)
+        statusText?.text = "Photo process ho rahi hai..."
+        visionExecutor.execute {
+            val b64 = compressToBase64(bitmap)
+            runOnUiThread {
+                if (isActivityDestroyed) return@runOnUiThread
+                setActivePhoto(bitmap, b64)
+                analyzeWithThirdEye(userQuestion)
+            }
+        }
     }
 
     private val voiceFollowUpLauncher = registerForActivityResult(
@@ -113,8 +137,10 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isActivityDestroyed = false
         userQuestion = intent?.getStringExtra(EXTRA_USER_QUESTION)?.trim().orEmpty()
         voiceHelper = HinataVoiceHelper(this)
+        memoryDb = HinataMemoryDb(this)
         buildUi()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -124,12 +150,16 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         }
     }
 
-    private fun setActivePhoto(bitmap: Bitmap) {
-        lastBitmap = bitmap
-        previewImg?.setImageBitmap(bitmap)
+    private fun compressToBase64(bitmap: Bitmap): String {
         val baos = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-        lastPhotoBase64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun setActivePhoto(bitmap: Bitmap, preEncodedBase64: String? = null) {
+        lastBitmap = bitmap
+        previewImg?.setImageBitmap(bitmap)
+        lastPhotoBase64 = preEncodedBase64 ?: compressToBase64(bitmap)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -375,7 +405,8 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         statusText?.setTextColor(Color.parseColor("#C4B5FD"))
         resultText?.text = if (question.isNotBlank()) "Sawaal samajh rahi hoon: $question..." else "Photo analyze kar rahi hoon..."
 
-        thread {
+        visionExecutor.execute {
+            if (isActivityDestroyed) return@execute
             val userLine = if (question.isNotBlank()) {
                 "The user specifically asked: '$question'. Answer that directly and thoroughly using everything visible in the image."
             } else {
@@ -447,8 +478,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
             val isQrBlocked = answer.uppercase().startsWith("QR ALERT") || answer.lowercase().contains("qr code scan nahi karti")
             lastAnswer = answer
-            val db = HinataMemoryDb(this)
-            db.logDailyInteraction("Third-Eye: " + answer.take(180))
+            memoryDb?.logDailyInteraction("Third-Eye: " + answer.take(180))
             HinataTaskNotifier.notifyTaskCompleted(
                 this,
                 question.ifEmpty { "Hinata Third-Eye Scan" },
@@ -456,6 +486,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             )
 
             runOnUiThread {
+                if (isActivityDestroyed) return@runOnUiThread
                 if (isQrBlocked) {
                     statusText?.text = "⚠️ QR CODE BLOCKED — Security Alert"
                     statusText?.setTextColor(Color.parseColor("#FDA4AF"))
@@ -480,10 +511,21 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        isActivityDestroyed = true
+        try { visionExecutor.shutdownNow() } catch (_: Exception) {}
         try { currentPhotoFile?.delete() } catch (_: Exception) {}
+        currentPhotoFile = null
+        try { previewImg?.setImageDrawable(null) } catch (_: Exception) {}
+        previewImg = null
+        statusText = null
+        resultText = null
+        followUpInput = null
         lastBitmap = null
+        lastPhotoBase64 = ""
+        try { memoryDb?.close() } catch (_: Exception) {}
+        memoryDb = null
         voiceHelper?.shutdown()
         voiceHelper = null
+        super.onDestroy()
     }
 }

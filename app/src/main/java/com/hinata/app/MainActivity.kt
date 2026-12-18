@@ -39,11 +39,18 @@ class MainActivity : AppCompatActivity() {
     companion object {
         @Volatile
         var isAppInForeground: Boolean = false
+
+        const val EXTRA_OPEN_DOC_READER = "extra_open_doc_reader"
+        const val EXTRA_REQUEST_IMAGES_PERM = "extra_request_images_perm"
+
+        private val SAFE_FILENAME_RX = Regex("[^a-zA-Z0-9._-]")
+        private val NON_ALNUM_RX = Regex("[^a-z0-9]+")
     }
 
     private lateinit var webView: WebView
     private var voiceHelper: HinataVoiceHelper? = null
     private var liveCallHelper: HinataLiveCallHelper? = null
+    private var memoryDb: HinataMemoryDb? = null
     private var nativeSpeechRecognizer: SpeechRecognizer? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -63,6 +70,45 @@ class MainActivity : AppCompatActivity() {
             }
         }
         cb.onReceiveValue(uris)
+    }
+
+    private val docReaderLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {}
+        val apiKey = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            .getString("gemini_api_key", "")?.trim().orEmpty()
+        HinataDocReader.readDocumentAsync(
+            context = this@MainActivity,
+            uri = uri,
+            apiKey = apiKey,
+            onStatus = { status ->
+                val t = JSONObject.quote("PDF / Notes Reader")
+                val m = JSONObject.quote(status)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, true);", null)
+                    }
+                }
+            },
+            onComplete = { ok, docName, text ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val title = if (ok) "Reading: $docName" else "Document Reader"
+                        val t = JSONObject.quote(title)
+                        val m = JSONObject.quote(text)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                        voiceHelper?.speak(text)
+                    }
+                }
+            }
+        )
     }
     private val liveUpdateUrl = "https://shadabzeya6-lab.github.io/HinataAI-8/"
     private val localAssetUrl = "file:///android_asset/index.html"
@@ -258,13 +304,301 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun playLocalMusic(query: String, sleepMinutes: Int): String {
-            val (_, msg) = HinataMusicPlayer.playLocalMusic(this@MainActivity, query, sleepMinutes)
+            val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(audioPerm), 103)
+                }
+                return "Local music chalane ke liye Audio/Storage permission allow karein — permission popup bhej diya hai, Allow karke dobara bolein."
+            }
+            val (_, msg) = HinataMusicPlayer.playLocalMusic(
+                this@MainActivity,
+                query,
+                sleepMinutes
+            ) { stopMsg ->
+                HinataTaskNotifier.notifyTaskCompleted(this@MainActivity, "Local Music Sleep Timer", stopMsg)
+            }
             return msg
         }
 
         @JavascriptInterface
         fun stopLocalMusic(): String {
             return HinataMusicPlayer.stopMusic()
+        }
+
+        @JavascriptInterface
+        fun getGestureSafetyBlockReason(): String {
+            return HinataAccessibilityService.getGestureSafetyBlockReason().orEmpty()
+        }
+
+        @JavascriptInterface
+        fun swipeUpScroll(): Boolean {
+            return HinataAccessibilityService.swipeUpScroll()
+        }
+
+        @JavascriptInterface
+        fun swipeDownScroll(): Boolean {
+            return HinataAccessibilityService.swipeDownScroll()
+        }
+
+        @JavascriptInterface
+        fun performBack(): Boolean {
+            return HinataAccessibilityService.performBack()
+        }
+
+        @JavascriptInterface
+        fun performHome(): Boolean {
+            return HinataAccessibilityService.performHome()
+        }
+
+        @JavascriptInterface
+        fun toggleMediaPlayPause(): Boolean {
+            return HinataAccessibilityService.toggleMediaPlayPause(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun openCameraVision(question: String): Boolean {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.CAMERA), 105)
+                }
+                return false
+            }
+            return try {
+                runOnUiThread {
+                    val i = Intent(this@MainActivity, HinataCameraVisionActivity::class.java).apply {
+                        if (question.isNotBlank()) {
+                            putExtra(HinataCameraVisionActivity.EXTRA_USER_QUESTION, question.trim())
+                        }
+                    }
+                    startActivity(i)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun setUniversalSleepTimer(minutes: Int): String {
+            val (_, msg) = HinataSleepTimer.setTimer(this@MainActivity, minutes) { stopMsg ->
+                HinataTaskNotifier.notifyTaskCompleted(this@MainActivity, "Universal Sleep Timer", stopMsg)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val t = JSONObject.quote("Universal Sleep Timer")
+                        val m = JSONObject.quote(stopMsg)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                    }
+                }
+            }
+            return msg
+        }
+
+        @JavascriptInterface
+        fun cancelUniversalSleepTimer(): String {
+            return HinataSleepTimer.cancelTimer().second
+        }
+
+        @JavascriptInterface
+        fun readNotifications(): String {
+            val res = HinataNotificationListener.readLatestMessages(this@MainActivity)
+            if (!res.first && !HinataNotificationListener.isListenerEnabled(this@MainActivity)) {
+                runOnUiThread { HinataNotificationListener.openNotificationListenerSettings(this@MainActivity) }
+            }
+            return res.second
+        }
+
+        @JavascriptInterface
+        fun replyLatestNotification(replyText: String): String {
+            val res = HinataNotificationListener.replyToLatest(this@MainActivity, replyText)
+            if (!res.first && !HinataNotificationListener.isListenerEnabled(this@MainActivity)) {
+                runOnUiThread { HinataNotificationListener.openNotificationListenerSettings(this@MainActivity) }
+            }
+            return res.second
+        }
+
+        @JavascriptInterface
+        fun setFlashlight(enable: Boolean): String {
+            return HinataDeviceControls.setFlashlight(this@MainActivity, enable).second
+        }
+
+        @JavascriptInterface
+        fun takeScreenshot(): String {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                return "Screenshot voice command Android 9+ par chalta hai."
+            }
+            if (HinataAccessibilityService.instance == null) {
+                return "Screenshot lene ke liye Settings mein Accessibility ON karein."
+            }
+            HinataDeviceControls.takeScreenshot(hideUiBefore = null) { _, msg ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val t = JSONObject.quote("Screenshot")
+                        val m = JSONObject.quote(msg)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                        voiceHelper?.speak(msg)
+                    }
+                }
+            }
+            return "__ASYNC__"
+        }
+
+        @JavascriptInterface
+        fun adjustVolume(mode: String, percent: Int): String {
+            return HinataDeviceControls.adjustVolume(this@MainActivity, mode, percent).second
+        }
+
+        @JavascriptInterface
+        fun toggleDnd(enable: Boolean): String {
+            return HinataDeviceControls.toggleDnd(this@MainActivity, enable).second
+        }
+
+        @JavascriptInterface
+        fun openWifiPanel(): String {
+            return HinataDeviceControls.openWifiPanel(this@MainActivity).second
+        }
+
+        @JavascriptInterface
+        fun openBluetoothSettings(): String {
+            return HinataDeviceControls.openBluetoothSettings(this@MainActivity).second
+        }
+
+        @JavascriptInterface
+        fun getDeviceStatus(): String {
+            HinataBatteryMonitor.getDeviceStatusAsync(this@MainActivity) { status ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val t = JSONObject.quote("Phone Status")
+                        val m = JSONObject.quote(status)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                        voiceHelper?.speak(status)
+                    }
+                }
+            }
+            return "__ASYNC__"
+        }
+
+        @JavascriptInterface
+        fun translateCurrentScreen(): String {
+            if (HinataAccessibilityService.instance == null) {
+                return "Screen translate karne ke liye Settings mein Accessibility ON karein."
+            }
+            val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
+            if (HinataAccessibilityService.isPaymentOrBankingPackage(fgPkg)) {
+                return "Safety rule: Payment ya banking screen ko read ya translate nahi karti."
+            }
+            val screenTxt = HinataAccessibilityService.readCurrentScreenNow().trim()
+            if (screenTxt.isEmpty()) {
+                return "Screen par padhne layak text nahi mila — pehle koi page ya app kholein."
+            }
+            val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
+            val isOwner = prefs.getBoolean("owner_mode", false)
+            HinataDocReader.translateOrSummarizeScreenAsync(apiKey, screenTxt, isOwner) { summary ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val t = JSONObject.quote("Screen Summary (Hindi)")
+                        val m = JSONObject.quote(summary)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                        voiceHelper?.speak(summary)
+                    }
+                }
+            }
+            return "__ASYNC__"
+        }
+
+        @JavascriptInterface
+        fun openDocumentReader(): Boolean {
+            runOnUiThread { launchDocumentReaderPicker() }
+            return true
+        }
+
+        @JavascriptInterface
+        fun shareLastScreenshot(targetWhatsApp: Boolean): String {
+            if (!HinataDeviceControls.hasMediaImagePermission(this@MainActivity)) {
+                val imgPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.READ_MEDIA_IMAGES
+                } else {
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                }
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(imgPerm), 104)
+                }
+                return "Screenshot share karne ke liye Photos/Images permission Allow karein — popup bhej diya hai."
+            }
+            HinataDeviceControls.shareLastScreenshotAsync(this@MainActivity, targetWhatsApp) { _, msg ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val t = JSONObject.quote("Quick Share")
+                        val m = JSONObject.quote(msg)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                        voiceHelper?.speak(msg)
+                    }
+                }
+            }
+            return "__ASYNC__"
+        }
+
+        @JavascriptInterface
+        fun openLocationShare(): String {
+            return HinataDeviceControls.openLocationShare(this@MainActivity).second
+        }
+
+        @JavascriptInterface
+        fun runLocalRoutine(rawCommand: String): String {
+            val parsed = HinataRoutines.parseRoutineCommand(rawCommand) ?: return ""
+            return when (parsed) {
+                is ParsedCommand.SetDefaultMorningAlarm -> {
+                    HinataRoutines.saveDefaultMorningAlarm(this@MainActivity, parsed.hour, parsed.minute)
+                    "Default morning alarm ${HinataRoutines.formatTime12h(parsed.hour, parsed.minute)} save kar diya hai!"
+                }
+                is ParsedCommand.FocusModeRoutine -> {
+                    val outcome = HinataRoutines.runFocusModeRoutine(
+                        context = this@MainActivity,
+                        timerSeconds = parsed.timerSeconds,
+                        inGame = false
+                    )
+                    outcome.speakText
+                }
+                is ParsedCommand.GoodNightRoutine -> {
+                    val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Manifest.permission.READ_MEDIA_AUDIO
+                    } else {
+                        Manifest.permission.READ_EXTERNAL_STORAGE
+                    }
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+                        runOnUiThread {
+                            ActivityCompat.requestPermissions(this@MainActivity, arrayOf(audioPerm), 103)
+                        }
+                    }
+                    HinataRoutines.runGoodNightRoutineAsync(
+                        context = this@MainActivity,
+                        memoryDb = memoryDb,
+                        alarmHour = parsed.alarmHour,
+                        alarmMinute = parsed.alarmMinute,
+                        sleepMinutes = parsed.sleepMinutes,
+                        inGame = false,
+                        onMusicAutoStopped = { stopMsg ->
+                            HinataTaskNotifier.notifyTaskCompleted(this@MainActivity, "Good Night Sleep Timer", stopMsg)
+                        }
+                    ) { outcome ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                val t = JSONObject.quote(outcome.title)
+                                val p = JSONObject.quote(outcome.popupText)
+                                val s = JSONObject.quote(outcome.speakText)
+                                webView.evaluateJavascript("window.onHinataRoutineResult && window.onHinataRoutineResult($t, $p, $s);", null)
+                            }
+                        }
+                    }
+                    "__ASYNC__"
+                }
+                else -> ""
+            }
         }
 
         @JavascriptInterface
@@ -445,7 +779,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun downloadFile(url: String, fileName: String): Boolean {
             return try {
-                val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "hinata_file.pdf" }
+                val safeName = fileName.replace(SAFE_FILENAME_RX, "_").ifBlank { "hinata_file.pdf" }
                 val req = DownloadManager.Request(Uri.parse(url)).apply {
                     setTitle(safeName)
                     setDescription("Downloading via Hinata AI")
@@ -653,9 +987,9 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val resolved = packageManager.queryIntentActivities(mainIntent, 0)
-                val clean = n.replace(Regex("[^a-z0-9]+"), "")
+                val clean = n.replace(NON_ALNUM_RX, "")
                 val hit = resolved.firstOrNull { ri ->
-                    val label = ri.loadLabel(packageManager).toString().lowercase().replace(Regex("[^a-z0-9]+"), "")
+                    val label = ri.loadLabel(packageManager).toString().lowercase().replace(NON_ALNUM_RX, "")
                     val pkgName = ri.activityInfo.packageName.lowercase()
                     clean.isNotEmpty() && (label.contains(clean) || clean.contains(label) || pkgName.contains(clean))
                 }
@@ -769,6 +1103,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        memoryDb = HinataMemoryDb(this)
         voiceHelper = HinataVoiceHelper(this) { statusMsg ->
             val safe = org.json.JSONObject.quote(statusMsg)
             webView.evaluateJavascript("if (window.onHinataVoiceStatus) window.onHinataVoiceStatus($safe);", null)
@@ -778,6 +1113,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
             perms.add(Manifest.permission.READ_MEDIA_AUDIO)
+            perms.add(Manifest.permission.READ_MEDIA_IMAGES)
         } else {
             perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
@@ -868,19 +1204,78 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl(if (liveUpdateUrl.isNotBlank()) liveUpdateUrl else localAssetUrl)
+        webView.post { handleSpecialActionIntent(intent) }
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        isAppInForeground = false
+        try {
+            filePathCallback?.onReceiveValue(null)
+        } catch (_: Exception) {}
+        filePathCallback = null
         try { liveCallHelper?.stop() } catch (_: Exception) {}
+        liveCallHelper = null
         voiceHelper?.shutdown()
-        try { nativeSpeechRecognizer?.destroy() } catch (_: Exception) {}
+        voiceHelper = null
+        try {
+            nativeSpeechRecognizer?.setRecognitionListener(null)
+            nativeSpeechRecognizer?.destroy()
+        } catch (_: Exception) {}
+        nativeSpeechRecognizer = null
+        try { memoryDb?.close() } catch (_: Exception) {}
+        memoryDb = null
+        try {
+            webView.stopLoading()
+            webView.removeJavascriptInterface("AndroidBridge")
+            webView.webChromeClient = null
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.destroy()
+        } catch (_: Exception) {}
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleTaskNotificationIntent(intent)
+        handleSpecialActionIntent(intent)
+    }
+
+    private fun launchDocumentReaderPicker() {
+        try {
+            val docIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "text/plain"))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            docReaderLauncher.launch(docIntent)
+        } catch (_: Exception) {
+            runOnUiThread {
+                val t = JSONObject.quote("PDF / Notes Reader")
+                val m = JSONObject.quote("Document picker nahi khul saka.")
+                webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+            }
+        }
+    }
+
+    private fun handleSpecialActionIntent(srcIntent: Intent?) {
+        if (srcIntent == null) return
+        if (srcIntent.getBooleanExtra(EXTRA_OPEN_DOC_READER, false)) {
+            srcIntent.removeExtra(EXTRA_OPEN_DOC_READER)
+            launchDocumentReaderPicker()
+        }
+        if (srcIntent.getBooleanExtra(EXTRA_REQUEST_IMAGES_PERM, false)) {
+            srcIntent.removeExtra(EXTRA_REQUEST_IMAGES_PERM)
+            val imgPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this, imgPerm) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(imgPerm), 104)
+            }
+        }
     }
 
     private fun handleTaskNotificationIntent(srcIntent: Intent?) {

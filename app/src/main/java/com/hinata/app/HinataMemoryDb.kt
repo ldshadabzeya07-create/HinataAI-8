@@ -4,9 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.Handler
+import android.os.Looper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 data class MemoryEntry(
     val id: Long,
@@ -22,6 +25,14 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
         private const val DB_VERSION = 2
         private const val TABLE = "memories"
         private const val LOGS_TABLE = "daily_logs"
+
+        private val dbExecutor = Executors.newSingleThreadExecutor()
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val MOOD_STRESS_REGEX = Regex("(thak|tired|tension|stress|gussa|angry|sad|udaas|bura|pareshan|dukhi|थक|टेंशन|गुस्सा|उदास|परेशान)")
+        private val MOOD_HAPPY_REGEX = Regex("(love|romantic|happy|khush|maza|mast|awesome|great|jeet|booyah|प्यार|खुश|मस्त|बढ़िया)")
+        private val MOOD_GAME_REGEX = Regex("(free\\s*fire|game|match|rank|khel|गेम|मैच)")
 
         private val STOP_WORDS = setOf(
             "hinata", "heena", "mere", "mera", "meri", "baare", "mein", "me", "kya",
@@ -57,11 +68,65 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
     }
 
     private fun normalize(text: String): String {
-        return text.lowercase().replace(Regex("\\s+"), " ").trim()
+        return text.lowercase().replace(WHITESPACE_REGEX, " ").trim()
+    }
+
+    fun logDailyInteractionAsync(userText: String) {
+        dbExecutor.execute { logDailyInteraction(userText) }
+    }
+
+    fun rememberWithStatusAsync(category: String, content: String, onDone: ((Pair<Long, Boolean>) -> Unit)? = null) {
+        dbExecutor.execute {
+            val res = rememberWithStatus(category, content)
+            if (onDone != null) mainHandler.post { onDone(res) }
+        }
+    }
+
+    fun saveTodayJournalAsync(onDone: (String) -> Unit) {
+        dbExecutor.execute {
+            val journal = buildTodayJournalText()
+            rememberWithStatus("daily_journal", journal)
+            mainHandler.post { onDone(journal) }
+        }
+    }
+
+    fun analyzeRecentMoodAsync(onDone: (String) -> Unit) {
+        dbExecutor.execute {
+            val mood = analyzeRecentMood()
+            mainHandler.post { onDone(mood) }
+        }
+    }
+
+    fun clearAllMemoriesAsync(onDone: (Int) -> Unit) {
+        dbExecutor.execute {
+            val cnt = clearAllMemories()
+            mainHandler.post { onDone(cnt) }
+        }
+    }
+
+    fun deleteMatchingMemoryAsync(keyword: String, onDone: (MemoryEntry?) -> Unit) {
+        dbExecutor.execute {
+            val removed = deleteMatchingMemory(keyword)
+            mainHandler.post { onDone(removed) }
+        }
+    }
+
+    fun searchOrRecentAsync(query: String, limit: Int = 5, onDone: (List<MemoryEntry>) -> Unit) {
+        dbExecutor.execute {
+            val list = if (query.length >= 2) searchMemories(query, limit) else getRecentMemories(limit)
+            mainHandler.post { onDone(list) }
+        }
+    }
+
+    fun formatMemorySummaryAsync(limit: Int = 5, onDone: (String) -> Unit) {
+        dbExecutor.execute {
+            val summary = formatMemorySummary(limit)
+            mainHandler.post { onDone(summary) }
+        }
     }
 
     fun logDailyInteraction(userText: String) {
-        val clean = userText.replace(Regex("\\s+"), " ").trim()
+        val clean = userText.replace(WHITESPACE_REGEX, " ").trim()
         if (clean.length < 3) return
         try {
             val db = writableDatabase
@@ -106,11 +171,11 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
     fun analyzeRecentMood(): String {
         val logs = getTodayLogs(10).joinToString(" ").lowercase()
         return when {
-            Regex("(thak|tired|tension|stress|gussa|angry|sad|udaas|bura|pareshan|dukhi|थक|टेंशन|गुस्सा|उदास|परेशान)").containsMatchIn(logs) ->
+            MOOD_STRESS_REGEX.containsMatchIn(logs) ->
                 "Thoda thaka ya stressed lag raha hai — thoda break aur paani le lijiye."
-            Regex("(love|romantic|happy|khush|maza|mast|awesome|great|jeet|booyah|प्यार|खुश|मस्त|बढ़िया)").containsMatchIn(logs) ->
+            MOOD_HAPPY_REGEX.containsMatchIn(logs) ->
                 "Aaj aapka mood kaafi chill, positive aur romantic lag raha hai!"
-            Regex("(free\\s*fire|game|match|rank|khel|गेम|मैच)").containsMatchIn(logs) ->
+            MOOD_GAME_REGEX.containsMatchIn(logs) ->
                 "Aaj full gaming aur focused mode mein hain aap!"
             else ->
                 "Aaj aapka mood bilkul calm aur balanced lag raha hai!"
@@ -140,7 +205,7 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
     }
 
     fun rememberWithStatus(category: String, content: String): Pair<Long, Boolean> {
-        val clean = content.replace(Regex("\\s+"), " ").trim()
+        val clean = content.replace(WHITESPACE_REGEX, " ").trim()
         if (clean.isEmpty()) return -1L to false
         return try {
             val db = writableDatabase

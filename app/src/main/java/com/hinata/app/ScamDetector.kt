@@ -9,9 +9,29 @@ object ScamDetector {
         val reason: String
     )
 
+    private val NON_DIGITS_PLUS_RX = Regex("[^0-9+]")
+    private val HIGH_RISK_PATTERNS = listOf(
+        Regex("\\b(account\\s*(blocked|suspended|freeze|band|close)|kyc\\s*(update|pending|expire|verify)|pan\\s*update)\\b") to "Fake Bank / KYC Block Threat",
+        Regex("\\b(share|send|enter|batao|bhejo|do).{0,25}(otp|pin|cvv|upi\\s*pin|password|atm\\s*pin|bank\\s*detail)\\b") to "OTP / PIN / Bank Detail Request",
+        Regex("\\b(otp|cvv|upi\\s*pin|atm\\s*pin)\\b") to "Sensitive OTP / PIN Mention",
+        Regex("\\b(lottery|jackpot|prize|winner|won\\s*(rs|inr|₹|lakh|crore)|kbc)\\b") to "Fake Lottery / Prize Trap",
+        Regex("\\b(anydesk|teamviewer|quicksupport|rustdesk|screen\\s*share)\\b") to "Remote Screen-Control Scam App",
+        Regex("\\b(digital\\s*arrest|cbi|ncb|customs\\s*parcel|fedex\\s*parcel|arrest\\s*warrant|police\\s*case)\\b") to "Fake Police / Digital Arrest Threat",
+        Regex("\\b(electricity\\s*bill|bijli\\s*bill|power\\s*cut|disconnect\\s*tonight)\\b") to "Fake Electricity Disconnection Scam",
+        Regex("(\\.apk\\b|bit\\.ly/|tinyurl\\.com/|cutt\\.ly/|rb\\.gy/)") to "Suspicious Link / APK Download"
+    )
+    private val HINDI_KEYWORDS = listOf(
+        "बैंक डिटेल" to "Bank Detail Maangna",
+        "ओटीपी" to "OTP Maangna",
+        "केवाईसी" to "Fake KYC Alert",
+        "खाता बंद" to "Account Band Hone Ki Dhamki",
+        "लॉटरी" to "Fake Lottery",
+        "इनाम" to "Fake Prize"
+    )
+
     fun isSuspectedSpamNumber(context: Context, rawNumber: String, isSavedContact: Boolean): Pair<Boolean, String> {
         if (isSavedContact) return false to ""
-        val digits = rawNumber.replace(Regex("[^0-9+]"), "")
+        val digits = rawNumber.replace(NON_DIGITS_PLUS_RX, "")
         if (digits.isEmpty()) return false to ""
 
         val prefs = context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -34,7 +54,7 @@ object ScamDetector {
     }
 
     fun markSpamNumber(context: Context, rawNumber: String) {
-        val digits = rawNumber.replace(Regex("[^0-9+]"), "")
+        val digits = rawNumber.replace(NON_DIGITS_PLUS_RX, "")
         if (digits.isEmpty()) return
         val prefs = context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val existing = prefs.getStringSet("user_spam_numbers", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -47,33 +67,14 @@ object ScamDetector {
         val reasons = mutableListOf<String>()
         var score = 0
 
-        val highRiskPatterns = listOf(
-            Regex("\\b(account\\s*(blocked|suspended|freeze|band|close)|kyc\\s*(update|pending|expire|verify)|pan\\s*update)\\b") to "Fake Bank / KYC Block Threat",
-            Regex("\\b(share|send|enter|batao|bhejo|do).{0,25}(otp|pin|cvv|upi\\s*pin|password|atm\\s*pin|bank\\s*detail)\\b") to "OTP / PIN / Bank Detail Request",
-            Regex("\\b(otp|cvv|upi\\s*pin|atm\\s*pin)\\b") to "Sensitive OTP / PIN Mention",
-            Regex("\\b(lottery|jackpot|prize|winner|won\\s*(rs|inr|₹|lakh|crore)|kbc)\\b") to "Fake Lottery / Prize Trap",
-            Regex("\\b(anydesk|teamviewer|quicksupport|rustdesk|screen\\s*share)\\b") to "Remote Screen-Control Scam App",
-            Regex("\\b(digital\\s*arrest|cbi|ncb|customs\\s*parcel|fedex\\s*parcel|arrest\\s*warrant|police\\s*case)\\b") to "Fake Police / Digital Arrest Threat",
-            Regex("\\b(electricity\\s*bill|bijli\\s*bill|power\\s*cut|disconnect\\s*tonight)\\b") to "Fake Electricity Disconnection Scam",
-            Regex("(\\.apk\\b|bit\\.ly/|tinyurl\\.com/|cutt\\.ly/|rb\\.gy/)") to "Suspicious Link / APK Download"
-        )
-
-        for ((regex, label) in highRiskPatterns) {
+        for ((regex, label) in HIGH_RISK_PATTERNS) {
             if (regex.containsMatchIn(lower)) {
                 score += 2
                 if (!reasons.contains(label)) reasons.add(label)
             }
         }
 
-        val hindiKeywords = listOf(
-            "बैंक डिटेल" to "Bank Detail Maangna",
-            "ओटीपी" to "OTP Maangna",
-            "केवाईसी" to "Fake KYC Alert",
-            "खाता बंद" to "Account Band Hone Ki Dhamki",
-            "लॉटरी" to "Fake Lottery",
-            "इनाम" to "Fake Prize"
-        )
-        for ((kw, label) in hindiKeywords) {
+        for ((kw, label) in HINDI_KEYWORDS) {
             if (text.contains(kw)) {
                 score += 2
                 if (!reasons.contains(label)) reasons.add(label)

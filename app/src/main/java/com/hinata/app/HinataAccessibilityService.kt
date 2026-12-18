@@ -1,11 +1,17 @@
 package com.hinata.app
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.graphics.Path
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -21,6 +27,21 @@ class HinataAccessibilityService : AccessibilityService() {
         @Volatile
         var lastActivePackage: String = ""
 
+        @Volatile
+        var onForegroundPackageChanged: ((String) -> Unit)? = null
+
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val STATUS_NOISE_REGEX = Regex(
+            "^(\\d{1,2}:\\d{2}(:\\d{2})?|\\d{1,3}%|\\d+(\\.\\d+)?\\s*(KB|MB|B)/s|VoLTE|LTE|5G|4G|Wi-?Fi|Home|Shorts|Subscriptions|Library|You|Create|Premium|Search|Send|Like|Dislike|Share|Comment|Subscribe|Back|Copy|Listen|Stop|Close|Menu|More|More options|Open sidebar|Close sidebar|New chat|Task progress|Good response|Bad response|Show drafts|Gemini|Gemini Hydrogen|Gemini Flash|Gemini Pro|Retry|Edit|Regenerate|Navigate up|Voice search|Attach|Add|Upload|Camera|Mic|Speak|Reply|Forward|Delete|Pin|Archive|Mute|Settings|Notifications|Downloads|History|Bookmarks|Tabs|Share page|Reload)$",
+            RegexOption.IGNORE_CASE
+        )
+        private val JUNK_SUBSTRINGS = listOf(
+            "open sidebar", "close sidebar", "good response", "bad response",
+            "more options", "task progress", "navigate up", "double tap to",
+            "show drafts", "copy text", "listen to response", "add to playlist",
+            "ask meta ai", "inbox filters", "radio group", "analyzed app", "thought for ", "thinking..."
+        )
+
         fun readCurrentScreenNow(): String {
             val svc = instance ?: return lastExternalScreenText
             val root = svc.rootInActiveWindow ?: return lastExternalScreenText
@@ -28,10 +49,10 @@ class HinataAccessibilityService : AccessibilityService() {
             if (pkg == svc.packageName || svc.isIgnoredPackage(pkg)) {
                 return lastExternalScreenText
             }
+            lastActivePackage = pkg
             val collected = svc.extractVisibleScreenText(root)
             if (collected.length > 5) {
                 lastExternalScreenText = collected
-                lastActivePackage = pkg
             }
             return lastExternalScreenText
         }
@@ -40,7 +61,12 @@ class HinataAccessibilityService : AccessibilityService() {
             val svc = instance ?: return lastActivePackage
             val root = svc.rootInActiveWindow ?: return lastActivePackage
             val pkg = root.packageName?.toString() ?: ""
-            return if (pkg.isNotEmpty() && pkg != svc.packageName && !svc.isIgnoredPackage(pkg)) pkg else lastActivePackage
+            return if (pkg.isNotEmpty() && pkg != svc.packageName && !svc.isIgnoredPackage(pkg)) {
+                lastActivePackage = pkg
+                pkg
+            } else {
+                lastActivePackage
+            }
         }
 
         /**
@@ -60,13 +86,100 @@ class HinataAccessibilityService : AccessibilityService() {
             }
         }
 
-        private fun isPaymentOrBankingPackage(pkg: String): Boolean {
-            val p = pkg.lowercase()
-            return p.contains("paisa") || p.contains("phonepe") || p.contains("paytm") ||
-                p.contains("bhim") || p.contains("upi") || p.contains("bank") ||
-                p.contains("yono") || p.contains("hdfc") || p.contains("icici") ||
-                p.contains("axis") || p.contains("cred") || p.contains("mobikwik") ||
-                p.contains("freecharge") || p.contains("wallet")
+        fun isPaymentOrBankingPackage(pkg: String): Boolean {
+            return AppLauncher.isPaymentOrBankingPackage(pkg)
+        }
+
+        fun getGestureSafetyBlockReason(): String? {
+            val svc = instance
+            val rootPkg = svc?.rootInActiveWindow?.packageName?.toString().orEmpty()
+            val fgPkg = getCurrentForegroundPackage()
+            if (isPaymentOrBankingPackage(rootPkg) || isPaymentOrBankingPackage(fgPkg)) {
+                return "Safety rule: Payment ya banking apps mein gestures/automation allowed nahi hai."
+            }
+            if (CommandParser.isGamePackage(rootPkg) || CommandParser.isGamePackage(fgPkg)) {
+                return "Game-Safe guard: Free Fire/games mein anti-cheat safety ke liye swipe disabled hai."
+            }
+            return null
+        }
+
+        fun swipeUpScroll(): Boolean {
+            return dispatchVerticalSwipe(startPctY = 0.78f, endPctY = 0.22f, durationMs = 300L)
+        }
+
+        fun swipeDownScroll(): Boolean {
+            return dispatchVerticalSwipe(startPctY = 0.24f, endPctY = 0.78f, durationMs = 300L)
+        }
+
+        private fun dispatchVerticalSwipe(startPctY: Float, endPctY: Float, durationMs: Long): Boolean {
+            val svc = instance ?: return false
+            if (getGestureSafetyBlockReason() != null) return false
+            return try {
+                val dm = svc.resources.displayMetrics
+                val cx = dm.widthPixels * 0.5f
+                val startY = (dm.heightPixels * startPctY).coerceIn(10f, dm.heightPixels - 10f)
+                val endY = (dm.heightPixels * endPctY).coerceIn(10f, dm.heightPixels - 10f)
+                val path = Path().apply {
+                    moveTo(cx, startY)
+                    lineTo(cx, endY)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                svc.dispatchGesture(gesture, null, null)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun performBack(): Boolean {
+            val svc = instance ?: return false
+            val rootPkg = svc.rootInActiveWindow?.packageName?.toString().orEmpty()
+            val fgPkg = getCurrentForegroundPackage()
+            if (isPaymentOrBankingPackage(rootPkg) || isPaymentOrBankingPackage(fgPkg)) {
+                return false
+            }
+            return try {
+                svc.performGlobalAction(GLOBAL_ACTION_BACK)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun performHome(): Boolean {
+            val svc = instance ?: return false
+            return try {
+                svc.performGlobalAction(GLOBAL_ACTION_HOME)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun performScreenshot(): Boolean {
+            val svc = instance ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            val rootPkg = svc.rootInActiveWindow?.packageName?.toString().orEmpty()
+            val fgPkg = getCurrentForegroundPackage()
+            if (isPaymentOrBankingPackage(rootPkg) || isPaymentOrBankingPackage(fgPkg)) {
+                return false
+            }
+            return try {
+                svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun toggleMediaPlayPause(context: Context? = instance): Boolean {
+            val ctx = context ?: instance ?: return false
+            return try {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+                val now = SystemClock.uptimeMillis()
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0))
+                am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0))
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
         fun pasteTextIntoEditor(textToPaste: String, onResult: ((Boolean) -> Unit)? = null) {
@@ -175,14 +288,29 @@ class HinataAccessibilityService : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName || isIgnoredPackage(pkg)) return
 
-        val root = rootInActiveWindow ?: return
+        val root = rootInActiveWindow ?: run {
+            if (isWindowChange && pkg != lastActivePackage) {
+                lastActivePackage = pkg
+                onForegroundPackageChanged?.invoke(pkg)
+            }
+            return
+        }
         val rootPkg = root.packageName?.toString() ?: ""
         if (rootPkg == packageName || isIgnoredPackage(rootPkg)) return
+
+        val pkgChanged = rootPkg != lastActivePackage
+        lastActivePackage = rootPkg
+        if (pkgChanged) {
+            onForegroundPackageChanged?.invoke(rootPkg)
+        }
+
+        if (isPaymentOrBankingPackage(rootPkg) || CommandParser.isGamePackage(rootPkg)) {
+            return
+        }
 
         val collected = extractVisibleScreenText(root)
         if (collected.length > 10) {
             lastExternalScreenText = collected
-            lastActivePackage = rootPkg
         }
     }
 
@@ -201,18 +329,6 @@ class HinataAccessibilityService : AccessibilityService() {
         val screenH = dm.heightPixels
         val topSafe = (dm.density * 44).toInt()
         val bottomSafe = screenH - (dm.density * 88).toInt()
-
-        val statusNoise = Regex(
-            "^(\\d{1,2}:\\d{2}(:\\d{2})?|\\d{1,3}%|\\d+(\\.\\d+)?\\s*(KB|MB|B)/s|VoLTE|LTE|5G|4G|Wi-?Fi|Home|Shorts|Subscriptions|Library|You|Create|Premium|Search|Send|Like|Dislike|Share|Comment|Subscribe|Back|Copy|Listen|Stop|Close|Menu|More|More options|Open sidebar|Close sidebar|New chat|Task progress|Good response|Bad response|Show drafts|Gemini|Gemini Hydrogen|Gemini Flash|Gemini Pro|Retry|Edit|Regenerate|Navigate up|Voice search|Attach|Add|Upload|Camera|Mic|Speak|Reply|Forward|Delete|Pin|Archive|Mute|Settings|Notifications|Downloads|History|Bookmarks|Tabs|Share page|Reload)$",
-            RegexOption.IGNORE_CASE
-        )
-
-        val junkSubstrings = listOf(
-            "open sidebar", "close sidebar", "good response", "bad response",
-            "more options", "task progress", "navigate up", "double tap to",
-            "show drafts", "copy text", "listen to response", "add to playlist",
-            "ask meta ai", "inbox filters", "radio group", "analyzed app", "thought for ", "thinking..."
-        )
 
         val items = mutableListOf<Pair<Int, String>>()
         val seen = LinkedHashSet<String>()
@@ -241,9 +357,9 @@ class HinataAccessibilityService : AccessibilityService() {
                 }
 
                 if (raw != null) {
-                    val clean = raw.replace(Regex("\\s+"), " ").trim()
+                    val clean = raw.replace(WHITESPACE_REGEX, " ").trim()
                     val lower = clean.lowercase()
-                    val isJunk = statusNoise.matches(clean) || junkSubstrings.any { lower.contains(it) }
+                    val isJunk = STATUS_NOISE_REGEX.matches(clean) || JUNK_SUBSTRINGS.any { lower.contains(it) }
                     if (clean.length > 3 && !isJunk && seen.add(clean)) {
                         items.add(rect.top to clean)
                     }

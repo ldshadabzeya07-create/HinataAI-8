@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
@@ -40,6 +41,25 @@ class HinataVoiceHelper(
     private val context: Context,
     private val onStatus: ((String) -> Unit)? = null
 ) : TextToSpeech.OnInitListener {
+
+    companion object {
+        private val SENTENCE_SPLIT_RX = Regex("(?<=[।.?!])\\s+")
+        private val SAMPLE_RATE_RX = Regex("rate=(\\d+)")
+        private val SANITIZE_PRODUCTS_RX = Regex("```products-json[\\s\\S]*?```", RegexOption.IGNORE_CASE)
+        private val SANITIZE_URL_RX = Regex("https?://\\S+")
+        private val SANITIZE_HINATA_RX = Regex("\\bHinata\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_LD_RX = Regex("\\bLD\\s*Sir\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_AI_RX = Regex("\\bAI\\b")
+        private val SANITIZE_PDF_RX = Regex("\\bPDF\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_MCQ_RX = Regex("\\bMCQ\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_YT_RX = Regex("\\bYouTube\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_AMZ_RX = Regex("\\bAmazon\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_FK_RX = Regex("\\bFlipkart\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_SYM_RX = Regex("[*_#`~•|<>\\[\\](){}]+")
+        private val SANITIZE_EMOJI_RX = Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+")
+        private val SANITIZE_COLON_RX = Regex("[:;\\n]+")
+        private val SANITIZE_SPACE_RX = Regex("\\s+")
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionCounter = AtomicInteger(0)
@@ -241,7 +261,7 @@ class HinataVoiceHelper(
             scope.launch {
                 var waited = 0
                 while (sessionCounter.get() == sid && prefetched[index] == null && waited < 40) {
-                    try { Thread.sleep(150L) } catch (_: Exception) { break }
+                    delay(150L)
                     waited++
                 }
                 if (sessionCounter.get() != sid) return@launch
@@ -294,7 +314,7 @@ class HinataVoiceHelper(
 
     private fun splitIntoSpeechChunks(text: String, maxChars: Int): List<String> {
         val out = mutableListOf<String>()
-        val sentences = text.split(Regex("(?<=[।.?!])\\s+"))
+        val sentences = text.split(SENTENCE_SPLIT_RX)
         val cur = StringBuilder()
         for (s in sentences) {
             val part = s.trim()
@@ -538,7 +558,7 @@ class HinataVoiceHelper(
                             }
                         }
                         else -> {
-                            val rateMatch = Regex("rate=(\\d+)").find(mime)
+                            val rateMatch = SAMPLE_RATE_RX.find(mime)
                             val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
                             File(cacheDir, "$cacheKey.wav").also { f ->
                                 writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
@@ -632,9 +652,24 @@ class HinataVoiceHelper(
                         }
                         true
                     }
-                    prepare()
-                    start()
-                    reportStatus(label)
+                    setOnPreparedListener { mp ->
+                        if (sessionCounter.get() != sid) {
+                            try { mp.release() } catch (_: Exception) {}
+                            if (mediaPlayer === mp) mediaPlayer = null
+                            return@setOnPreparedListener
+                        }
+                        try {
+                            mp.start()
+                            reportStatus(label)
+                        } catch (_: Exception) {
+                            try { mp.release() } catch (_: Exception) {}
+                            if (mediaPlayer === mp) mediaPlayer = null
+                            if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
+                                speakViaAndroidTts(fallbackText, sid)
+                            }
+                        }
+                    }
+                    prepareAsync()
                 }
             } catch (_: Exception) {
                 if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
@@ -703,26 +738,28 @@ class HinataVoiceHelper(
 
     fun shutdown() {
         stop()
+        mainHandler.removeCallbacksAndMessages(null)
         try { tts?.shutdown() } catch (_: Exception) {}
+        tts = null
         try { scope.cancel() } catch (_: Exception) {}
     }
 
     private fun sanitizeForSpeech(raw: String): String {
         return raw
-            .replace(Regex("```products-json[\\s\\S]*?```", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("https?://\\S+"), " ")
-            .replace(Regex("\\bHinata\\b", RegexOption.IGNORE_CASE), "हिनाता")
-            .replace(Regex("\\bLD\\s*Sir\\b", RegexOption.IGNORE_CASE), "एल डी सर")
-            .replace(Regex("\\bAI\\b"), "ए आई")
-            .replace(Regex("\\bPDF\\b", RegexOption.IGNORE_CASE), "पी डी एफ")
-            .replace(Regex("\\bMCQ\\b", RegexOption.IGNORE_CASE), "एम सी क्यू")
-            .replace(Regex("\\bYouTube\\b", RegexOption.IGNORE_CASE), "यूट्यूब")
-            .replace(Regex("\\bAmazon\\b", RegexOption.IGNORE_CASE), "अमेज़न")
-            .replace(Regex("\\bFlipkart\\b", RegexOption.IGNORE_CASE), "फ्लिपकार्ट")
-            .replace(Regex("[*_#`~•|<>\\[\\](){}]+"), " ")
-            .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), " ")
-            .replace(Regex("[:;\\n]+"), ". ")
-            .replace(Regex("\\s+"), " ")
+            .replace(SANITIZE_PRODUCTS_RX, " ")
+            .replace(SANITIZE_URL_RX, " ")
+            .replace(SANITIZE_HINATA_RX, "हिनाता")
+            .replace(SANITIZE_LD_RX, "एल डी सर")
+            .replace(SANITIZE_AI_RX, "ए आई")
+            .replace(SANITIZE_PDF_RX, "पी डी एफ")
+            .replace(SANITIZE_MCQ_RX, "एम सी क्यू")
+            .replace(SANITIZE_YT_RX, "यूट्यूब")
+            .replace(SANITIZE_AMZ_RX, "अमेज़न")
+            .replace(SANITIZE_FK_RX, "फ्लिपकार्ट")
+            .replace(SANITIZE_SYM_RX, " ")
+            .replace(SANITIZE_EMOJI_RX, " ")
+            .replace(SANITIZE_COLON_RX, ". ")
+            .replace(SANITIZE_SPACE_RX, " ")
             .trim()
     }
 }

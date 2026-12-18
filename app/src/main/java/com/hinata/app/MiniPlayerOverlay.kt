@@ -28,6 +28,7 @@ class MiniPlayerOverlay(
     private val windowManager: WindowManager
 ) {
     private var rootView: LinearLayout? = null
+    private var headerView: LinearLayout? = null
     private var webView: WebView? = null
     private var titleView: TextView? = null
     private var minBtn: TextView? = null
@@ -190,6 +191,7 @@ class MiniPlayerOverlay(
         container.addView(wv)
 
         rootView = container
+        headerView = header
         webView = wv
         titleView = title
         minBtn = minimize
@@ -248,11 +250,14 @@ class MiniPlayerOverlay(
     fun isShowing(): Boolean = rootView != null
 
     fun close() {
+        try { headerView?.setOnTouchListener(null) } catch (_: Exception) {}
+        headerView = null
         webView?.let { wv ->
             try {
                 wv.stopLoading()
                 wv.loadUrl("about:blank")
                 wv.onPause()
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
                 wv.destroy()
             } catch (_: Exception) {}
         }

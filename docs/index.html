@@ -206,6 +206,31 @@
       will-change: transform;
       transform: translateZ(0);
     }
+
+    /* v22.0 Premium 60fps Graphics & Contrast Polish */
+    body {
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      background-image: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.14), transparent 55%);
+    }
+    @keyframes msgFadeSlide {
+      from { opacity: 0; transform: translate3d(0, 8px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    #chatBox > div {
+      animation: msgFadeSlide 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+      contain: layout style;
+    }
+    .hinata-carousel > div, .hinata-carousel > a {
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+      will-change: transform;
+    }
+    .hinata-carousel > div:active, .hinata-carousel > a:active {
+      transform: scale(0.97);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #chatBox > div, .hinata-halo-ring, .hinata-holo-img { animation: none !important; }
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex justify-center">
@@ -379,6 +404,9 @@
             OFF
           </button>
         </div>
+        <button id="toggleWakeWordBtn" type="button" class="w-full py-2 rounded-xl bg-emerald-700/80 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer">
+          Hands-Free Wake Word ("Hinata"): ON
+        </button>
       </div>
 
       <div class="bg-[#140e28]/80 backdrop-blur-md border border-violet-400/15 rounded-2xl p-4 shadow-[0_8px_24px_rgba(0,0,0,0.3)] space-y-3">
@@ -1780,27 +1808,243 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       return null;
     }
 
+    function normalizeHindiDigitsJs(str) {
+      const map = {'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
+      return String(str || '').replace(/[०-९]/g, ch => map[ch] || ch);
+    }
+
+    function parseSleepMinutesJs(raw) {
+      const l = normalizeHindiDigitsJs(raw).toLowerCase();
+      const m = l.match(/(\d{1,3})\s*(ghante|ghanta|hour|hours|hr|hrs|घंटे|घंटा|घन्टे|minute|minutes|min|mins|मिनट|मीनिट)/i);
+      let mins = 0;
+      if (m) {
+        const num = parseInt(m[1], 10) || 0;
+        const unit = m[2].toLowerCase();
+        mins = /(ghant|hour|hr|घंट|घन्टे)/i.test(unit) ? num * 60 : num;
+      } else if (/(aadha\s*ghanta|half\s*hour|आधा\s*घंटा)/i.test(l)) {
+        mins = 30;
+      } else if (/(ek\s*ghante|ek\s*ghanta|one\s*hour|एक\s*घंटे|एक\s*घंटा)/i.test(l)) {
+        mins = 60;
+      } else if (/(do\s*ghante|two\s*hours|दो\s*घंटे)/i.test(l)) {
+        mins = 120;
+      } else {
+        const hiMinWords = [
+          [/(paanch|पांच|पाँच)\s*(min|minute|मिनट)/i, 5],
+          [/(das|दस)\s*(min|minute|मिनट)/i, 10],
+          [/(pandrah|पंद्रह|पन्द्रह)\s*(min|minute|मिनट)/i, 15],
+          [/(bees|बीस)\s*(min|minute|मिनट)/i, 20],
+          [/(tees|तीस)\s*(min|minute|मिनट)/i, 30],
+          [/(paintalis|पैंतालीस)\s*(min|minute|मिनट)/i, 45]
+        ];
+        for (const [rx, val] of hiMinWords) {
+          if (rx.test(l)) { mins = val; break; }
+        }
+      }
+      return Math.max(0, Math.min(240, mins));
+    }
+
+    const LOCAL_MUSIC_FILLER_TOKENS = new Set([
+      'hinata', 'heena', 'mere', 'meri', 'mera', 'liye', 'ek', 'koi', 'bhi', 'random',
+      'local', 'mono', 'music', 'song', 'songs', 'gaana', 'gana', 'gaane', 'audio',
+      'file', 'files', 'storage', 'phone', 'offline', 'mein', 'me', 'se', 'ka', 'ki',
+      'ke', 'ko', 'pe', 'par', 'jo', 'jakar', 'jaakar', 'jake', 'jaake', 'lagao', 'laga',
+      'chalao', 'chala', 'bajao', 'baja', 'play', 'suno', 'sunao', 'start', 'please',
+      'sleep', 'timer', 'baje', 'uske', 'baad', 'khud', 'band', 'ho', 'jaye', 'jaaye',
+      'kar', 'karo', 'do', 'de', 'aur', 'so', 'jaunga', 'jaungi', 'jaao', 'jau',
+      'ghante', 'ghanta', 'hour', 'hours', 'hr', 'hrs', 'min', 'mins', 'minute', 'minutes',
+      'aadha', 'half', 'one', 'two', 'paanch', 'das', 'pandrah', 'bees', 'tees', 'paintalis',
+      'हिनाता', 'हीनता', 'मेरे', 'मेरी', 'मेरा', 'लिए', 'एक', 'कोई', 'भी', 'रैंडम',
+      'लोकल', 'मोनो', 'म्यूजिक', 'म्यूज़िक', 'ऑडियो', 'गाना', 'गाने', 'गीत', 'सॉन्ग',
+      'फाइल', 'फ़ाइल', 'स्टोरेज', 'फोन', 'फ़ोन', 'ऑफलाइन', 'में', 'से', 'का', 'की',
+      'के', 'को', 'पे', 'पर', 'जो', 'जाकर', 'जाके', 'लगाओ', 'लगा', 'चलाओ', 'चला',
+      'बजाओ', 'बजा', 'प्ले', 'सुनाओ', 'सुनो', 'स्लीप', 'टाइमर', 'बजे', 'उसके', 'बाद',
+      'खुद', 'बंद', 'हो', 'जाए', 'जाएं', 'जाएँ', 'कर', 'करो', 'दो', 'दे', 'और',
+      'सो', 'जाऊं', 'जाऊंगा', 'जाऊंगी', 'आधा', 'घंटा', 'घंटे', 'घन्टे', 'मिनट', 'मीनिट',
+      'पांच', 'पाँच', 'दस', 'पंद्रह', 'पन्द्रह', 'बीस', 'तीस', 'पैंतालीस'
+    ]);
+
+    function stripLocalMusicFillerJs(raw) {
+      const strippedDur = normalizeHindiDigitsJs(raw)
+        .replace(/(\d{1,3})\s*(ghante|ghanta|hour|hours|hr|hrs|घंटे|घंटा|घन्टे|minute|minutes|min|mins|मिनट|मीनिट)/gi, ' ');
+      const kept = strippedDur
+        .split(/\s+/)
+        .map(t => t.replace(/^[.,?!:;"'()\[\]-]+|[.,?!:;"'()\[\]-]+$/g, ''))
+        .filter(t => t && !LOCAL_MUSIC_FILLER_TOKENS.has(t.toLowerCase()));
+      return kept.join(' ').trim();
+    }
+
+    window.onHinataRoutineResult = function(title, popupText, speakText) {
+      window.__skipImmediateRoutineSpeak = false;
+      const outText = speakText || popupText || title;
+      if (outText) {
+        addBubble('Hinata', `<strong>${escapeHtml(title || 'Routine')}</strong><br>${escapeHtml(outText)}`);
+        if (stageCaption) stageCaption.textContent = outText;
+        speak(outText);
+      }
+      setTimeout(() => closeHinataStage3D(), 2200);
+    };
+
+    window.onHinataAsyncReply = function(title, text, shouldSpeak, statusOnly) {
+      window.__skipImmediateRoutineSpeak = false;
+      const msg = String(text || '').trim();
+      if (!msg) return;
+      if (statusOnly) {
+        if (typeof voiceStatus !== 'undefined' && voiceStatus) voiceStatus.textContent = msg;
+        if (stageCaption) stageCaption.textContent = msg;
+        return;
+      }
+      const header = title ? `<strong>${escapeHtml(title)}</strong><br>` : '';
+      addBubble('Hinata', `${header}${escapeHtml(msg)}`);
+      if (stageCaption) stageCaption.textContent = msg;
+      if (shouldSpeak !== false) speak(msg);
+      setTimeout(() => closeHinataStage3D(), 2200);
+    };
+
     async function tryExecuteDeviceCommand(cmd) {
       const raw = cmd.trim();
-      const l = raw.toLowerCase();
+      const normRaw = normalizeHindiDigitsJs(raw);
+      const l = normRaw.toLowerCase();
       const prefix = 'Ji <strong>LD Sir</strong>! ';
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
-        /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|वॉट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|gpay|google pay|phonepe|paytm|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना)/i.test(l);
+        /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|पढ़ाई\s*मोड|फोकस\s*मोड|स्टडी\s*मोड|default\s*(morning\s*)?alarm)/i.test(l) ||
+        /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
+        /(sleep\s*timer|स्लीप\s*टाइमर|timer\s*(cancel|hatao|band|off|stop|रद्द|हटाओ|बंद)|cancel\s*(sleep\s*)?timer|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक|is\s*platform|इस\s*प्लेटफॉर्म)/i.test(l) ||
+        /(camera|कैमरा|third\s*eye|थर्ड\s*आई|dekho\s*(yeh|ye)\s*kya|देखो\s*(ये|यह)\s*क्या|(kaun\s*sa|kaunsi|which)\s*language|कौन\s*सा?\s*भाषा|iske\s*baare\s*mein|इसके\s*बारे\s*में|\bscan\s*(karo|kar|this|it)?\b|स्कैन|^\s*read\s+this\b|photo\s*(leke|khinch|kheench))/i.test(l) ||
+        /((naya|new|latest|kiska|koi|unread)\s*(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|read|sunao|aaya|aaye|पढ़ो|सुनाओ|आया)|^\s*(reply\s*karo|jawab\s*(bhej\s*do|do)|message\s*reply|रिप्लाई\s*करो|जवाब))/i.test(l) ||
+        /(torch|flashlight|flash\s*light|टॉर्च|फ्लैशलाइट|\bflash\s*(on|off|chalu|band)|\blight\s*(on|off|chalu|band)|screenshot|screen\s*shot|स्क्रीनशॉट|location\s*(share|bhejo|send|dikhao)|लोकेशन\s*(शेयर|भेजो)|\b(volume|awaz|आवाज|आवाज़|वॉल्यूम)\b|\bmute\b|\bunmute\b|\bdnd\b|do\s*not\s*disturb|silent\s*mode|normal\s*mode|\bwifi\b|\bwi-fi\b|वाईफाई|वाई-फाई|internet\s*panel|\bbluetooth\b|ब्लूटूथ)/i.test(l) ||
+        /(battery|बैटरी|charging|चार्जिंग|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l) ||
+        /(hindi\s*mein\s*samjhao|हिंदी\s*में\s*समझाओ|हिंदी\s*मे\s*समझाओ|screen\s*translate|स्क्रीन\s*ट्रांसलेट|(is\s*)?page\s*k[aei]\s*summary|पेज\s*का\s*समरी|summarize\s*(this\s*)?(screen|page))/i.test(l) ||
+        /(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) ||
+        /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग)\s*(band|stop|off|rok|roko|बंद|रोक|रोको|ऑफ)|(stop|band\s*karo|band\s*kar|roko|बंद\s*करो|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग))/i.test(l) ||
+        /(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l) ||
+        /((file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer).*\b(song|songs|music|audio|gaana|gana)\b|\b(song|songs|music|audio|gaana|gana)\b.*(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer))/i.test(l) ||
+        /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|वॉट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|gpay|google pay|phonepe|paytm|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना|गाने|सॉन्ग|म्यूजिक|म्यूज़िक|sleep\s*timer)/i.test(l);
       if (!looksLikeAction) return false;
 
       const myCmdId = activeCommandId;
-      if (wantsFullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
+      if (wantsFullVolume && window.AndroidBridge && typeof window.AndroidBridge.adjustVolume === 'function') {
+        window.AndroidBridge.adjustVolume('full', 100);
+      } else if (wantsFullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
         window.AndroidBridge.setFullVolume();
+      }
+
+      // 0. Fast Local Routine Engine (Good Night / Focus Mode / Default Morning Alarm)
+      if (/(good\s*night|गुड\s*नाइट|sone\s*ja\s*rah|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|पढ़ाई\s*मोड|फोकस\s*मोड|स्टडी\s*मोड|default\s*(morning\s*)?alarm|morning\s*alarm\s*default)/i.test(l)) {
+        if (window.AndroidBridge && typeof window.AndroidBridge.runLocalRoutine === 'function') {
+          const routineOut = window.AndroidBridge.runLocalRoutine(normRaw);
+          if (routineOut === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            return true;
+          }
+          if (routineOut) {
+            addBubble('Hinata', `${prefix}${escapeHtml(routineOut)}`);
+            return true;
+          }
+        }
+      }
+
+      // 0b. Wake-Word Voice Toggle
+      if (/(wake\s*word|hands\s*free)/i.test(l) && window.AndroidBridge && typeof window.AndroidBridge.setWakeWordEnabled === 'function') {
+        const turnOff = /(off|band|stop|disable|बंद|ऑफ)/i.test(l);
+        window.AndroidBridge.setWakeWordEnabled(!turnOff);
+        if (typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
+        addBubble('Hinata', `${prefix}Hands-free wake word <strong>${!turnOff ? 'ON' : 'OFF'}</strong> kar diya hai!`);
+        return true;
       }
 
       let action = 'none';
       let cleanQuery = '';
+      let sleepMinutes = 0;
       let aiParsed = null;
 
-      // FAST 0ms LOCAL-FIRST PARSING (opens YouTube, Spotify, Alarm, Timer, Apps instantly!)
-      if (/(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब)/i.test(l)) {
+      // FAST 0ms LOCAL-FIRST PARSING (Local Music + Sleep Timer MUST run BEFORE Spotify!)
+      const hasExplicitPlatform = /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब|chrome|instagram|jiosaavn|saavn|mx\s*player|क्रॉम|इंस्टाग्राम)/i.test(l);
+      const hasMusicWord = /(gaana|gana|gaane|song|songs|music|audio|गीत|गाना|गाने|सॉन्ग|म्यूजिक|म्यूज़िक|ऑडियो)/i.test(l);
+      const hasPlayVerb = /(lagao|laga|chalao|chala|bajao|baja|play|suno|sunao|start|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|सुनाओ|सुनो)/i.test(l);
+      const hasLocalSignal = /(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|phone\s*mein|phone\s*me|फोन\s*में|फ़ोन\s*में|storage|स्टोरेज|offline|ऑफलाइन)/i.test(l);
+      const hasSleepSignal = /(\d{1,3}\s*(ghante|ghanta|hour|hours|hr|hrs|घंटे|घंटा|घन्टे|minute|minutes|min|mins|मिनट|मीनिट)|ek\s*ghant[ae]|one\s*hour|एक\s*घंटे|एक\s*घंटा|aadha\s*ghant[ae]|half\s*hour|आधा\s*घंटा|do\s*ghant[ae]|दो\s*घंटे|khud\s*band|खुद\s*बंद|sleep\s*timer|स्लीप\s*टाइमर|so\s*jau|so\s*jaunga|so\s*jaungi|सो\s*जाऊं)/i.test(l);
+      const parsedSleepMins = parseSleepMinutesJs(normRaw);
+      const isCancelUniversalSleep = /((cancel|hatao|band|off|stop|radd|रद्द|हटाओ|बंद|रोक).*(sleep\s*timer|स्लीप\s*टाइमर)|(sleep\s*)?timer\s*(?:ko\s*)?(cancel|hatao|band|off|stop|radd|रद्द|हटाओ|बंद)|(cancel|hatao)\s*(?:the\s*)?timer)/i.test(l);
+      const isStopLocalMusic = !isCancelUniversalSleep && parsedSleepMins === 0 && /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग)\s*(band|stop|off|rok|roko|बंद|रोक|रोको|ऑफ)|(stop|band\s*karo|band\s*kar|roko|बंद\s*करो|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग))/i.test(l)
+        && !(hasPlayVerb && (hasSleepSignal || hasLocalSignal));
+      const hasUniversalSleepCue = /(sleep\s*timer|स्लीप\s*टाइमर|is\s*platform|इस\s*प्लेटफॉर्म|screen\s*lock|स्क्रीन\s*लॉक|sab\s*band|सब\s*बंद|(gaana|music|song|video|media|गाना|म्यूजिक|वीडियो)\s*(band|stop|बंद)|band\s*kar\s*(dena|de|do)|बंद\s*कर\s*(देना|दे|दो)|spotify|youtube|chrome|instagram|jiosaavn|saavn|mx\s*player|स्पॉटिफाई|यूट्यूब)/i.test(l)
+        && /(timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक|stop)/i.test(l);
+      const replyMatch = normRaw.match(/^(?:hinata\s*,?\s*)?(?:reply\s*(?:karo|kar|de|do)|jawab\s*(?:bhej\s*do|de\s*do|do|bhejo)|message\s*reply\s*(?:karo|do)|रिप्लाई\s*करो|जवाब\s*(?:भेज\s*दो|दो))\s+(.+)$/i);
+
+      if (/(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l)) {
+        action = 'return_hinata_home';
+      } else if (isCancelUniversalSleep) {
+        action = 'cancel_universal_sleep_timer';
+      } else if (isStopLocalMusic) {
+        action = 'stop_local_music';
+      } else if (!hasExplicitPlatform && hasMusicWord && (hasLocalSignal || (hasSleepSignal && (hasPlayVerb || !/(band\s*kar\s*dena|बंद\s*कर\s*देना|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक)/i.test(l))))) {
+        action = 'local_music';
+        sleepMinutes = parsedSleepMins;
+        cleanQuery = stripLocalMusicFillerJs(normRaw);
+      } else if (parsedSleepMins > 0 && hasUniversalSleepCue) {
+        action = 'set_universal_sleep_timer';
+        sleepMinutes = parsedSleepMins;
+      } else if (/(pichli\s*reel|previous\s*reel|prev\s*reel|scroll\s*back|scroll\s*up|upar\s*se\s*niche|पिछली\s*रील|ऊपर\s*से\s*नीचे)/i.test(l)) {
+        action = 'swipe_down_scroll';
+      } else if (/(agli\s*reel|next\s*reel|upar\s*scroll|niche\s*se\s*upar|neeche\s*se\s*upar|scroll\s*down|niche\s*scroll|reel\s*scroll|अगली\s*रील|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|\bscroll(\s*karo|\s*kar|\s*do)?\b|स्क्रॉल)/i.test(l)) {
+        action = 'swipe_up_scroll';
+      } else if (/(\bback\s*(karo|kar|jao)\b|\bgo\s*back\b|\bpichh?e\s*(jao|ja)\b|पीछे\s*जाओ|बैक\s*करो)/i.test(l)) {
+        action = 'perform_back';
+      } else if (/(\bhome\s*(jao|screen)\b|\bgo\s*home\b|होम\s*जाओ|होम\s*पे\s*जाओ)/i.test(l)) {
+        action = 'perform_home';
+      } else if (/(\bpause\s*(karo|kar|do)?\b|\bresume\s*(karo|kar|do)?\b|video\s*(pause|rok|roko|resume)|वीडियो\s*(रोको|पॉज़|पॉज)|पॉज़\s*करो|रिज्यूम\s*करो)/i.test(l)) {
+        action = 'toggle_media_play_pause';
+      } else if (/(hindi\s*mein\s*samjhao|हिंदी\s*में\s*समझाओ|हिंदी\s*मे\s*समझाओ|screen\s*translate|स्क्रीन\s*ट्रांसलेट|(is\s*)?page\s*k[aei]\s*summary|पेज\s*का\s*समरी|summarize\s*(this\s*)?(screen|page))/i.test(l)) {
+        action = 'translate_screen';
+      } else if (replyMatch && replyMatch[1]) {
+        action = 'reply_notification';
+        cleanQuery = replyMatch[1].trim();
+      } else if (/((naya|new|latest|kiska|koi|unread)\s*(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|read|sunao|aaya|aaye|पढ़ो|सुनाओ|आया)|read\s*notifications?)/i.test(l) && !/(whatsapp\s*open|whatsapp\s*kholo|message\s*bhejo|message\s*karo)/i.test(l)) {
+        action = 'read_notifications';
+      } else if (/(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) && !/(google|गूगल|browser|ब्राउज़र|search\s*karo|सर्च\s*करो)/i.test(l)) {
+        action = 'open_document_reader';
+      } else if (/((last|aakhiri|akhiri|recent|latest|आखिरी|पिछला)\s*screenshot|screenshot\s*(share|bhejo|send|व्हाट्सएप|शेयर|भेजो)|स्क्रीनशॉट\s*(शेयर|भेजो))/i.test(l) && /(share|bhejo|send|whatsapp|व्हाट्सएप|शेयर|भेजो)/i.test(l)) {
+        action = 'share_last_screenshot';
+        cleanQuery = /(whatsapp|व्हाट्सएप)/i.test(l) ? 'whatsapp' : 'sheet';
+      } else if (/(location|लोकेशन)/i.test(l) && /(share|bhejo|send|dikhao|शेयर|भेजो)/i.test(l)) {
+        action = 'location_share';
+      } else if (/(take\s*(a\s*)?screenshot|screenshot\s*(lo|le\s*lo|kheench|khinch|capture)|स्क्रीनशॉट\s*(लो|ले\s*लो|खींचो)|^\s*screenshot\s*$)/i.test(l)) {
+        action = 'take_screenshot';
+      } else if (/(camera|कैमरा|third\s*eye|थर्ड\s*आई|dekho\s*(yeh|ye)\s*kya|देखो\s*(ये|यह)\s*क्या|(kaun\s*sa|kaunsi|which)\s*language|कौन\s*सा?\s*भाषा|iske\s*baare\s*mein|इसके\s*बारे\s*में|\bscan\s*(karo|kar|this|it)?\b|स्कैन|^\s*read\s+this\b|photo\s*(leke|khinch|kheench))/i.test(l)) {
+        action = 'camera_vision';
+        cleanQuery = /^(hinata\s*)?(camera|कैमरा|third\s*eye)\s*(open|kholo|chalu|on)?\s*(karo|kar|do)?$/i.test(l) ? '' : raw;
+      } else if (/(torch|flashlight|flash\s*light|टॉर्च|फ्लैशलाइट|\bflash\s*(on|off|chalu|band)|\blight\s*(on|off|chalu|band))/i.test(l)) {
+        action = 'flashlight_toggle';
+        cleanQuery = /(off|band|bujha|close|stop|बंद|ऑफ)/i.test(l) ? 'off' : 'on';
+      } else if (/(\bdnd\b|do\s*not\s*disturb|silent\s*mode|phone\s*silent|normal\s*mode|साइलेंट\s*मोड)/i.test(l)) {
+        action = 'dnd_toggle';
+        cleanQuery = /(off|band|hatao|normal|बंद|ऑफ|हटाओ)/i.test(l) ? 'off' : 'on';
+      } else if (!wantsFullVolume && /(\b(volume|awaz|आवाज|आवाज़|वॉल्यूम)\b|\bmute\b|\bunmute\b)/i.test(l)) {
+        action = 'volume_control';
+        const pm = normRaw.match(/(\d{1,3})\s*(?:%|percent|प्रतिशत|परसेंट)/i);
+        if (/(\bunmute\b)/i.test(l)) {
+          cleanQuery = 'percent|60';
+        } else if (/(\bmute\b|zero|0\b|awaz\s*band|volume\s*band)/i.test(l)) {
+          cleanQuery = 'mute|0';
+        } else if (pm) {
+          const pct = Math.max(0, Math.min(100, parseInt(pm[1], 10)));
+          cleanQuery = `percent|${pct}`;
+        } else if (/(kam|down|low|ghata|कम|धीमी)/i.test(l)) {
+          cleanQuery = 'down|-1';
+        } else if (/(badha|up|tez|high|ज्यादा|तेज|full|फुल)/i.test(l)) {
+          cleanQuery = /(full|फुल)/i.test(l) ? 'full|100' : 'up|-1';
+        } else {
+          cleanQuery = 'up|-1';
+        }
+      } else if (/(wifi|wi-fi|internet\s*panel|वाईफाई|वाई-फाई)/i.test(l) && /(kholo|open|panel|setting|on|off|चलाओ|बंद|खोलो|ओपन)/i.test(l)) {
+        action = 'wifi_panel';
+      } else if (/(bluetooth|ब्लूटूथ)/i.test(l) && /(kholo|open|setting|on|off|चलाओ|बंद|खोलो|ओपन)/i.test(l)) {
+        action = 'bluetooth_settings';
+      } else if (/(battery|बैटरी|charging|चार्जिंग|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l)) {
+        action = 'battery_device_status';
+      } else if (/(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब)/i.test(l)) {
         action = 'youtube';
         cleanQuery = fallbackExtractPayload(raw, 'youtube') || '';
       } else if (/(spotify|स्पॉटिफाई|स्पाटिफाई)/i.test(l) || (/(gaana|गाना|song|music)/i.test(l) && /(search|bajao|chalao|play|सर्च|बजाओ|चलाओ|प्ले)/i.test(l))) {
@@ -1876,6 +2120,189 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         cleanQuery = `${appName}|||${q}`;
       }
 
+      if (action === 'return_hinata_home') {
+        addBubble('Hinata', `${prefix}Haan Sir, hum pehle se hi apne Hinata home app mein hain!`);
+        return true;
+      }
+
+      if (action === 'cancel_universal_sleep_timer') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.cancelUniversalSleepTimer === 'function') {
+          const msg = window.AndroidBridge.cancelUniversalSleepTimer();
+          addBubble('Hinata', `${prefix}${escapeHtml(msg || 'Sleep timer cancel kar diya hai.')}`);
+        } else {
+          addBubble('Hinata', `${prefix}Universal sleep timer sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'set_universal_sleep_timer') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.setUniversalSleepTimer === 'function') {
+          const msg = window.AndroidBridge.setUniversalSleepTimer(sleepMinutes || 10);
+          addBubble('Hinata', `${prefix}${escapeHtml(msg || 'Universal sleep timer set kar diya hai!')}`);
+        } else {
+          addBubble('Hinata', `${prefix}Universal sleep timer sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'camera_vision') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openCameraVision === 'function') {
+          const ok = window.AndroidBridge.openCameraVision(cleanQuery || '');
+          addBubble('Hinata', `${prefix}${ok ? 'Third-Eye Camera Vision khol diya hai — photo leke puchiye!' : 'Camera permission Allow karein, phir dobara Camera Vision bolein!'}`);
+        } else {
+          addBubble('Hinata', `${prefix}Third-Eye Camera Vision sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'translate_screen') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.translateCurrentScreen === 'function') {
+          const res = window.AndroidBridge.translateCurrentScreen();
+          if (res === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            if (typeof voiceStatus !== 'undefined' && voiceStatus) voiceStatus.textContent = 'Screen translate kar rahi hoon...';
+            return true;
+          }
+          addBubble('Hinata', `${prefix}${escapeHtml(res)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Screen translator sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'read_notifications') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.readNotifications === 'function') {
+          const msg = window.AndroidBridge.readNotifications();
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Notification reader sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'reply_notification') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.replyLatestNotification === 'function') {
+          const msg = window.AndroidBridge.replyLatestNotification(cleanQuery || '');
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Notification reply sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'open_document_reader') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openDocumentReader === 'function') {
+          window.AndroidBridge.openDocumentReader();
+          addBubble('Hinata', `${prefix}PDF ya Text file chuniye — main poora padhkar sunaungi!`);
+        } else {
+          addBubble('Hinata', `${prefix}PDF & Notes reader sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'flashlight_toggle') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.setFlashlight === 'function') {
+          const msg = window.AndroidBridge.setFlashlight(cleanQuery !== 'off');
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Torch control sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'take_screenshot') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.takeScreenshot === 'function') {
+          const res = window.AndroidBridge.takeScreenshot();
+          if (res === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            return true;
+          }
+          addBubble('Hinata', `${prefix}${escapeHtml(res)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Screenshot control sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'volume_control') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.adjustVolume === 'function') {
+          const [mode, pctStr] = String(cleanQuery || 'up|-1').split('|');
+          const msg = window.AndroidBridge.adjustVolume(mode || 'up', parseInt(pctStr, 10));
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Volume control sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'dnd_toggle') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.toggleDnd === 'function') {
+          const msg = window.AndroidBridge.toggleDnd(cleanQuery !== 'off');
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}DND mode sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'wifi_panel') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openWifiPanel === 'function') {
+          const msg = window.AndroidBridge.openWifiPanel();
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Wi-Fi panel sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'bluetooth_settings') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openBluetoothSettings === 'function') {
+          const msg = window.AndroidBridge.openBluetoothSettings();
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Bluetooth settings sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'battery_device_status') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getDeviceStatus === 'function') {
+          const res = window.AndroidBridge.getDeviceStatus();
+          if (res === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            return true;
+          }
+          addBubble('Hinata', `${prefix}${escapeHtml(res)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Battery status sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'share_last_screenshot') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.shareLastScreenshot === 'function') {
+          const res = window.AndroidBridge.shareLastScreenshot(cleanQuery === 'whatsapp');
+          if (res === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            return true;
+          }
+          addBubble('Hinata', `${prefix}${escapeHtml(res)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Quick screenshot share sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'location_share') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openLocationShare === 'function') {
+          const msg = window.AndroidBridge.openLocationShare();
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+        } else {
+          addBubble('Hinata', `${prefix}Location share sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
       if (action === 'alarm') {
         let h = aiParsed && typeof aiParsed.hour === 'number' ? aiParsed.hour : -1;
         let m = aiParsed && typeof aiParsed.minute === 'number' ? aiParsed.minute : 0;
@@ -1922,6 +2349,71 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           addBubble('Hinata', `${prefix}<strong>${escapeHtml(appName)}</strong> khol kar ${q ? `<strong>"${escapeHtml(q)}"</strong> search kar diya hai!` : 'open kar diya hai!'}`);
           return true;
         }
+      }
+
+      if (action === 'stop_local_music') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.stopLocalMusic === 'function') {
+          const stopMsg = window.AndroidBridge.stopLocalMusic();
+          addBubble('Hinata', `${prefix}${escapeHtml(stopMsg || 'Music band kar diya.')}`);
+        } else {
+          addBubble('Hinata', `${prefix}Local music control sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'local_music') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.playLocalMusic === 'function') {
+          const playMsg = window.AndroidBridge.playLocalMusic(cleanQuery || '', sleepMinutes || 0);
+          addBubble('Hinata', `${prefix}${escapeHtml(playMsg || 'Local music chala rahi hoon!')}`);
+        } else {
+          addBubble('Hinata', `${prefix}Phone ke local songs sirf Android APK mein chalte hain.`);
+        }
+        return true;
+      }
+
+      if (action === 'swipe_up_scroll' || action === 'swipe_down_scroll') {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.swipeUpScroll !== 'function') {
+          addBubble('Hinata', `${prefix}Voice swipe gestures sirf Android APK mein chalte hain.`);
+          return true;
+        }
+        const blocked = typeof window.AndroidBridge.getGestureSafetyBlockReason === 'function'
+          ? window.AndroidBridge.getGestureSafetyBlockReason()
+          : '';
+        if (blocked) {
+          addBubble('Hinata', `${prefix}${escapeHtml(blocked)}`);
+          return true;
+        }
+        if (typeof window.AndroidBridge.isAccessibilityEnabled === 'function' && !window.AndroidBridge.isAccessibilityEnabled()) {
+          addBubble('Hinata', `${prefix}Swipe gestures ke liye <strong>Settings → Open Accessibility Settings</strong> mein Hinata AI ON karein.`);
+          return true;
+        }
+        const ok = action === 'swipe_up_scroll' ? window.AndroidBridge.swipeUpScroll() : window.AndroidBridge.swipeDownScroll();
+        addBubble('Hinata', `${prefix}${ok ? (action === 'swipe_up_scroll' ? '⬆️ Next / Scroll Down kar diya!' : '⬇️ Previous / Scroll Up kar diya!') : 'Is screen par scroll nahi ho saka.'}`);
+        return true;
+      }
+
+      if (action === 'perform_back' || action === 'perform_home') {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.performBack !== 'function') {
+          addBubble('Hinata', `${prefix}Navigation gestures sirf Android APK mein chalte hain.`);
+          return true;
+        }
+        if (typeof window.AndroidBridge.isAccessibilityEnabled === 'function' && !window.AndroidBridge.isAccessibilityEnabled()) {
+          addBubble('Hinata', `${prefix}Is action ke liye Settings mein Accessibility ON karein.`);
+          return true;
+        }
+        const ok = action === 'perform_back' ? window.AndroidBridge.performBack() : window.AndroidBridge.performHome();
+        addBubble('Hinata', `${prefix}${ok ? (action === 'perform_back' ? '⬅️ Back kar diya.' : '🏠 Home screen par aa gayi.') : 'Action blocked ya failed.'}`);
+        return true;
+      }
+
+      if (action === 'toggle_media_play_pause') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.toggleMediaPlayPause === 'function') {
+          const ok = window.AndroidBridge.toggleMediaPlayPause();
+          addBubble('Hinata', `${prefix}${ok ? '⏯️ Media Play / Pause toggle kar diya!' : 'Media toggle nahi ho saka.'}`);
+        } else {
+          addBubble('Hinata', `${prefix}Media control sirf Android APK mein chalta hai.`);
+        }
+        return true;
       }
 
       if (action === 'spotify') {
@@ -2006,6 +2498,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (userCmd !== '__READ_SCREEN__' && (await tryExecuteDeviceCommand(userCmd))) {
+        if (window.__skipImmediateRoutineSpeak) {
+          window.__skipImmediateRoutineSpeak = false;
+          return;
+        }
         const active = getActiveSession();
         const lastMsg = active.messages[active.messages.length - 1];
         if (lastMsg && lastMsg.sender === 'Hinata') {
@@ -2289,6 +2785,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     const startBubbleBtn = document.getElementById('startBubbleBtn');
     const stopBubbleBtn = document.getElementById('stopBubbleBtn');
+    const toggleWakeWordBtn = document.getElementById('toggleWakeWordBtn');
     const bubbleBadge = document.getElementById('bubbleBadge');
 
     function refreshBubbleStatus() {
@@ -2300,7 +2797,29 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             ? 'px-2 py-0.5 rounded-full bg-emerald-900/70 text-emerald-300 text-[10px] font-semibold'
             : 'px-2 py-0.5 rounded-full bg-amber-900/70 text-amber-300 text-[10px] font-semibold';
         }
+        if (toggleWakeWordBtn && window.AndroidBridge && typeof window.AndroidBridge.isWakeWordEnabled === 'function') {
+          const ww = !!window.AndroidBridge.isWakeWordEnabled();
+          toggleWakeWordBtn.textContent = `Hands-Free Wake Word ("Hinata"): ${ww ? 'ON' : 'OFF'}`;
+          toggleWakeWordBtn.className = ww
+            ? 'w-full py-2 rounded-xl bg-emerald-700/80 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer'
+            : 'w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer';
+        }
       } catch (e) {}
+    }
+
+    if (toggleWakeWordBtn) {
+      toggleWakeWordBtn.addEventListener('click', () => {
+        try {
+          if (!window.AndroidBridge || typeof window.AndroidBridge.setWakeWordEnabled !== 'function') {
+            addBubble('Hinata', 'Hands-Free Wake Word sirf phone APK me chalta hai.');
+            return;
+          }
+          const next = !window.AndroidBridge.isWakeWordEnabled();
+          window.AndroidBridge.setWakeWordEnabled(next);
+          refreshBubbleStatus();
+          addBubble('Hinata', `Hands-Free Wake Word ("Hinata") ab <strong>${next ? 'ON' : 'OFF'}</strong> hai!`);
+        } catch (e) {}
+      });
     }
 
     startBubbleBtn.addEventListener('click', () => {
