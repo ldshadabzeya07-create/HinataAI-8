@@ -18,8 +18,13 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import org.json.JSONArray
 import org.json.JSONObject
 import android.webkit.JavascriptInterface
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var memoryDb: HinataMemoryDb? = null
     private var nativeSpeechRecognizer: SpeechRecognizer? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var isResumedForNotifier: Boolean = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -277,8 +283,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startBubbleService() {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("floating_bubble_enabled", true).apply()
             runOnUiThread {
-                val intent = Intent(this@MainActivity, BubbleService::class.java)
+                val intent = Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_SET_BUBBLE_VISIBLE
+                    putExtra("visible", true)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     startForegroundService(intent)
                 } else {
@@ -289,17 +300,32 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun stopBubbleService() {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("floating_bubble_enabled", false).apply()
             runOnUiThread {
-                stopService(Intent(this@MainActivity, BubbleService::class.java))
+                if (BubbleService.isServiceRunning && isWakeWordEnabled()) {
+                    try {
+                        startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                            action = BubbleService.ACTION_SET_BUBBLE_VISIBLE
+                            putExtra("visible", false)
+                        })
+                    } catch (_: Exception) {}
+                } else {
+                    stopService(Intent(this@MainActivity, BubbleService::class.java))
+                }
             }
         }
 
         @JavascriptInterface
         fun setOwnerMode(enabled: Boolean) {
-            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("owner_mode", enabled)
-                .apply()
+            if (!enabled) {
+                HinataMemoryDb.lockCreatorMode(this@MainActivity)
+            } else if (HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("owner_mode", true)
+                    .apply()
+            }
         }
 
         @JavascriptInterface
@@ -603,27 +629,77 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setWakeWordEnabled(enabled: Boolean) {
-            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .edit().putBoolean("wake_word_enabled", enabled).apply()
-            try {
-                val i = Intent(this@MainActivity, BubbleService::class.java).apply {
-                    action = BubbleService.ACTION_TOGGLE_WAKE_WORD
-                    putExtra("enabled", enabled)
+            val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("wake_word_enabled", enabled).apply()
+            if (enabled) {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this@MainActivity, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasMic) {
+                    runOnUiThread {
+                        ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                    }
                 }
-                startService(i)
-            } catch (_: Exception) {}
+                if (!HinataWakeModelManager.isModelReady(this@MainActivity)) {
+                    downloadWakeModel()
+                }
+                if (!prefs.contains("floating_bubble_enabled")) {
+                    prefs.edit().putBoolean("floating_bubble_enabled", false).apply()
+                }
+                try {
+                    val i = Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_TOGGLE_WAKE_WORD
+                        putExtra("enabled", true)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(i)
+                    } else {
+                        startService(i)
+                    }
+                } catch (_: Exception) {}
+            } else if (BubbleService.isServiceRunning) {
+                try {
+                    val i = Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_TOGGLE_WAKE_WORD
+                        putExtra("enabled", false)
+                    }
+                    startService(i)
+                } catch (_: Exception) {}
+            }
         }
 
         @JavascriptInterface
         fun isWakeWordEnabled(): Boolean {
             return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .getBoolean("wake_word_enabled", true)
+                .getBoolean("wake_word_enabled", false)
+        }
+
+        @JavascriptInterface
+        fun setWakeWordName(name: String): String {
+            val clean = name.trim().ifEmpty { "Hinata" }.take(28)
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putString("wake_word_name", clean).apply()
+            if (BubbleService.isServiceRunning) {
+                try {
+                    val i = Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_UPDATE_WAKE_NAME
+                        putExtra("wake_name", clean)
+                    }
+                    startService(i)
+                } catch (_: Exception) {}
+            }
+            return clean
+        }
+
+        @JavascriptInterface
+        fun getWakeWordName(): String {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
         }
 
         @JavascriptInterface
         fun isOwnerMode(): Boolean {
-            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .getBoolean("owner_mode", false)
+            return HinataMemoryDb.isCreatorUnlocked(this@MainActivity)
         }
 
         @JavascriptInterface
@@ -1064,6 +1140,158 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getWakeEngineStatus(): String {
+            val status = HinataWakeModelManager.getStatusJson(this@MainActivity)
+            val vm = HinataVoicePrintEngine.getStatusJson(this@MainActivity)
+            status.put("voiceMatchEnabled", vm.optBoolean("enabled", false))
+            status.put("voiceEnrolled", vm.optBoolean("enrolled", false))
+            status.put("sensitivity", vm.optString("sensitivity", "balanced"))
+            status.put("wakeEnabled", isWakeWordEnabled())
+            status.put("wakeName", getWakeWordName())
+            return status.toString()
+        }
+
+        @JavascriptInterface
+        fun downloadWakeModel(): Boolean {
+            HinataWakeModelManager.ensureModelDownloadedAsync(this@MainActivity) { pct, ready, err ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val safeErr = JSONObject.quote(err)
+                        webView.evaluateJavascript(
+                            "window.onWakeModelProgress && window.onWakeModelProgress($pct, $ready, $safeErr);",
+                            null
+                        )
+                    }
+                }
+                if (ready && BubbleService.isServiceRunning && isWakeWordEnabled()) {
+                    try {
+                        startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                            action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
+                        })
+                    } catch (_: Exception) {}
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun startVoiceEnrollmentSample(sampleIndex: Int): Boolean {
+            val hasMic = ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasMic) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                }
+                return false
+            }
+            if (BubbleService.isServiceRunning) {
+                try {
+                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_PAUSE_WAKE_FOR_ENROLL
+                    })
+                } catch (_: Exception) {}
+            }
+            return HinataVoicePrintEngine.startEnrollmentSample(
+                context = this@MainActivity,
+                sampleIndex = sampleIndex,
+                onLevel = { idx, lv ->
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "window.onVoiceEnrollLevel && window.onVoiceEnrollLevel($idx, $lv);",
+                            null
+                        )
+                    }
+                },
+                onComplete = { idx, ok, msg ->
+                    if (!isFinishing && !isDestroyed) {
+                        val safeMsg = JSONObject.quote(msg)
+                        webView.evaluateJavascript(
+                            "window.onVoiceEnrollSampleDone && window.onVoiceEnrollSampleDone($idx, $ok, $safeMsg);",
+                            null
+                        )
+                    }
+                    if (BubbleService.isServiceRunning) {
+                        try {
+                            startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                                action = BubbleService.ACTION_RESUME_WAKE_AFTER_ENROLL
+                            })
+                        } catch (_: Exception) {}
+                    }
+                }
+            )
+        }
+
+        @JavascriptInterface
+        fun saveEnrolledVoicePrint(): String {
+            val res = HinataVoicePrintEngine.saveEnrolledVoicePrint(this@MainActivity)
+            if (res.ok && BubbleService.isServiceRunning) {
+                try {
+                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
+                    })
+                } catch (_: Exception) {}
+            }
+            return JSONObject().apply {
+                put("ok", res.ok)
+                put("message", res.message)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun clearVoicePrint(): String {
+            HinataVoicePrintEngine.clearVoicePrint(this@MainActivity)
+            if (BubbleService.isServiceRunning) {
+                try {
+                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
+                    })
+                } catch (_: Exception) {}
+            }
+            return HinataVoicePrintEngine.getStatusJson(this@MainActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun getVoiceMatchStatus(): String {
+            val st = HinataVoicePrintEngine.getStatusJson(this@MainActivity)
+            val m = HinataWakeModelManager.getStatusJson(this@MainActivity)
+            st.put("modelReady", m.optBoolean("ready", false))
+            st.put("downloading", m.optBoolean("downloading", false))
+            st.put("percent", m.optInt("percent", 0))
+            return st.toString()
+        }
+
+        @JavascriptInterface
+        fun setVoiceMatchEnabled(enabled: Boolean): Boolean {
+            if (enabled && !HinataVoicePrintEngine.isEnrolled(this@MainActivity)) {
+                HinataVoicePrintEngine.setEnabled(this@MainActivity, false)
+                return false
+            }
+            HinataVoicePrintEngine.setEnabled(this@MainActivity, enabled)
+            if (BubbleService.isServiceRunning) {
+                try {
+                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
+                    })
+                } catch (_: Exception) {}
+            }
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun setVoiceMatchSensitivity(level: String): String {
+            val clean = HinataVoicePrintEngine.setSensitivity(this@MainActivity, level)
+            if (BubbleService.isServiceRunning) {
+                try {
+                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
+                    })
+                } catch (_: Exception) {}
+            }
+            return clean
+        }
+
+        @JavascriptInterface
         fun openAppByName(name: String): Boolean {
             val n = name.lowercase().trim()
             if (n.contains("setting") || n.contains("सेटिंग")) {
@@ -1097,6 +1325,271 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 false
             }
+        }
+
+        private fun ensureMemoryDb(): HinataMemoryDb {
+            return memoryDb ?: HinataMemoryDb(this@MainActivity).also { memoryDb = it }
+        }
+
+        @JavascriptInterface
+        fun getLiveClockContext(): String {
+            return try {
+                val now = Date()
+                val weekday = SimpleDateFormat("EEEE", Locale.US).format(now)
+                val dateStr = SimpleDateFormat("d MMM yyyy", Locale.US).format(now)
+                val time12 = SimpleDateFormat("hh:mm a", Locale.US).format(now)
+                val timeShort = SimpleDateFormat("h:mm a", Locale.US).format(now)
+                val time24 = SimpleDateFormat("HH:mm", Locale.US).format(now)
+                val isoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+                val mmdd = SimpleDateFormat("MM-dd", Locale.US).format(now)
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                val bucket = when (hour) {
+                    in 0..4 -> "Late Night"
+                    in 5..11 -> "Morning"
+                    in 12..16 -> "Afternoon"
+                    in 17..20 -> "Evening"
+                    else -> "Night"
+                }
+                val tag = "[LIVE_CLOCK: $weekday, $dateStr | $time12 ($time24) | $bucket]"
+                JSONObject().apply {
+                    put("tag", tag)
+                    put("weekday", weekday)
+                    put("date", dateStr)
+                    put("isoDate", isoDate)
+                    put("mmdd", mmdd)
+                    put("time12", time12)
+                    put("timeShort", timeShort)
+                    put("time24", time24)
+                    put("bucket", bucket)
+                    put("epochMs", now.time)
+                }.toString()
+            } catch (_: Exception) {
+                "{}"
+            }
+        }
+
+        @JavascriptInterface
+        fun verifyCreatorCode(code: String): Boolean {
+            return HinataMemoryDb.verifyAndUnlockCreator(this@MainActivity, code)
+        }
+
+        @JavascriptInterface
+        fun lockCreatorMode(): Boolean {
+            HinataMemoryDb.lockCreatorMode(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
+        fun getMemoryTierStats(): String {
+            return try {
+                val db = ensureMemoryDb()
+                val unlocked = HinataMemoryDb.isCreatorUnlocked(this@MainActivity)
+                JSONObject().apply {
+                    put("unlocked", unlocked)
+                    put("count", db.getTotalMemoryCount(unlocked))
+                    put("standardLimit", HinataMemoryDb.STANDARD_LIMIT)
+                    put("dbSizeKb", db.getDbSizeKb())
+                    put("vibe", getCreatorVibe())
+                    put("modelOverride", getCreatorModelOverride())
+                    put("lastLatencyMs", getLastApiLatencyMs())
+                }.toString()
+            } catch (_: Exception) {
+                "{}"
+            }
+        }
+
+        @JavascriptInterface
+        fun saveAutoMemory(
+            category: String,
+            title: String,
+            content: String,
+            eventDate: String,
+            keywords: String,
+            importance: Int,
+            isPrivate: Boolean
+        ): String {
+            return try {
+                val db = ensureMemoryDb()
+                val cleanDate = eventDate.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                val res = db.saveMemory(
+                    category = category,
+                    title = title,
+                    content = content,
+                    eventDate = cleanDate,
+                    keywords = keywords,
+                    importance = importance,
+                    isPrivate = isPrivate
+                )
+                val unlocked = HinataMemoryDb.isCreatorUnlocked(this@MainActivity)
+                JSONObject().apply {
+                    put("ok", res.first > 0L)
+                    put("id", res.first)
+                    put("inserted", res.second)
+                    put("count", db.getTotalMemoryCount(unlocked))
+                    put("standardLimit", HinataMemoryDb.STANDARD_LIMIT)
+                    put("unlocked", unlocked)
+                }.toString()
+            } catch (ex: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", ex.message ?: "Save failed")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun queryMemoriesForSettings(categoryFilter: String, searchQuery: String): String {
+            return try {
+                val db = ensureMemoryDb()
+                val unlocked = HinataMemoryDb.isCreatorUnlocked(this@MainActivity)
+                val limit = if (unlocked) 300 else HinataMemoryDb.STANDARD_LIMIT
+                val items = db.queryFilteredMemories(categoryFilter, searchQuery, limit)
+                val arr = JSONArray()
+                for (m in items) {
+                    arr.put(JSONObject().apply {
+                        put("id", m.id)
+                        put("category", m.category)
+                        put("title", m.title)
+                        put("content", m.content)
+                        put("eventDate", m.eventDate ?: "")
+                        put("keywords", m.keywords)
+                        put("importance", m.importance)
+                        put("isPrivate", m.isPrivate)
+                        put("createdAt", m.createdAt)
+                    })
+                }
+                JSONObject().apply {
+                    put("unlocked", unlocked)
+                    put("count", db.getTotalMemoryCount(unlocked))
+                    put("standardLimit", HinataMemoryDb.STANDARD_LIMIT)
+                    put("dbSizeKb", db.getDbSizeKb())
+                    put("lastLatencyMs", getLastApiLatencyMs())
+                    put("items", arr)
+                }.toString()
+            } catch (_: Exception) {
+                "{\"unlocked\":false,\"count\":0,\"standardLimit\":50,\"dbSizeKb\":0,\"lastLatencyMs\":0,\"items\":[]}"
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteMemoryById(id: Long): String {
+            return try {
+                val db = ensureMemoryDb()
+                val ok = db.deleteById(id)
+                val unlocked = HinataMemoryDb.isCreatorUnlocked(this@MainActivity)
+                JSONObject().apply {
+                    put("ok", ok)
+                    put("count", db.getTotalMemoryCount(unlocked))
+                }.toString()
+            } catch (_: Exception) {
+                "{\"ok\":false,\"count\":0}"
+            }
+        }
+
+        @JavascriptInterface
+        fun buildAiMemoryPromptContext(userQuery: String): String {
+            return try {
+                ensureMemoryDb().buildAiRecallContext(userQuery)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun exportMemoriesBackupJson(): String {
+            if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return JSONObject().apply {
+                    put("ok", false)
+                    put("error", "Creator access required")
+                }.toString()
+            }
+            return try {
+                ensureMemoryDb().exportBackupJson()
+            } catch (ex: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", ex.message ?: "Export failed")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun importMemoriesBackupJson(rawJson: String): String {
+            if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return JSONObject().apply {
+                    put("ok", false)
+                    put("error", "Creator access required")
+                }.toString()
+            }
+            return try {
+                ensureMemoryDb().importBackupJson(rawJson).toString()
+            } catch (ex: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", ex.message ?: "Import failed")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun setCreatorVibe(vibe: String): String {
+            if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) return "bestfriend"
+            val clean = when (vibe.trim().lowercase(Locale.US)) {
+                "playful", "witty" -> "playful"
+                "focused", "pro" -> "focused"
+                else -> "bestfriend"
+            }
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("creator_vibe_preset", clean)
+                .apply()
+            return clean
+        }
+
+        @JavascriptInterface
+        fun getCreatorVibe(): String {
+            if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) return "standard"
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getString("creator_vibe_preset", "bestfriend") ?: "bestfriend"
+        }
+
+        @JavascriptInterface
+        fun setCreatorModelOverride(model: String): String {
+            if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) return "auto"
+            val allowed = setOf(
+                "auto",
+                "gemini-3.8-flash",
+                "gemini-4-hydrogen",
+                "gemini-3.5-flash-lite",
+                "gemini-2.5-flash"
+            )
+            val clean = model.trim().takeIf { it in allowed } ?: "auto"
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("creator_model_override", clean)
+                .apply()
+            return clean
+        }
+
+        @JavascriptInterface
+        fun getCreatorModelOverride(): String {
+            if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) return "auto"
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getString("creator_model_override", "auto") ?: "auto"
+        }
+
+        @JavascriptInterface
+        fun setLastApiLatencyMs(ms: Long) {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putLong("last_api_latency_ms", ms.coerceAtLeast(0L))
+                .apply()
+        }
+
+        @JavascriptInterface
+        fun getLastApiLatencyMs(): Long {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getLong("last_api_latency_ms", 0L)
         }
     }
 
@@ -1179,12 +1672,22 @@ class MainActivity : AppCompatActivity() {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
                 return try {
+                    val accepts = fileChooserParams?.acceptTypes?.joinToString(",")?.lowercase().orEmpty()
+                    val wantsVrm = accepts.contains("vrm") || accepts.contains("gltf") || accepts.contains("octet-stream")
                     val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "*/*"
-                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf", "text/*"))
+                        putExtra(
+                            Intent.EXTRA_MIME_TYPES,
+                            if (wantsVrm) {
+                                arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream", "*/*")
+                            } else {
+                                arrayOf("image/*", "application/pdf", "text/*")
+                            }
+                        )
                     }
-                    fileChooserLauncher.launch(Intent.createChooser(intent, "Photo ya PDF chunein"))
+                    val title = if (wantsVrm) "3D VRM Avatar chunein (.vrm)" else "Photo ya PDF chunein"
+                    fileChooserLauncher.launch(Intent.createChooser(intent, title))
                     true
                 } catch (_: Exception) {
                     this@MainActivity.filePathCallback = null
@@ -1209,6 +1712,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isAppInForeground = false
+        if (isResumedForNotifier) {
+            isResumedForNotifier = false
+            HinataTaskNotifier.onActivityPaused("MainActivity")
+        } else {
+            HinataTaskNotifier.isMainForeground = false
+        }
         try {
             filePathCallback?.onReceiveValue(null)
         } catch (_: Exception) {}
@@ -1302,10 +1811,18 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isAppInForeground = true
+        if (!isResumedForNotifier) {
+            isResumedForNotifier = true
+            HinataTaskNotifier.onActivityResumed("MainActivity")
+        }
     }
 
     override fun onPause() {
         isAppInForeground = false
+        if (isResumedForNotifier) {
+            isResumedForNotifier = false
+            HinataTaskNotifier.onActivityPaused("MainActivity")
+        }
         super.onPause()
     }
 

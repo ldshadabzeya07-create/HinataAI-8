@@ -90,6 +90,7 @@
             android:taskAffinity=""
             android:launchMode="singleInstance"
             android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
 
         <activity

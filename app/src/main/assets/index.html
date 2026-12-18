@@ -204,8 +204,33 @@
     }
     .hinata-hd-portrait {
       animation: hinataBreathe 4.5s ease-in-out infinite;
-      will-change: transform;
-      transition: filter 0.25s ease;
+      will-change: transform, opacity, filter;
+      transition: filter 0.28s ease, opacity 0.28s ease, transform 0.35s ease;
+    }
+    .hinata-3d-active .hinata-hd-portrait {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+    .hinata-3d-active {
+      background-color: rgba(11, 12, 14, 0.36) !important;
+    }
+    .hinata-3d-slot-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+      border-radius: 9999px;
+      z-index: 6;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .avatar-shy .hinata-hd-portrait {
+      filter: drop-shadow(0 0 16px rgba(244, 114, 182, 0.45)) saturate(1.1);
+      transform: rotate(3deg) scale(1.02);
+    }
+    .avatar-wave .hinata-hd-portrait {
+      filter: drop-shadow(0 0 16px rgba(251, 191, 36, 0.5)) brightness(1.05);
+      transform: translate3d(0, -4px, 0) scale(1.03);
     }
     .hinata-lip-reactive {
       will-change: transform;
@@ -379,72 +404,27 @@
     <!-- Surface B: Finger-Following Left Swipe Drawer (NO Close Button!) -->
     <aside id="historyDrawer" aria-hidden="true" class="absolute inset-y-0 left-0 z-40 w-[82%] max-w-[320px] flex flex-col shadow-2xl select-none">
       <!-- Drawer Header -->
-      <div class="px-5 pt-5 pb-3.5 border-b border-[var(--border-drawer)] flex items-center justify-between">
-        <div>
-          <div class="text-[18px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight">Hinata</div>
-          <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">OLED Assistant • v33</div>
-        </div>
+      <div class="px-5 pt-6 pb-4 border-b border-[var(--border-drawer)] flex items-center justify-between shrink-0">
+        <div id="drawerHinataTitle" class="text-[20px] font-semibold tracking-tight text-[var(--text-primary)] leading-none cursor-pointer">Hinata</div>
         <span class="w-2 h-2 rounded-full bg-[#34A853]"></span>
       </div>
 
-      <!-- Quick Tools -->
-      <div class="px-3 pt-3 pb-2 space-y-1">
-        <div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Quick Tools</div>
-
-        <button id="drawerCameraBtn" type="button" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#16181D] text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer text-left">
-          <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
-          <span>Camera Vision</span>
-        </button>
-
-        <div>
-          <button id="drawerMusicBtn" type="button" class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:bg-[#16181D] text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer text-left">
-            <span class="flex items-center gap-3">
-              <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
-              <span>Local Music &amp; Sleep Timer</span>
-            </span>
-            <svg class="w-3.5 h-3.5 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-          </button>
-          <div id="drawerMusicTray" class="hidden pl-9 pr-2 py-1.5 flex flex-wrap gap-1.5">
-            <button type="button" data-drawer-music="play" class="px-2.5 py-1 rounded-lg bg-[#16181D] border border-[var(--border-subtle)] text-[11px] text-[var(--text-primary)] cursor-pointer">Play Random</button>
-            <button type="button" data-drawer-music="sleep15" class="px-2.5 py-1 rounded-lg bg-[#16181D] border border-[var(--border-subtle)] text-[11px] text-[var(--accent-soft)] cursor-pointer">15m Timer</button>
-            <button type="button" data-drawer-music="sleep30" class="px-2.5 py-1 rounded-lg bg-[#16181D] border border-[var(--border-subtle)] text-[11px] text-[var(--accent-soft)] cursor-pointer">30m Timer</button>
-            <button type="button" data-drawer-music="stop" class="px-2.5 py-1 rounded-lg bg-[#16181D] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] cursor-pointer">Stop</button>
-          </div>
-        </div>
-
-        <button id="drawerDocBtn" type="button" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#16181D] text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer text-left">
-          <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-          <span>PDF / Notes Reader</span>
-        </button>
-
-        <div>
-          <button id="drawerRoutinesBtn" type="button" class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:bg-[#16181D] text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer text-left">
-            <span class="flex items-center gap-3">
-              <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
-              <span>Routines</span>
-            </span>
-            <svg class="w-3.5 h-3.5 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-          </button>
-          <div id="drawerRoutineTray" class="hidden pl-9 pr-2 py-1.5 flex flex-wrap gap-1.5">
-            <button type="button" data-drawer-routine="Good Night" class="px-2.5 py-1 rounded-lg bg-[#16181D] border border-[var(--border-subtle)] text-[11px] text-[var(--text-primary)] cursor-pointer">Good Night</button>
-            <button type="button" data-drawer-routine="Focus Mode" class="px-2.5 py-1 rounded-lg bg-[#16181D] border border-[var(--border-subtle)] text-[11px] text-[var(--text-primary)] cursor-pointer">Focus Mode</button>
-          </div>
-        </div>
-
-        <button id="drawerNewChatBtn" type="button" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#16181D] text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer text-left">
-          <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-          <span>New Chat</span>
+      <!-- Single Sleek Quick Action -->
+      <div class="px-3.5 pt-3.5 pb-1.5 shrink-0">
+        <button id="drawerAttachBtn" type="button" class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-[#16181D]/65 hover:bg-[#16181D] border border-[var(--border-subtle)]/70 text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer text-left">
+          <svg class="w-[18px] h-[18px] text-[var(--accent-soft)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          <span class="truncate">Attach File / PDF</span>
         </button>
       </div>
 
-      <div class="mx-4 my-1.5 border-t border-[var(--border-drawer)]"></div>
-      <div class="px-5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Recent Chats</div>
+      <div class="mx-4 my-2 border-t border-[var(--border-drawer)] shrink-0"></div>
+      <div class="px-5 pt-0.5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] shrink-0">Recent Chats</div>
 
-      <!-- Saved / Recent Chats -->
-      <div id="sessionList" class="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1.5"></div>
+      <!-- Saved / Recent Chats (Prominent & Spacious) -->
+      <div id="sessionList" class="flex-1 min-h-0 overflow-y-auto px-3.5 pb-6 space-y-2"></div>
 
       <!-- Bottom Sticky Footer Bar -->
-      <div class="px-4 py-3 border-t border-[var(--border-drawer)] flex items-center justify-between gap-3 bg-[var(--bg-drawer)]">
+      <div class="px-4 py-3.5 border-t border-[var(--border-drawer)] flex items-center justify-between gap-3 bg-[var(--bg-drawer)] shrink-0">
         <button id="settingsIconBtn" type="button" aria-label="Settings" class="w-10 h-10 rounded-full bg-[#16181D] hover:bg-[#1C1F26] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">
           <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </button>
@@ -485,7 +465,7 @@
           </span>
         </button>
 
-        <button id="quickCameraBtn" type="button" class="w-9 h-9 rounded-full hover:bg-[#16181D] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" aria-label="Third-Eye Camera Vision" title="Third-Eye Camera Vision">
+        <button id="quickCameraBtn" type="button" class="w-9 h-9 rounded-full hover:bg-[#16181D] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" aria-label="Hinata Camera" title="Hinata Camera">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
         </button>
       </header>
@@ -538,14 +518,11 @@
         <button id="clearAttachBtn" type="button" class="shrink-0 w-5 h-5 rounded-full bg-[#262932] text-[var(--text-secondary)] hover:text-white flex items-center justify-center cursor-pointer">✕</button>
       </div>
 
-      <!-- Bottom Floating Rounded-Pill Input Bar: Attach, Text ("Ask Hinata..."), Mic, Send -->
+      <!-- Bottom Floating Rounded-Pill Input Bar: Text ("Ask Hinata..."), Mic, Send -->
       <form id="chatForm" class="shrink-0 w-full px-3 pt-1.5 pb-3 bg-gradient-to-t from-[var(--bg-app)] via-[var(--bg-app)] to-transparent">
         <input id="fileAttachInput" type="file" accept=".txt,.md,.csv,.json,.html,.pdf,.doc,.docx,.xlsx,.png,.jpg,.jpeg,.webp,text/*,image/*" class="hidden" />
-        <div class="oled-pill-input flex items-center gap-1.5 px-2 py-1.5">
-          <button id="attachFileBtn" type="button" title="Attach file or PDF" aria-label="Attach File" class="shrink-0 w-9 h-9 rounded-full hover:bg-[#1C1F26] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer">
-            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
-          </button>
-          <input id="chatInput" type="text" placeholder="Ask Hinata..." class="min-w-0 flex-1 bg-transparent px-1.5 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#9AA0A6] focus:outline-none" />
+        <div class="oled-pill-input flex items-center gap-1.5 pl-3.5 pr-2 py-1.5">
+          <input id="chatInput" type="text" placeholder="Ask Hinata..." class="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#9AA0A6] focus:outline-none" />
           <button id="micBtn" type="button" title="Voice Talk with Hinata" aria-label="Voice Input" class="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer">
             <span class="mic-energy-ring"></span>
             <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
@@ -555,8 +532,9 @@
               <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
             </span>
           </button>
-          <button type="submit" aria-label="Send" class="shrink-0 w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#5A95F5] text-white flex items-center justify-center cursor-pointer shadow-sm">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12l7-7 7 7M12 5v14"/></svg>
+          <button id="sendOrStopBtn" type="button" aria-label="Send" title="Send" class="shrink-0 w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#5A95F5] text-white flex items-center justify-center cursor-pointer shadow-sm transition-colors">
+            <svg id="sendIconSvg" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12l7-7 7 7M12 5v14"/></svg>
+            <svg id="stopIconSvg" class="hidden w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
           </button>
         </div>
       </form>
@@ -626,7 +604,7 @@
               <button type="button" data-open-subpage="voice" class="oled-row">
                 <span class="flex items-center gap-3 min-w-0">
                   <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
-                  <span class="text-[14px] font-medium truncate">Voice &amp; Audio</span>
+                  <span class="text-[14px] font-medium truncate">Voice, Audio &amp; 3D Avatar</span>
                 </span>
                 <span class="flex items-center gap-2 shrink-0">
                   <span id="settingsVoiceSummary" class="text-xs text-[var(--text-secondary)]">Aoede Studio</span>
@@ -680,17 +658,59 @@
               </button>
             </div>
             <div class="oled-row">
-              <div>
-                <div class="text-[14px] font-medium">Hands-Free Wake Word ("Hinata")</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Voice trigger over apps</div>
+              <div class="min-w-0 pr-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-[14px] font-medium">Hands-Free Wake Word</span>
+                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Offline Engine</span>
+                </div>
+                <div id="wakeWordSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">OFF by default (mic stays off until tapped)</div>
               </div>
-              <button id="wakeWordSwitch" type="button" role="switch" aria-checked="true" class="hinata-switch" aria-label="Toggle Wake Word">
+              <button id="wakeWordSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Wake Word">
                 <span class="hinata-switch-knob"></span>
               </button>
             </div>
+            <div class="p-4 border-t border-[var(--border-subtle)] space-y-2.5">
+              <label for="wakeNameInput" class="block text-[11px] font-medium text-[var(--text-secondary)]">Wake Name (updates offline Vosk grammar)</label>
+              <div class="flex items-center gap-2">
+                <input id="wakeNameInput" type="text" maxlength="28" value="Hinata" placeholder="Hinata" class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
+                <button id="saveWakeNameBtn" type="button" class="oled-btn-primary shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Save</button>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span id="wakeNameSavedMsg" class="hidden text-[11px] text-[#34A853]"></span>
+                <button id="downloadWakeModelBtn" type="button" class="hidden text-[11px] font-medium text-[var(--accent-soft)] hover:underline cursor-pointer">Download Offline Model (~36MB)</button>
+              </div>
+            </div>
           </div>
+
+          <!-- Owner Voice Match ("Only My Voice") -->
+          <div class="oled-card overflow-hidden">
+            <div class="oled-row">
+              <div class="min-w-0 pr-2">
+                <div class="text-[14px] font-medium">Only My Voice (Voice Match)</div>
+                <div id="voiceMatchStatusText" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Activates only on your voice</div>
+              </div>
+              <button id="voiceMatchSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Only My Voice">
+                <span class="hinata-switch-knob"></span>
+              </button>
+            </div>
+            <div class="p-4 border-t border-[var(--border-subtle)] space-y-3">
+              <div>
+                <div class="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">Voice Match Sensitivity</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button type="button" data-vm-sens="relaxed" class="vm-sens-btn oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Relaxed</button>
+                  <button type="button" data-vm-sens="balanced" class="vm-sens-btn oled-btn-primary py-2 rounded-xl text-[11px] font-medium cursor-pointer">Balanced</button>
+                  <button type="button" data-vm-sens="strict" class="vm-sens-btn oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Strict</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="trainVoiceBtn" type="button" class="oled-btn-primary flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold cursor-pointer">Train My Voice (3x)</button>
+                <button id="resetVoicePrintBtn" type="button" class="hidden oled-btn-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Reset</button>
+              </div>
+            </div>
+          </div>
+
           <p class="px-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-            Floating Bubble aur "Hinata" wake word saath mein kaam karte hain — kisi bhi app mein tap ya voice se instant help, aur games mein automatic 5s hide.
+            Floating Bubble aur Hands-Free Wake Word alag-alag kaam karte hain. Wake Word ON karne par offline Vosk bina YouTube/Reels ko disturb kiye sunta hai — aur "Only My Voice" sirf aapki awaaz par trigger karta hai.
           </p>
           <div class="oled-card p-3 flex gap-2">
             <button id="startBubbleBtn" type="button" class="oled-btn-primary flex-1 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Turn ON</button>
@@ -699,8 +719,32 @@
           </div>
         </section>
 
-        <!-- SUB-PAGE 2: Voice & Audio -->
+        <!-- SUB-PAGE 2: Voice, Audio & 3D Avatar -->
         <section id="subpage-voice" class="hidden settings-subpage space-y-4">
+          <div class="oled-card overflow-hidden">
+            <div class="oled-row">
+              <div class="min-w-0 pr-2">
+                <div class="text-[14px] font-medium">3D Live Avatar Mode</div>
+                <div id="avatar3dStatusText" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">2K HD X-Suit active (VRM optional)</div>
+              </div>
+              <button id="avatar3dSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle 3D Live Avatar Mode">
+                <span class="hinata-switch-knob"></span>
+              </button>
+            </div>
+            <div class="p-4 border-t border-[var(--border-subtle)] space-y-2.5">
+              <div class="flex gap-2">
+                <button id="importVrmBtn" type="button" class="oled-btn-primary flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold cursor-pointer">Import Custom 3D Avatar (.vrm)</button>
+                <button id="clearVrmBtn" type="button" class="hidden oled-btn-muted px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">2K HD</button>
+              </div>
+              <input id="vrmFileInput" type="file" accept=".vrm,.glb,model/gltf-binary,application/octet-stream" class="hidden" />
+              <div class="grid grid-cols-3 gap-2 pt-0.5">
+                <button id="previewWaveBtn" type="button" class="oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Wave</button>
+                <button id="previewShyBtn" type="button" class="oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Shy Smile</button>
+                <button id="previewHairTuckBtn" type="button" class="oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Hair Tuck</button>
+              </div>
+            </div>
+          </div>
+
           <div class="oled-card p-4 space-y-3">
             <div class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Voice Engine</div>
             <div class="grid grid-cols-2 gap-2">
@@ -754,22 +798,97 @@
 
         <!-- SUB-PAGE 4: Memory & Moments -->
         <section id="subpage-memory" class="hidden settings-subpage space-y-4">
-          <div class="oled-card p-4 space-y-4">
-            <div>
-              <label for="birthdayInput" class="block text-xs text-[var(--text-secondary)] mb-1.5">Birthday</label>
-              <div class="flex gap-2">
-                <input id="birthdayInput" type="date" class="oled-input flex-1 px-3 py-2 text-xs" />
-                <button id="saveBdayBtn" type="button" class="oled-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">Save</button>
+          <!-- Tier Status Card -->
+          <div class="oled-card p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div id="memoryTierBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1C1F26] border border-[#262932] text-[11px] font-semibold text-[#F1F3F5]">Smart Memory Active • 0 / 50</div>
+                <div id="memoryTierHint" class="text-[11px] text-[var(--text-secondary)] mt-1">Auto-learns important facts, happy moments &amp; dates</div>
+              </div>
+              <button id="memoryCreatorLockBtn" type="button" class="hidden shrink-0 px-3 py-1.5 rounded-xl bg-[#1C1F26] border border-[#262932] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-white cursor-pointer">Lock</button>
+            </div>
+          </div>
+
+          <!-- Search & Category Filter Card -->
+          <div class="oled-card p-4 space-y-3">
+            <input id="memorySearchInput" type="search" placeholder="Search memories, dates, tasks..." class="oled-input w-full px-3 py-2 text-xs" />
+            <div id="memoryFilterTabs" class="flex flex-wrap gap-1.5">
+              <button type="button" data-mem-cat="ALL" class="mem-filter-btn px-2.5 py-1 rounded-lg bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer">All</button>
+              <button type="button" data-mem-cat="HAPPY_MOMENT" class="mem-filter-btn px-2.5 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Happy Moments</button>
+              <button type="button" data-mem-cat="IMPORTANT_DATE" class="mem-filter-btn px-2.5 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Dates</button>
+              <button type="button" data-mem-cat="PERSONAL_WORK" class="mem-filter-btn px-2.5 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Personal &amp; Work</button>
+              <button id="memoryTabPrivate" type="button" data-mem-cat="PRIVATE" class="hidden mem-filter-btn px-2.5 py-1 rounded-lg bg-[#1C1F26] text-[#FBBF24] border border-[#FBBF24]/25 text-[11px] font-semibold cursor-pointer">Private Vault</button>
+            </div>
+
+            <div class="pt-1 border-t border-[var(--border-subtle)] space-y-3">
+              <div>
+                <label for="birthdayInput" class="block text-xs text-[var(--text-secondary)] mb-1.5">Birthday</label>
+                <div class="flex gap-2">
+                  <input id="birthdayInput" type="date" class="oled-input flex-1 px-3 py-2 text-xs" />
+                  <button id="saveBdayBtn" type="button" class="oled-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">Save</button>
+                </div>
+              </div>
+              <div>
+                <label for="momentInput" class="block text-xs text-[var(--text-secondary)] mb-1.5">Add Moment / Note</label>
+                <div class="flex gap-2">
+                  <input id="momentInput" type="text" placeholder="e.g., Aaj ka milestone..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
+                  <button id="addMomentBtn" type="button" class="oled-btn-primary shrink-0 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">Add</button>
+                </div>
+                <label id="momentPrivateWrap" class="hidden mt-2 inline-flex items-center gap-2 text-[11px] text-[#FBBF24] cursor-pointer select-none">
+                  <input id="momentPrivateChk" type="checkbox" class="accent-[#FBBF24] rounded" />
+                  <span>Save inside Private Vault (Hidden unless unlocked)</span>
+                </label>
               </div>
             </div>
-            <div>
-              <label for="momentInput" class="block text-xs text-[var(--text-secondary)] mb-1.5">Add Moment</label>
-              <div class="flex gap-2">
-                <input id="momentInput" type="text" placeholder="e.g., Aaj ka milestone..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
-                <button id="addMomentBtn" type="button" class="oled-btn-primary shrink-0 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">Add</button>
+
+            <div id="momentsList" class="space-y-2 max-h-72 overflow-y-auto pt-1"></div>
+          </div>
+
+          <!-- Discreet Creator Access Card (Locked State Only) -->
+          <div id="memoryCreatorAccessCard" class="oled-card p-4 space-y-2.5">
+            <div class="text-xs font-medium text-[var(--text-secondary)]">Creator Access</div>
+            <div class="flex items-center gap-2">
+              <input id="creatorAccessInput" type="password" placeholder="Enter access code..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
+              <button id="creatorAccessBtn" type="button" class="oled-btn-muted shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Unlock</button>
+            </div>
+            <div id="creatorAccessErr" class="hidden text-[11px] text-[#F87171]"></div>
+          </div>
+
+          <!-- Creator Pro Controls Panel (Visible ONLY When Unlocked) -->
+          <div id="creatorProPanel" class="hidden oled-card p-4 space-y-4 border border-[#22D3EE]/30">
+            <div class="text-[13px] font-semibold text-[#67E8F9]">Creator Pro Controls</div>
+
+            <div class="space-y-1.5">
+              <div class="text-[11px] text-[var(--text-secondary)] font-medium">Persona / Vibe Tuner</div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" data-vibe="bestfriend" class="creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer">Best-Friend Sync</button>
+                <button type="button" data-vibe="playful" class="creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Playful &amp; Witty</button>
+                <button type="button" data-vibe="focused" class="creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Focused Pro</button>
               </div>
             </div>
-            <div id="momentsList" class="space-y-1.5 max-h-64 overflow-y-auto"></div>
+
+            <div class="space-y-1.5">
+              <label for="creatorModelSelect" class="block text-[11px] text-[var(--text-secondary)] font-medium">AI Model Override</label>
+              <select id="creatorModelSelect" class="oled-input w-full px-3 py-2 text-xs bg-[#0B0C0E]">
+                <option value="auto">Auto Best</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+              </select>
+            </div>
+
+            <div class="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
+              <div class="text-[11px] text-[var(--text-secondary)] font-medium">Memory &amp; Latency Inspector</div>
+              <div id="creatorInspectorStats" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#E2E8F0]">Memories: 0 • DB: 0 KB • Latency: -- ms</div>
+            </div>
+
+            <div class="flex gap-2 pt-1">
+              <button id="exportMemoriesBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] border border-[#262932] hover:bg-[#242832] text-xs font-semibold text-[#F1F3F5] cursor-pointer">Export Backup (JSON)</button>
+              <button id="importMemoriesBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] border border-[#262932] hover:bg-[#242832] text-xs font-semibold text-[#F1F3F5] cursor-pointer">Import Backup (JSON)</button>
+              <input id="importMemoriesFile" type="file" accept=".json,application/json" class="hidden" />
+            </div>
+            <div id="creatorBackupStatus" class="hidden text-[11px] text-[#6EE7B7]"></div>
           </div>
         </section>
 
@@ -908,6 +1027,53 @@
       </div>
     </div>
 
+    <!-- Owner Voice Match 3-Sample Enrollment Modal -->
+    <div id="voiceMatchModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="oled-card w-full max-w-[330px] p-5 shadow-2xl space-y-4 text-center">
+        <div class="flex items-center justify-between">
+          <div class="text-sm font-semibold text-[var(--text-primary)]">Train My Voice</div>
+          <button id="closeVoiceModalBtn" type="button" aria-label="Close" class="w-7 h-7 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] hover:text-white text-xs flex items-center justify-center cursor-pointer">✕</button>
+        </div>
+
+        <div class="flex items-center justify-center gap-2">
+          <span id="vmStep1" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#4285F4]/20 text-[#8AB4F8] border border-[#4285F4]/40">1/3</span>
+          <span id="vmStep2" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1C1F26] text-[var(--text-secondary)] border border-[var(--border-subtle)]">2/3</span>
+          <span id="vmStep3" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1C1F26] text-[var(--text-secondary)] border border-[var(--border-subtle)]">3/3</span>
+        </div>
+
+        <div class="flex flex-col items-center py-2">
+          <div id="vmLevelRing" class="w-20 h-20 rounded-full bg-[#13151A] border-2 border-[#4285F4]/45 flex items-center justify-center transition-transform duration-100">
+            <svg class="w-8 h-8 text-[#8AB4F8]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8"/></svg>
+          </div>
+          <div class="w-full h-1.5 bg-[#1C1F26] rounded-full overflow-hidden mt-3">
+            <div id="vmLevelBar" class="h-full w-0 bg-gradient-to-r from-[#4285F4] to-[#22D3EE] transition-all duration-75"></div>
+          </div>
+        </div>
+
+        <div id="vmPromptText" class="text-xs text-[var(--text-primary)] leading-relaxed">
+          Tap Record &amp; say <strong id="vmWakeWordLabel" class="text-[#8AB4F8]">"Hinata"</strong> clearly (Sample 1/3)
+        </div>
+        <div id="vmFeedbackText" class="text-[11px] text-[var(--text-secondary)] min-h-[16px]"></div>
+
+        <button id="vmRecordSampleBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
+          Record Sample 1/3
+        </button>
+      </div>
+    </div>
+
+    <!-- Discreet Creator Access Modal (5-Tap Unlock) -->
+    <div id="creatorUnlockModal" class="hidden absolute inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-5">
+      <div class="oled-card w-full max-w-xs p-5 space-y-3.5 border border-[#262932]">
+        <div class="flex items-center justify-between">
+          <div class="text-sm font-semibold text-[var(--text-primary)]">Creator Access</div>
+          <button id="creatorModalCancelBtn" type="button" aria-label="Close" class="w-7 h-7 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] hover:text-white text-xs flex items-center justify-center cursor-pointer">✕</button>
+        </div>
+        <input id="creatorModalInput" type="password" placeholder="Enter access code..." class="oled-input w-full px-3 py-2.5 text-xs" />
+        <div id="creatorModalErr" class="hidden text-[11px] text-[#F87171]"></div>
+        <button id="creatorModalUnlockBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Unlock</button>
+      </div>
+    </div>
+
     <!-- 3D Pop-Out Voice Stage with Gold-Cyan Ring, Shimmer & Live Butterflies -->
     <div id="hinataStage3D" class="stage-hidden absolute inset-0 z-40 flex flex-col justify-between px-3 pt-2 pb-3 backdrop-blur-md">
       <div id="hinataCard3D" class="relative w-full h-[70dvh] bg-transparent flex flex-col">
@@ -920,7 +1086,7 @@
           <div class="relative w-60 h-60 flex items-center justify-center">
             <span class="hinata-halo-ring-soft"></span>
             <span class="hinata-halo-ring" style="inset:-5px;"></span>
-            <div class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
+            <div id="stagePortraitSlot" data-3d-slot="stage" class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
               <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Hinata AI" class="hinata-hd-portrait w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 18%;" />
               <img id="stageImgSpeak" src="hinata_avatar_hd.png" alt="Hinata Speaking" class="hidden opacity-0" />
               <img id="stageImgThink" src="hinata_avatar_hd.png" alt="Hinata Thinking" class="hidden opacity-0" />
@@ -1009,12 +1175,67 @@
       updateMoodButtons();
     });
 
+    const CREATOR_CODE_SHA256 = '5d929a02cd3c6506198007d9025c369c4905411023aa3a520c2d91ee3a1d7196';
+    const CREATOR_SIG_KEY = 'hinata_creator_sig_v38';
+    const HINATA_SESSION_START_MS = Date.now();
+
+    function sha256HexSync(str) {
+      const bytes = [];
+      const raw = unescape(encodeURIComponent(String(str || '')));
+      for (let i = 0; i < raw.length; i++) bytes.push(raw.charCodeAt(i) & 0xff);
+      const K = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+      ];
+      let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+      const bitLen = bytes.length * 8;
+      bytes.push(0x80);
+      while ((bytes.length % 64) !== 56) bytes.push(0);
+      const hi = Math.floor(bitLen / 0x100000000);
+      const lo = bitLen >>> 0;
+      bytes.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
+      bytes.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
+      const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+      const w = new Array(64);
+      for (let i = 0; i < bytes.length; i += 64) {
+        for (let t = 0; t < 16; t++) {
+          w[t] = ((bytes[i + t * 4] << 24) | (bytes[i + t * 4 + 1] << 16) | (bytes[i + t * 4 + 2] << 8) | bytes[i + t * 4 + 3]) >>> 0;
+        }
+        for (let t = 16; t < 64; t++) {
+          const s0 = rotr(7, w[t - 15]) ^ rotr(18, w[t - 15]) ^ (w[t - 15] >>> 3);
+          const s1 = rotr(17, w[t - 2]) ^ rotr(19, w[t - 2]) ^ (w[t - 2] >>> 10);
+          w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+        }
+        let [a, b, c, d, e, f, g, h] = H;
+        for (let t = 0; t < 64; t++) {
+          const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+          const ch = (e & f) ^ ((~e) & g);
+          const t1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+          const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const t2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + t1) >>> 0;
+          d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        H = H.map((hv, idx) => (hv + [a, b, c, d, e, f, g, h][idx]) >>> 0);
+      }
+      return H.map(x => ('00000000' + x.toString(16)).slice(-8)).join('');
+    }
+
     let ownerUnlocked = false;
 
     try {
-      ownerUnlocked = localStorage.getItem(OWNER_KEY) === '1' ||
-        (window.AndroidBridge && typeof window.AndroidBridge.isOwnerMode === 'function' && window.AndroidBridge.isOwnerMode());
-      if (ownerUnlocked) localStorage.setItem(OWNER_KEY, '1');
+      if (window.AndroidBridge && typeof window.AndroidBridge.isOwnerMode === 'function') {
+        ownerUnlocked = Boolean(window.AndroidBridge.isOwnerMode());
+      } else {
+        ownerUnlocked = localStorage.getItem(CREATOR_SIG_KEY) === CREATOR_CODE_SHA256;
+      }
     } catch (e) {}
 
     const settingsIconBtn = document.getElementById('settingsIconBtn');
@@ -1033,7 +1254,7 @@
       api: 'API Key & AI Engine',
       memory: 'Memory & Moments',
       bubble: 'Floating Bubble & Wake Word',
-      voice: 'Voice & Audio',
+      voice: 'Voice & 3D Avatar',
       permissions: 'Permissions & Accessibility',
       theme: 'Theme',
       privacy: 'Privacy & Call Guard'
@@ -1052,6 +1273,8 @@
       });
       if (settingsHeaderTitle) settingsHeaderTitle.textContent = SUBPAGE_TITLES[subId];
       if (settingsScrollArea) settingsScrollArea.scrollTop = 0;
+      if (subId === 'bubble' && typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
+      if (subId === 'memory' && typeof refreshMemoryPage === 'function') refreshMemoryPage();
     }
 
     function closeSettingsSubpage() {
@@ -1076,12 +1299,12 @@
     function refreshSettingsSummaries() {
       if (settingsApiStatus) settingsApiStatus.textContent = savedApiKey ? 'Connected' : 'Setup';
       if (settingsVoiceSummary) settingsVoiceSummary.textContent = voiceMode === 'device' ? 'Device Voice' : 'Aoede Studio';
-      if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'LD Sir' : 'Optional';
+      if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'Creator' : 'Optional';
       try {
         if (settingsBubbleSummary) {
           if (window.AndroidBridge && typeof window.AndroidBridge.hasOverlayPermission === 'function') {
             const ov = window.AndroidBridge.hasOverlayPermission();
-            const ww = typeof window.AndroidBridge.isWakeWordEnabled === 'function' ? window.AndroidBridge.isWakeWordEnabled() : true;
+            const ww = typeof window.AndroidBridge.isWakeWordEnabled === 'function' ? window.AndroidBridge.isWakeWordEnabled() : false;
             settingsBubbleSummary.textContent = !ov ? 'Setup' : (ww ? 'ON' : 'Bubble Only');
           } else {
             settingsBubbleSummary.textContent = 'APK Only';
@@ -1222,6 +1445,8 @@
         b.classList.toggle('text-[var(--text-secondary)]', !active);
         b.classList.toggle('font-medium', !active);
       });
+      if (typeof Hinata3DAnimator !== 'undefined') Hinata3DAnimator.refreshMount();
+      if (typeof HinataButterflyCanvas !== 'undefined') HinataButterflyCanvas.refresh();
     }
 
     settingsIconBtn.addEventListener('click', () => {
@@ -1318,6 +1543,10 @@
     }
 
     window.handleAndroidBack = function() {
+      if (creatorUnlockModal && !creatorUnlockModal.classList.contains('hidden')) {
+        closeCreatorUnlockModal();
+        return true;
+      }
       if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) {
         closeHinataStage3D();
         return true;
@@ -1345,51 +1574,144 @@
 
     function applyOwnerUI() {
       bottomNav.classList.toggle('hidden', !ownerUnlocked);
-      ownerLockBtn.classList.toggle('hidden', !ownerUnlocked);
-      moodRow.classList.toggle('hidden', !ownerUnlocked);
-      ownerPinInput.classList.toggle('hidden', ownerUnlocked);
-      ownerUnlockBtn.classList.toggle('hidden', ownerUnlocked);
-      ownerBadge.textContent = ownerUnlocked ? 'LD Sir Mode' : 'Normal Mode';
-      ownerBadge.className = ownerUnlocked
-        ? 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold'
-        : 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-semibold';
-      try {
-        if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) {
-          window.AndroidBridge.setOwnerMode(ownerUnlocked);
-        }
-      } catch (e) {}
+      if (ownerLockBtn) ownerLockBtn.classList.toggle('hidden', !ownerUnlocked);
+      if (moodRow) moodRow.classList.toggle('hidden', !ownerUnlocked);
+      if (ownerPinInput) ownerPinInput.classList.toggle('hidden', ownerUnlocked);
+      if (ownerUnlockBtn) ownerUnlockBtn.classList.toggle('hidden', ownerUnlocked);
+      if (ownerBadge) {
+        ownerBadge.textContent = ownerUnlocked ? 'Creator Mode' : 'Normal Mode';
+        ownerBadge.className = ownerUnlocked
+          ? 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold'
+          : 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-semibold';
+      }
       updateModeLabel();
       refreshSettingsSummaries();
+      if (typeof refreshMemoryPage === 'function') refreshMemoryPage();
     }
 
     function updateModeLabel() {
       modeSubtitle.textContent = savedApiKey
-        ? (ownerUnlocked ? 'LD Sir • Live Gemini AI' : 'Live Gemini AI')
-        : (ownerUnlocked ? 'LD Sir • Offline Mode' : 'Personal AI Assistant');
+        ? (ownerUnlocked ? 'Creator Mode • Live AI' : 'Live Gemini AI')
+        : (ownerUnlocked ? 'Creator Mode • Offline' : 'Personal AI Assistant');
     }
 
-    ownerUnlockBtn.addEventListener('click', () => {
-      if (ownerPinInput.value.trim() === 'LD50K') {
-        ownerUnlocked = true;
-        ownerPinInput.value = '';
-        try { localStorage.setItem(OWNER_KEY, '1'); if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) window.AndroidBridge.setOwnerMode(true); } catch (e) {}
-        applyOwnerUI();
-        openTab('Hinata');
-        addBubble('Hinata', 'Ji <strong>LD Sir</strong>! Private Mode turant unlock ho gaya hai.');
-      } else {
-        ownerBadge.textContent = 'Wrong Code';
-      }
-    });
+    function unlockCreatorWithCode(rawCode) {
+      const normalized = String(rawCode || '').trim().toUpperCase();
+      if (!normalized) return false;
+      let ok = sha256HexSync(normalized) === CREATOR_CODE_SHA256;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.verifyCreatorCode === 'function') {
+          ok = Boolean(window.AndroidBridge.verifyCreatorCode(normalized)) && ok;
+        }
+      } catch (e) {}
+      if (!ok) return false;
+      ownerUnlocked = true;
+      try {
+        localStorage.setItem(CREATOR_SIG_KEY, CREATOR_CODE_SHA256);
+        localStorage.removeItem(OWNER_KEY);
+      } catch (e) {}
+      applyOwnerUI();
+      return true;
+    }
 
-    ownerLockBtn.addEventListener('click', () => {
+    function lockCreatorAccess() {
       ownerUnlocked = false;
       hinataMood = 'bestfriend';
-      try { localStorage.removeItem(OWNER_KEY); localStorage.setItem(MOOD_KEY, 'bestfriend'); if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) window.AndroidBridge.setOwnerMode(false); } catch (e) {}
+      try {
+        localStorage.removeItem(CREATOR_SIG_KEY);
+        localStorage.removeItem(OWNER_KEY);
+        localStorage.setItem(MOOD_KEY, 'bestfriend');
+        if (window.AndroidBridge && typeof window.AndroidBridge.lockCreatorMode === 'function') {
+          window.AndroidBridge.lockCreatorMode();
+        } else if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) {
+          window.AndroidBridge.setOwnerMode(false);
+        }
+      } catch (e) {}
       updateMoodButtons();
       applyOwnerUI();
       if (!tabBusiness.classList.contains('hidden')) {
         navBtns[0].click();
       }
+    }
+
+    if (ownerUnlockBtn) {
+      ownerUnlockBtn.addEventListener('click', () => {
+        if (unlockCreatorWithCode(ownerPinInput ? ownerPinInput.value : '')) {
+          if (ownerPinInput) ownerPinInput.value = '';
+          openTab('Hinata');
+          addBubble('Hinata', 'Creator Mode unlock ho gaya hai. Unlimited memory aur Vibe Sync active hain!');
+        } else if (ownerBadge) {
+          ownerBadge.textContent = 'Invalid Code';
+        }
+      });
+    }
+
+    if (ownerLockBtn) {
+      ownerLockBtn.addEventListener('click', lockCreatorAccess);
+    }
+
+    const creatorUnlockModal = document.getElementById('creatorUnlockModal');
+    const creatorModalInput = document.getElementById('creatorModalInput');
+    const creatorModalUnlockBtn = document.getElementById('creatorModalUnlockBtn');
+    const creatorModalCancelBtn = document.getElementById('creatorModalCancelBtn');
+    const creatorModalErr = document.getElementById('creatorModalErr');
+
+    function openCreatorUnlockModal() {
+      if (!creatorUnlockModal) return;
+      if (creatorModalErr) { creatorModalErr.textContent = ''; creatorModalErr.classList.add('hidden'); }
+      if (creatorModalInput) creatorModalInput.value = '';
+      creatorUnlockModal.classList.remove('hidden');
+      setTimeout(() => { if (creatorModalInput) creatorModalInput.focus(); }, 60);
+    }
+    function closeCreatorUnlockModal() {
+      if (creatorUnlockModal) creatorUnlockModal.classList.add('hidden');
+    }
+    if (creatorModalCancelBtn) creatorModalCancelBtn.addEventListener('click', closeCreatorUnlockModal);
+    if (creatorUnlockModal) {
+      creatorUnlockModal.addEventListener('click', (e) => {
+        if (e.target === creatorUnlockModal) closeCreatorUnlockModal();
+      });
+    }
+    if (creatorModalUnlockBtn) {
+      const submitModalUnlock = () => {
+        if (unlockCreatorWithCode(creatorModalInput ? creatorModalInput.value : '')) {
+          closeCreatorUnlockModal();
+          if (typeof closeDrawer === 'function') closeDrawer();
+          openTab('Settings');
+          openSettingsSubpage('memory');
+        } else if (creatorModalErr) {
+          creatorModalErr.textContent = 'Invalid access code.';
+          creatorModalErr.classList.remove('hidden');
+        }
+      };
+      creatorModalUnlockBtn.addEventListener('click', submitModalUnlock);
+      if (creatorModalInput) {
+        creatorModalInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submitModalUnlock();
+        });
+      }
+    }
+
+    [document.getElementById('drawerHinataTitle'), document.getElementById('settingsHeaderTitle')].forEach((tapTarget) => {
+      if (!tapTarget) return;
+      let tapCount = 0;
+      let tapWindowTimer = null;
+      tapTarget.addEventListener('click', () => {
+        tapCount++;
+        if (tapWindowTimer) clearTimeout(tapWindowTimer);
+        tapWindowTimer = setTimeout(() => { tapCount = 0; }, 2200);
+        if (tapCount >= 5) {
+          tapCount = 0;
+          clearTimeout(tapWindowTimer);
+          if (ownerUnlocked) {
+            if (typeof closeDrawer === 'function') closeDrawer();
+            openTab('Settings');
+            openSettingsSubpage('memory');
+          } else {
+            openCreatorUnlockModal();
+          }
+        }
+      });
     });
 
     try {
@@ -1666,6 +1988,7 @@
           } catch (e) {}
         }
 
+        let curHint = 'a';
         const targets = [
           document.getElementById('hinataStage3D'),
           document.getElementById('liveCallModal'),
@@ -1677,6 +2000,10 @@
           if (!el) continue;
           el.style.setProperty('--lip-energy', energy.toFixed(3));
           el.style.setProperty('--lip-nod', nodVal.toFixed(3));
+        }
+
+        if (window.Hinata3DAnimator && typeof window.Hinata3DAnimator.setSpeakingLevel === 'function') {
+          window.Hinata3DAnimator.setSpeakingLevel(energy, active || energy > 0.02, lastWordHint || curHint);
         }
 
         const t = performance.now() * 0.008;
@@ -1701,6 +2028,7 @@
         }
       }
 
+      let lastWordHint = 'a';
       function kickRaf() {
         if (!rafId) rafId = requestAnimationFrame(applyVisuals);
       }
@@ -1710,10 +2038,18 @@
           const el = document.getElementById(id);
           if (el) ensureBars(el);
         },
-        pulseWord(charLen) {
+        pulseWord(charLen, charHint) {
           active = true;
           wordTick++;
+          if (charHint) lastWordHint = charHint;
+          else {
+            const cycle = ['a', 'i', 'o', 'e', 'u'];
+            lastWordHint = cycle[wordTick % cycle.length];
+          }
           targetEnergy = Math.min(1, 0.52 + Math.min(charLen || 5, 10) * 0.045);
+          if (window.Hinata3DAnimator && typeof window.Hinata3DAnimator.setSpeakingLevel === 'function') {
+            window.Hinata3DAnimator.setSpeakingLevel(targetEnergy, true, lastWordHint);
+          }
           kickRaf();
           setTimeout(() => {
             if (active) targetEnergy = Math.max(0.18, targetEnergy * 0.48);
@@ -1730,7 +2066,8 @@
             if (!active) return;
             const w = words[idx % words.length];
             idx++;
-            this.pulseWord(w.length);
+            const vowelMatch = w.match(/[aeiou]/i);
+            this.pulseWord(w.length, vowelMatch ? vowelMatch[0].toLowerCase() : 'a');
             const hasPause = /[.,!?।]$/.test(w);
             const delay = Math.min(420, Math.max(190, 150 + w.length * 22 + (hasPause ? 150 : 0)));
             wordTimer = setTimeout(advance, delay);
@@ -1773,10 +2110,675 @@
           targetEnergy = 0;
           if (wordTimer) { clearTimeout(wordTimer); wordTimer = null; }
           if (micBtn) micBtn.classList.remove('avatar-speaking-mic');
+          if (window.Hinata3DAnimator && typeof window.Hinata3DAnimator.setSpeakingLevel === 'function') {
+            window.Hinata3DAnimator.setSpeakingLevel(0, false, 'a');
+          }
           kickRaf();
         }
       };
     })();
+
+    // Offline IndexedDB VRM Storage + 60fps Three.js & @pixiv/three-vrm 3D Avatar Animator
+    const HinataAvatarDB = (function() {
+      const DB_NAME = 'HinataAvatarDB';
+      const STORE = 'vrm_store';
+      const KEY = 'custom_vrm';
+      function openDb() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error('DB open failed'));
+        });
+      }
+      return {
+        async save(name, buffer) {
+          const db = await openDb();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).put({ name: String(name || 'custom.vrm'), buffer, savedAt: Date.now() }, KEY);
+            tx.oncomplete = () => { db.close(); resolve(true); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+          });
+        },
+        async load() {
+          const db = await openDb();
+          return new Promise((resolve) => {
+            const tx = db.transaction(STORE, 'readonly');
+            const req = tx.objectStore(STORE).get(KEY);
+            req.onsuccess = () => { const v = req.result || null; db.close(); resolve(v); };
+            req.onerror = () => { db.close(); resolve(null); };
+          });
+        },
+        async clear() {
+          const db = await openDb();
+          return new Promise((resolve) => {
+            const tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).delete(KEY);
+            tx.oncomplete = () => { db.close(); resolve(true); };
+            tx.onerror = () => { db.close(); resolve(false); };
+          });
+        }
+      };
+    })();
+
+    const Hinata3DAnimator = (function() {
+      const MODE_KEY = 'hinata_3d_mode_v1';
+      let modeEnabled = false;
+      try { modeEnabled = localStorage.getItem(MODE_KEY) === '1'; } catch (e) {}
+
+      let runtimePromise = null;
+      let libs = null; // { THREE, GLTFLoader, VRMLoaderPlugin, VRMUtils }
+      let renderer = null;
+      let scene = null;
+      let camera = null;
+      let lookTargetObj = null;
+      let currentVrm = null;
+      let activeSlotEl = null;
+      let rafId = 0;
+      let lastTime = 0;
+      let clockSec = 0;
+
+      let moodState = 'idle'; // idle | speaking | thinking | listening | happy
+      let speakActive = false;
+      let speakEnergy = 0;
+      let wordCharHint = 'a';
+      let gestureName = 'none'; // none | wave | shy | hairTuck
+      let gestureElapsed = 0;
+      let blinkTimer = 0;
+      let nextBlinkAt = 3.4;
+      let nextHairTuckAt = 18.0;
+      let customModelName = '';
+      let lookYaw = 0;
+      let lookPitch = 0;
+      let dragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragDist = 0;
+
+      const boneCur = {};
+      const visCur = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0, happy: 0, blush: 0, blink: 0 };
+
+      function updateStatusUI(text, hasCustom) {
+        const st = document.getElementById('avatar3dStatusText');
+        const sw = document.getElementById('avatar3dSwitch');
+        const clr = document.getElementById('clearVrmBtn');
+        if (st && text) st.textContent = text;
+        if (sw) sw.setAttribute('aria-checked', modeEnabled ? 'true' : 'false');
+        if (clr && typeof hasCustom === 'boolean') clr.classList.toggle('hidden', !hasCustom);
+      }
+
+      function hasWebGL() {
+        try {
+          const c = document.createElement('canvas');
+          return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function importWithTimeout(url, ms) {
+        return Promise.race([
+          import(url),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('CDN timeout')), ms || 9000))
+        ]);
+      }
+
+      async function loadRuntime() {
+        if (libs) return libs;
+        if (runtimePromise) return runtimePromise;
+        runtimePromise = (async () => {
+          if (!hasWebGL()) throw new Error('WebGL unavailable');
+          const cdns = [
+            [
+              'https://esm.sh/three@0.169.0',
+              'https://esm.sh/three@0.169.0/examples/jsm/loaders/GLTFLoader.js',
+              'https://esm.sh/@pixiv/three-vrm@3.1.2'
+            ],
+            [
+              'https://cdn.jsdelivr.net/npm/three@0.169.0/+esm',
+              'https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js/+esm',
+              'https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.2/+esm'
+            ]
+          ];
+          for (const [threeUrl, loaderUrl, vrmUrl] of cdns) {
+            try {
+              const [THREE, gltfMod, vrmMod] = await Promise.all([
+                importWithTimeout(threeUrl, 9000),
+                importWithTimeout(loaderUrl, 9000),
+                importWithTimeout(vrmUrl, 9000)
+              ]);
+              libs = {
+                THREE,
+                GLTFLoader: gltfMod.GLTFLoader,
+                VRMLoaderPlugin: vrmMod.VRMLoaderPlugin,
+                VRMUtils: vrmMod.VRMUtils
+              };
+              return libs;
+            } catch (e) {}
+          }
+          throw new Error('Offline or 3D runtime blocked');
+        })();
+        try {
+          return await runtimePromise;
+        } catch (err) {
+          runtimePromise = null;
+          throw err;
+        }
+      }
+
+      function ensureRenderer() {
+        if (!libs) return false;
+        const { THREE } = libs;
+        if (!renderer) {
+          renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setClearColor(0x000000, 0);
+          renderer.outputColorSpace = THREE.SRGBColorSpace;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.08;
+          renderer.domElement.id = 'hinata3DCanvas';
+          renderer.domElement.className = 'hinata-3d-slot-canvas';
+
+          renderer.domElement.addEventListener('pointerdown', (e) => {
+            dragging = true;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+            dragDist = 0;
+          });
+          renderer.domElement.addEventListener('pointermove', (e) => {
+            if (!dragging && e.pointerType === 'touch') return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+            lookYaw = Math.max(-1, Math.min(1, nx));
+            lookPitch = Math.max(-0.8, Math.min(0.8, -ny));
+            if (dragging) {
+              dragDist = Math.max(dragDist, Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY));
+            }
+          });
+          const endDrag = () => {
+            if (dragging && dragDist > 10) {
+              window.__hinata3dSuppressClickUntil = Date.now() + 350;
+            }
+            dragging = false;
+          };
+          renderer.domElement.addEventListener('pointerup', endDrag);
+          renderer.domElement.addEventListener('pointercancel', endDrag);
+          renderer.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            pauseLoop();
+            clearSlotClass();
+          });
+
+          scene = new THREE.Scene();
+          camera = new THREE.PerspectiveCamera(26, 1, 0.1, 20);
+          const hemi = new THREE.HemisphereLight(0xfff4e6, 0x1e293b, 1.35);
+          scene.add(hemi);
+          const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.65);
+          keyLight.position.set(1.2, 2.0, 2.5);
+          scene.add(keyLight);
+          const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+          rimLight.position.set(-1.6, 1.4, -1.6);
+          scene.add(rimLight);
+          lookTargetObj = new THREE.Object3D();
+          lookTargetObj.position.set(0, 1.45, 1.5);
+          scene.add(lookTargetObj);
+        }
+        return true;
+      }
+
+      function frameVrmCamera(vrm) {
+        if (!vrm || !camera || !libs) return;
+        const { THREE } = libs;
+        vrm.scene.updateMatrixWorld(true);
+        const head = vrm.humanoid?.getNormalizedBoneNode('head');
+        const chest = vrm.humanoid?.getNormalizedBoneNode('upperChest') || vrm.humanoid?.getNormalizedBoneNode('chest') || vrm.humanoid?.getNormalizedBoneNode('spine');
+        let focusY = 1.32;
+        let dist = 1.05;
+        if (head && chest) {
+          const hp = new THREE.Vector3();
+          const cp = new THREE.Vector3();
+          head.getWorldPosition(hp);
+          chest.getWorldPosition(cp);
+          const span = Math.max(0.18, Math.abs(hp.y - cp.y));
+          focusY = cp.y + span * 0.72;
+          dist = Math.max(0.75, Math.min(1.85, span * 3.25));
+        }
+        camera.position.set(0, focusY + 0.02, dist);
+        camera.lookAt(0, focusY, 0);
+        if (lookTargetObj) lookTargetObj.position.set(0, focusY + 0.08, dist + 0.5);
+      }
+
+      async function parseVrmBuffer(buffer, label) {
+        const runtime = await loadRuntime();
+        ensureRenderer();
+        const loader = new runtime.GLTFLoader();
+        loader.register((parser) => new runtime.VRMLoaderPlugin(parser));
+        const gltf = await loader.parseAsync(buffer, '');
+        const vrm = gltf.userData && gltf.userData.vrm;
+        if (!vrm) throw new Error('Invalid VRM model');
+        try {
+          if (typeof runtime.VRMUtils?.rotateVRM0 === 'function') runtime.VRMUtils.rotateVRM0(vrm);
+        } catch (e) {}
+        if (currentVrm && scene) {
+          scene.remove(currentVrm.scene);
+          try {
+            if (typeof runtime.VRMUtils?.deepDispose === 'function') runtime.VRMUtils.deepDispose(currentVrm.scene);
+          } catch (e) {}
+        }
+        currentVrm = vrm;
+        Object.keys(boneCur).forEach((k) => delete boneCur[k]);
+        if (vrm.lookAt && lookTargetObj) vrm.lookAt.target = lookTargetObj;
+        scene.add(vrm.scene);
+        frameVrmCamera(vrm);
+        customModelName = label || 'Custom VRM';
+        updateStatusUI('3D Active: ' + customModelName, true);
+        mountActiveSlot();
+        return vrm;
+      }
+
+      function clearSlotClass() {
+        document.querySelectorAll('[data-3d-slot]').forEach((el) => el.classList.remove('hinata-3d-active'));
+      }
+
+      function findVisibleSlot() {
+        const liveModal = document.getElementById('liveCallModal');
+        if (liveModal && !liveModal.classList.contains('hidden')) {
+          return document.getElementById('liveCallPortraitSlot');
+        }
+        const stage = document.getElementById('hinataStage3D');
+        if (stage && stage.classList.contains('stage-open')) {
+          return document.getElementById('stagePortraitSlot');
+        }
+        const hero = document.getElementById('heroHinataPortraitWrap');
+        if (hero && hero.offsetParent !== null && !tabHinata.classList.contains('hidden')) {
+          return hero;
+        }
+        return null;
+      }
+
+      function syncCanvasSize(slot) {
+        if (!renderer || !camera || !slot) return false;
+        const rect = slot.getBoundingClientRect();
+        const size = Math.max(80, Math.round(Math.min(rect.width, rect.height)));
+        renderer.setSize(size, size, false);
+        camera.aspect = 1;
+        camera.updateProjectionMatrix();
+        return true;
+      }
+
+      function setBoneSmooth(boneName, tx, ty, tz, rate, dt) {
+        if (!currentVrm || !currentVrm.humanoid) return;
+        const node = currentVrm.humanoid.getNormalizedBoneNode(boneName);
+        if (!node) return;
+        const cur = boneCur[boneName] || (boneCur[boneName] = { x: 0, y: 0, z: 0 });
+        const alpha = 1 - Math.exp(-(rate || 7) * dt);
+        cur.x += (tx - cur.x) * alpha;
+        cur.y += (ty - cur.y) * alpha;
+        cur.z += (tz - cur.z) * alpha;
+        node.rotation.set(cur.x, cur.y, cur.z);
+      }
+
+      function setExprSmooth(name, target, rate, dt) {
+        if (!currentVrm || !currentVrm.expressionManager) return;
+        const cur = visCur[name] || 0;
+        const next = cur + (target - cur) * (1 - Math.exp(-(rate || 12) * dt));
+        visCur[name] = next;
+        try {
+          currentVrm.expressionManager.setValue(name, Math.max(0, Math.min(1, next)));
+        } catch (e) {}
+      }
+
+      function renderLoop(nowMs) {
+        rafId = 0;
+        if (!modeEnabled || !currentVrm || !renderer || !scene || !camera || document.hidden || !activeSlotEl || !activeSlotEl.isConnected) {
+          return;
+        }
+        const dt = Math.min(0.05, Math.max(0.008, lastTime ? (nowMs - lastTime) * 0.001 : 0.016));
+        lastTime = nowMs;
+        clockSec += dt;
+
+        // Exponential decay back toward forward LookAt when user stops dragging
+        if (!dragging) {
+          lookYaw *= Math.exp(-2.8 * dt);
+          lookPitch *= Math.exp(-2.8 * dt);
+        }
+        if (lookTargetObj) {
+          lookTargetObj.position.x = lookYaw * 0.55;
+          lookTargetObj.position.y = (camera ? camera.position.y : 1.35) + lookPitch * 0.35;
+        }
+
+        // Gesture & idle hair-tuck cadence
+        if (gestureName !== 'none') {
+          gestureElapsed += dt;
+          const maxDur = gestureName === 'hairTuck' ? 2.7 : gestureName === 'wave' ? 2.4 : 2.3;
+          if (gestureElapsed >= maxDur) {
+            gestureName = 'none';
+            gestureElapsed = 0;
+          }
+        } else if (moodState === 'idle' && !speakActive) {
+          nextHairTuckAt -= dt;
+          if (nextHairTuckAt <= 0) {
+            gestureName = 'hairTuck';
+            gestureElapsed = 0;
+            nextHairTuckAt = 18 + Math.random() * 7;
+          }
+        }
+
+        // Natural 4s breathing & spine sway
+        const breath = Math.sin((clockSec / 4.0) * Math.PI * 2);
+        const idleSway = Math.sin(clockSec * 0.75);
+        setBoneSmooth('spine', breath * 0.024, idleSway * 0.015, 0, 5, dt);
+        setBoneSmooth('chest', breath * 0.032, 0, idleSway * 0.01, 5, dt);
+
+        // Head & Neck posture (attentive listening tilt, shy tilt, speaking micro-nods, touch LookAt)
+        let hPitch = breath * 0.02 - lookPitch * 0.22;
+        let hYaw = lookYaw * 0.34 + idleSway * 0.025;
+        let hRoll = 0;
+        let shyBlend = 0;
+
+        if (moodState === 'listening' || moodState === 'thinking') {
+          hRoll = 0.088; // ~5 deg attentive head tilt
+          hPitch += -0.03;
+        } else if (speakActive || moodState === 'speaking') {
+          hPitch += Math.sin(clockSec * 5.2) * (0.045 * speakEnergy);
+          hRoll = Math.sin(clockSec * 1.4) * 0.035;
+        }
+        if (gestureName === 'shy' || moodState === 'happy') {
+          const env = gestureName === 'shy' ? Math.sin(Math.min(1, gestureElapsed / 2.3) * Math.PI) : 0.8;
+          hRoll = 0.105 * Math.max(0.5, env); // ~6 deg shy tilt
+          hPitch += 0.045 * env;
+          shyBlend = 0.55 * env;
+        } else if (gestureName === 'hairTuck') {
+          const env = Math.sin(Math.min(1, gestureElapsed / 2.7) * Math.PI);
+          hRoll = -0.075 * env;
+          hYaw += 0.08 * env;
+        }
+        setBoneSmooth('neck', hPitch * 0.4, hYaw * 0.35, hRoll * 0.4, 7, dt);
+        setBoneSmooth('head', hPitch * 0.65, hYaw * 0.65, hRoll * 0.65, 8, dt);
+
+        // Arms & Hands: Relaxed A-Pose -> Hands-Clasped Speaking -> Wave -> Hair-Tuck
+        let luaX = 0.04, luaY = -0.06, luaZ = -1.16, llaX = 0, llaY = -0.18, llaZ = 0, lhZ = 0.06;
+        let ruaX = 0.04, ruaY = 0.06, ruaZ = 1.16, rlaX = 0, rlaY = 0.18, rlaZ = 0, rhZ = -0.06;
+
+        if (gestureName === 'hairTuck') {
+          const p = Math.sin(Math.min(1, gestureElapsed / 2.7) * Math.PI);
+          const stroke = Math.sin(gestureElapsed * 4.5) * 0.07 * p;
+          ruaZ = 1.16 - 1.12 * p;
+          ruaY = 0.06 + 0.52 * p;
+          rlaY = 0.18 + 1.62 * p + stroke;
+          rhZ = -0.15 * p;
+        } else if (gestureName === 'wave') {
+          const p = Math.sin(Math.min(1, gestureElapsed / 2.4) * Math.PI);
+          const waveOsc = Math.sin(gestureElapsed * 9.0) * 0.24 * p;
+          ruaZ = 1.16 - 1.32 * p;
+          ruaY = 0.06 + 0.32 * p;
+          rlaY = 0.18 + 1.15 * p + waveOsc;
+          rhZ = waveOsc * 0.55;
+        } else if (speakActive || moodState === 'speaking') {
+          // Graceful hands-clasped in front with gentle cadence micro-motion
+          const pulse = Math.sin(clockSec * 3.8) * (0.045 * Math.max(0.25, speakEnergy));
+          luaZ = -1.04 + pulse;
+          luaY = -0.42;
+          llaY = -1.05 - pulse * 0.6;
+          lhZ = -0.12;
+          ruaZ = 1.04 - pulse;
+          ruaY = 0.42;
+          rlaY = 1.05 + pulse * 0.6;
+          rhZ = 0.12;
+        }
+
+        setBoneSmooth('leftUpperArm', luaX, luaY, luaZ, 6.5, dt);
+        setBoneSmooth('leftLowerArm', llaX, llaY, llaZ, 7.5, dt);
+        setBoneSmooth('leftHand', 0, 0, lhZ, 8, dt);
+        setBoneSmooth('rightUpperArm', ruaX, ruaY, ruaZ, 6.5, dt);
+        setBoneSmooth('rightLowerArm', rlaX, rlaY, rlaZ, 7.5, dt);
+        setBoneSmooth('rightHand', 0, 0, rhZ, 8, dt);
+
+        // Visemes synced word-by-word
+        const vAmp = speakActive ? Math.min(0.72, 0.2 + speakEnergy * 0.58) : 0;
+        const targetsVis = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+        if (vAmp > 0.02) {
+          if (wordCharHint === 'i') targetsVis.ih = vAmp;
+          else if (wordCharHint === 'u') targetsVis.ou = vAmp * 0.9;
+          else if (wordCharHint === 'e') targetsVis.ee = vAmp * 0.95;
+          else if (wordCharHint === 'o') targetsVis.oh = vAmp;
+          else targetsVis.aa = vAmp;
+        }
+        setExprSmooth('aa', targetsVis.aa, 18, dt);
+        setExprSmooth('ih', targetsVis.ih, 18, dt);
+        setExprSmooth('ou', targetsVis.ou, 18, dt);
+        setExprSmooth('ee', targetsVis.ee, 18, dt);
+        setExprSmooth('oh', targetsVis.oh, 18, dt);
+
+        // Blinking every 3-5 seconds
+        blinkTimer += dt;
+        let blinkVal = 0;
+        if (blinkTimer >= nextBlinkAt) {
+          const bp = (blinkTimer - nextBlinkAt) / 0.15;
+          if (bp < 1) {
+            blinkVal = Math.sin(bp * Math.PI);
+          } else {
+            blinkTimer = 0;
+            nextBlinkAt = 3.0 + Math.random() * 2.0;
+          }
+        }
+        setExprSmooth('blink', blinkVal, 28, dt);
+        setExprSmooth('happy', shyBlend || (moodState === 'happy' ? 0.45 : 0.08), 8, dt);
+        setExprSmooth('blush', shyBlend, 8, dt);
+
+        currentVrm.update(dt);
+        renderer.render(scene, camera);
+        rafId = requestAnimationFrame(renderLoop);
+      }
+
+      function startLoop() {
+        if (!rafId && modeEnabled && currentVrm && !document.hidden && activeSlotEl) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(renderLoop);
+        }
+      }
+
+      function pauseLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      }
+
+      function mountActiveSlot() {
+        clearSlotClass();
+        if (!modeEnabled || !currentVrm || !renderer) {
+          pauseLoop();
+          activeSlotEl = null;
+          return;
+        }
+        const slot = findVisibleSlot();
+        if (!slot) {
+          pauseLoop();
+          activeSlotEl = null;
+          return;
+        }
+        if (renderer.domElement.parentNode !== slot) {
+          slot.appendChild(renderer.domElement);
+        }
+        slot.classList.add('hinata-3d-active');
+        activeSlotEl = slot;
+        syncCanvasSize(slot);
+        startLoop();
+      }
+
+      async function activateMode(shouldEnable) {
+        modeEnabled = !!shouldEnable;
+        try { localStorage.setItem(MODE_KEY, modeEnabled ? '1' : '0'); } catch (e) {}
+        if (!modeEnabled) {
+          pauseLoop();
+          clearSlotClass();
+          if (renderer && renderer.domElement.parentNode) {
+            renderer.domElement.parentNode.removeChild(renderer.domElement);
+          }
+          updateStatusUI(customModelName ? '2K HD Active (' + customModelName + ' saved)' : '2K HD X-Suit active', !!customModelName);
+          return false;
+        }
+
+        if (!hasWebGL()) {
+          updateStatusUI('WebGL unsupported — using 2K HD', false);
+          return false;
+        }
+        if (currentVrm) {
+          updateStatusUI('3D Active: ' + (customModelName || 'Hinata 3D'), !!customModelName);
+          mountActiveSlot();
+          return true;
+        }
+
+        updateStatusUI('Loading 3D Engine...', false);
+        try {
+          const saved = await HinataAvatarDB.load();
+          if (saved && saved.buffer) {
+            await parseVrmBuffer(saved.buffer, saved.name || 'Custom VRM');
+            return true;
+          }
+          // Try bundled optional hinata_3d.vrm cleanly without failing if missing
+          const resp = await fetch('hinata_3d.vrm');
+          if (resp && resp.ok) {
+            const buf = await resp.arrayBuffer();
+            await parseVrmBuffer(buf, 'Hinata 3D');
+            return true;
+          }
+          updateStatusUI('No .vrm loaded — showing 2K HD (tap Import .vrm)', false);
+          clearSlotClass();
+          return false;
+        } catch (err) {
+          updateStatusUI('2K HD active (import .vrm or check connection)', false);
+          clearSlotClass();
+          return false;
+        }
+      }
+
+      async function importVrmFile(file) {
+        if (!file) return false;
+        if (file.size > 45 * 1024 * 1024) {
+          updateStatusUI('File 45MB se badi hai — chhoti .vrm chunein', false);
+          return false;
+        }
+        updateStatusUI('Importing ' + file.name + '...', false);
+        try {
+          const buf = await file.arrayBuffer();
+          modeEnabled = true;
+          try { localStorage.setItem(MODE_KEY, '1'); } catch (e) {}
+          await parseVrmBuffer(buf.slice(0), file.name);
+          await HinataAvatarDB.save(file.name, buf);
+          updateStatusUI('3D Active: ' + file.name, true);
+          return true;
+        } catch (err) {
+          updateStatusUI('Valid .vrm file chunein (fallback to 2K HD)', false);
+          clearSlotClass();
+          return false;
+        }
+      }
+
+      async function clearCustomVrm() {
+        try { await HinataAvatarDB.clear(); } catch (e) {}
+        customModelName = '';
+        if (currentVrm && scene) {
+          scene.remove(currentVrm.scene);
+          currentVrm = null;
+        }
+        modeEnabled = false;
+        try { localStorage.setItem(MODE_KEY, '0'); } catch (e) {}
+        clearSlotClass();
+        pauseLoop();
+        updateStatusUI('2K HD X-Suit active (VRM cleared)', false);
+      }
+
+      function triggerGesture(kind) {
+        const valid = (kind === 'wave' || kind === 'shy' || kind === 'hairTuck') ? kind : 'shy';
+        gestureName = valid;
+        gestureElapsed = 0;
+        const heroBox = document.getElementById('heroHinataBox');
+        const cls = valid === 'wave' ? 'avatar-wave' : 'avatar-shy';
+        [orbBtn, hinataStage3D, heroBox].forEach((el) => {
+          if (el) {
+            el.classList.remove('avatar-shy', 'avatar-wave');
+            el.classList.add(cls);
+            setTimeout(() => el.classList.remove(cls), 2000);
+          }
+        });
+      }
+
+      // Deferred boot check so UI renders at 0ms first
+      setTimeout(async () => {
+        try {
+          const saved = await HinataAvatarDB.load();
+          if (saved && saved.name) customModelName = saved.name;
+          updateStatusUI(
+            modeEnabled ? 'Preparing 3D...' : (customModelName ? '2K HD Active (' + customModelName + ' saved)' : '2K HD X-Suit active (VRM optional)'),
+            !!customModelName
+          );
+          if (modeEnabled) activateMode(true);
+        } catch (e) {}
+      }, 350);
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) pauseLoop();
+        else mountActiveSlot();
+      });
+      window.addEventListener('resize', () => {
+        if (activeSlotEl) syncCanvasSize(activeSlotEl);
+      });
+
+      return {
+        isEnabled: () => modeEnabled,
+        hasModel: () => !!currentVrm,
+        activateMode,
+        importVrmFile,
+        clearCustomVrm,
+        triggerGesture,
+        mountActiveSlot,
+        refreshMount: mountActiveSlot,
+        setMoodState(st) { moodState = st || 'idle'; },
+        setSpeakingLevel(lv, active, charHint) {
+          speakEnergy = lv || 0;
+          speakActive = !!active;
+          if (charHint) wordCharHint = charHint;
+        }
+      };
+    })();
+    window.Hinata3DAnimator = Hinata3DAnimator;
+
+    (function wire3DAvatarSettings() {
+      const sw = document.getElementById('avatar3dSwitch');
+      const impBtn = document.getElementById('importVrmBtn');
+      const clrBtn = document.getElementById('clearVrmBtn');
+      const vrmIn = document.getElementById('vrmFileInput');
+      const pWave = document.getElementById('previewWaveBtn');
+      const pShy = document.getElementById('previewShyBtn');
+      const pHair = document.getElementById('previewHairTuckBtn');
+
+      if (sw) sw.addEventListener('click', () => Hinata3DAnimator.activateMode(!Hinata3DAnimator.isEnabled()));
+      if (impBtn && vrmIn) impBtn.addEventListener('click', () => vrmIn.click());
+      if (vrmIn) vrmIn.addEventListener('change', (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        vrmIn.value = '';
+        if (file) Hinata3DAnimator.importVrmFile(file);
+      });
+      if (clrBtn) clrBtn.addEventListener('click', () => Hinata3DAnimator.clearCustomVrm());
+
+      function runPreviewGesture(kind, msg) {
+        Hinata3DAnimator.triggerGesture(kind);
+        openHinataStage3D(Hinata3DAnimator.hasModel() ? msg : `${msg} (Import .vrm in Settings for full 3D bones!)`);
+      }
+      if (pWave) pWave.addEventListener('click', () => runPreviewGesture('wave', 'Hi Sir! Main ready hoon.'));
+      if (pShy) pShy.addEventListener('click', () => runPreviewGesture('shy', 'Hehe... thank you Sir!'));
+      if (pHair) pHair.addEventListener('click', () => runPreviewGesture('hairTuck', 'Sun rahi hoon Sir...'));
+    })();
+
     HinataLipSyncEngine.mountArc('stageVoiceArc');
     HinataLipSyncEngine.mountArc('liveCallVoiceArc');
     HinataButterflyCanvas.register('stageButterflyCanvas');
@@ -1791,6 +2793,7 @@
         stageCaption.textContent = captionText;
       }
       HinataButterflyCanvas.refresh();
+      Hinata3DAnimator.refreshMount();
     }
 
     function closeHinataStage3D() {
@@ -1798,6 +2801,7 @@
       hinataStage3D.classList.remove('stage-open');
       hinataStage3D.classList.add('stage-hidden');
       HinataButterflyCanvas.refresh();
+      Hinata3DAnimator.refreshMount();
     }
 
     if (dismissStageBtn) dismissStageBtn.addEventListener('click', closeHinataStage3D);
@@ -1818,8 +2822,59 @@
     }
 
     let speakTickCount = 0;
+    let activeAbortController = null;
+    let isAiGenerating = false;
+    let isAiSpeaking = false;
+
+    function syncSendStopButton() {
+      const btn = document.getElementById('sendOrStopBtn');
+      const sendSvg = document.getElementById('sendIconSvg');
+      const stopSvg = document.getElementById('stopIconSvg');
+      const busy = !!(isAiGenerating || isAiSpeaking);
+      if (btn) {
+        btn.classList.toggle('bg-[#4285F4]', !busy);
+        btn.classList.toggle('hover:bg-[#5A95F5]', !busy);
+        btn.classList.toggle('text-white', !busy);
+        btn.classList.toggle('bg-[#F1F3F5]', busy);
+        btn.classList.toggle('hover:bg-white', busy);
+        btn.classList.toggle('text-[#0B0C0E]', busy);
+        btn.setAttribute('aria-label', busy ? 'Stop generating' : 'Send');
+        btn.setAttribute('title', busy ? 'Stop' : 'Send');
+      }
+      if (sendSvg) sendSvg.classList.toggle('hidden', busy);
+      if (stopSvg) stopSvg.classList.toggle('hidden', !busy);
+    }
+
+    function stopAllAiActivity(silent) {
+      const wasGenerating = isAiGenerating;
+      isAiGenerating = false;
+      isAiSpeaking = false;
+      activeCommandId++;
+      if (activeAbortController) {
+        try { activeAbortController.abort('user_stop'); } catch (e) {}
+        activeAbortController = null;
+      }
+      try { if (window.AndroidBridge && window.AndroidBridge.stopSpeaking) window.AndroidBridge.stopSpeaking(); } catch (e) {}
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
+      if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
+      HinataLipSyncEngine.stop();
+      removeTypingBubble();
+      setAvatarState('idle');
+      voiceStatus.textContent = 'Tap Orb or ask Hinata';
+      syncSendStopButton();
+      if (!silent && wasGenerating) {
+        addBubble('Hinata', '<span class="text-xs text-[#9AA0A6]">Stopped.</span>');
+      }
+      if (chatInput) {
+        chatInput.disabled = false;
+        chatInput.focus();
+      }
+    }
+
     function setAvatarState(state) {
       if (lipSyncTimer) { clearInterval(lipSyncTimer); lipSyncTimer = null; }
+      isAiSpeaking = (state === 'speaking');
       orbBtn.classList.remove('avatar-speaking', 'avatar-thinking', 'avatar-happy', 'avatar-listening');
       if (hinataStage3D) hinataStage3D.classList.remove('avatar-speaking', 'avatar-thinking', 'avatar-happy', 'avatar-listening');
       const heroBox = document.getElementById('heroHinataBox');
@@ -1830,6 +2885,7 @@
         if (heroBox) heroBox.classList.add('avatar-speaking');
         if (avatarStatePill) avatarStatePill.textContent = 'Speaking...';
         if (stageStateLabel) stageStateLabel.textContent = 'Speaking...';
+        Hinata3DAnimator.setMoodState('speaking');
         showHinataPose('mouth');
       } else if (state === 'thinking') {
         HinataLipSyncEngine.stop();
@@ -1838,16 +2894,29 @@
         if (heroBox) heroBox.classList.add('avatar-thinking');
         if (avatarStatePill) avatarStatePill.textContent = 'Thinking...';
         if (stageStateLabel) stageStateLabel.textContent = 'Thinking...';
+        Hinata3DAnimator.setMoodState('thinking');
         showHinataPose('think');
+      } else if (state === 'listening') {
+        HinataLipSyncEngine.stop();
+        orbBtn.classList.add('avatar-listening');
+        if (hinataStage3D) hinataStage3D.classList.add('avatar-listening');
+        if (heroBox) heroBox.classList.add('avatar-listening');
+        if (avatarStatePill) avatarStatePill.textContent = 'Listening...';
+        if (stageStateLabel) stageStateLabel.textContent = 'Listening...';
+        Hinata3DAnimator.setMoodState('listening');
+        showHinataPose('idle');
       } else if (state === 'happy') {
         HinataLipSyncEngine.stop();
         orbBtn.classList.add('avatar-happy');
         if (avatarStatePill) avatarStatePill.textContent = 'Hi!';
+        Hinata3DAnimator.setMoodState('happy');
+        Hinata3DAnimator.triggerGesture('shy');
         showHinataPose('idle');
         setTimeout(() => {
           if (!orbBtn.classList.contains('avatar-speaking')) {
             orbBtn.classList.remove('avatar-happy');
             if (avatarStatePill) avatarStatePill.textContent = 'Live';
+            Hinata3DAnimator.setMoodState('idle');
             showHinataPose('idle');
           }
         }, 1600);
@@ -1855,8 +2924,10 @@
         HinataLipSyncEngine.stop();
         if (avatarStatePill) avatarStatePill.textContent = 'Live';
         if (stageStateLabel) stageStateLabel.textContent = 'Hinata Live';
+        Hinata3DAnimator.setMoodState('idle');
         showHinataPose('idle');
       }
+      syncSendStopButton();
     }
 
     function startSpeakingAnimationWatcher() {
@@ -1979,13 +3050,7 @@
     const drawerBackdrop = document.getElementById('drawerBackdrop');
     const mainSurfaceWrapper = document.getElementById('mainSurfaceWrapper');
     const newChatBtn = document.getElementById('newChatBtn');
-    const drawerNewChatBtn = document.getElementById('drawerNewChatBtn');
-    const drawerCameraBtn = document.getElementById('drawerCameraBtn');
-    const drawerMusicBtn = document.getElementById('drawerMusicBtn');
-    const drawerMusicTray = document.getElementById('drawerMusicTray');
-    const drawerDocBtn = document.getElementById('drawerDocBtn');
-    const drawerRoutinesBtn = document.getElementById('drawerRoutinesBtn');
-    const drawerRoutineTray = document.getElementById('drawerRoutineTray');
+    const drawerAttachBtn = document.getElementById('drawerAttachBtn');
     const sessionList = document.getElementById('sessionList');
 
     let drawerOpen = false;
@@ -2079,9 +3144,12 @@
     }
 
     function startUnifiedHinataTalk() {
+      if (Date.now() < (window.__hinata3dSuppressClickUntil || 0)) return;
       if (window.AndroidBridge && typeof window.AndroidBridge.startLiveCall === 'function') {
         if (liveCallModal) liveCallModal.classList.remove('hidden');
         if (liveCallStatus) liveCallStatus.textContent = 'Connecting...';
+        HinataButterflyCanvas.refresh();
+        Hinata3DAnimator.refreshMount();
         window.AndroidBridge.startLiveCall();
         return;
       }
@@ -2101,7 +3169,7 @@
             <button id="heroHinataBtn" type="button" class="relative z-10 w-40 h-40 group focus:outline-none cursor-pointer flex items-center justify-center" aria-label="Tap Hinata to talk">
               <span class="hinata-halo-ring-soft"></span>
               <span class="hinata-halo-ring" style="inset:-4px;"></span>
-              <span class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
+              <span id="heroHinataPortraitWrap" data-3d-slot="hero" class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
                 <img src="hinata_avatar_hd.png" alt="Hinata AI" class="hinata-hd-portrait w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: 50% 18%;" />
               </span>
             </button>
@@ -2115,9 +3183,11 @@
         if (heroBtn) heroBtn.addEventListener('click', startUnifiedHinataTalk);
         HinataLipSyncEngine.mountArc('heroVoiceArc');
         HinataButterflyCanvas.register('heroButterflyCanvas');
+        Hinata3DAnimator.refreshMount();
         return;
       }
       HinataButterflyCanvas.refresh();
+      Hinata3DAnimator.refreshMount();
       active.messages.forEach((m, idx) => {
         const wrapper = document.createElement('div');
         wrapper.className = m.sender === 'Boss'
@@ -2130,14 +3200,22 @@
           : `<span class="text-[#8AB4F8] font-semibold">Hinata:</span> ${m.html}`;
         wrapper.appendChild(content);
 
+        const tsLabel = formatBubbleTime(m.ts);
+        if (tsLabel) {
+          const tsRow = document.createElement('div');
+          tsRow.className = 'mt-1.5 flex items-center justify-end';
+          tsRow.innerHTML = `<span class="text-[10px] text-[#7C8492]/80 leading-none select-none">${tsLabel}</span>`;
+          wrapper.appendChild(tsRow);
+        }
+
         if (m.sender === 'Boss') {
           const actionBar = document.createElement('div');
-          actionBar.className = 'msg-action-bar hidden mt-2 pt-2 border-t border-white/20 flex items-center justify-end gap-2';
+          actionBar.className = 'msg-action-bar hidden mt-2 pt-1 flex items-center justify-end gap-3';
 
           const editBtn = document.createElement('button');
           editBtn.type = 'button';
-          editBtn.className = 'px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer';
-          editBtn.textContent = '✏️ Edit';
+          editBtn.className = 'inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-transparent hover:bg-white/10 active:bg-white/15 text-[#9AA0A6] hover:text-[#F1F3F5] text-[11px] font-medium transition-colors cursor-pointer';
+          editBtn.innerHTML = '<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg><span>Edit</span>';
           editBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             const txt = getPlainMessageText(m.html);
@@ -2150,12 +3228,13 @@
 
           const retryBtn = document.createElement('button');
           retryBtn.type = 'button';
-          retryBtn.className = 'px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer';
-          retryBtn.textContent = '🔄 Retry';
+          retryBtn.className = 'inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-transparent hover:bg-white/10 active:bg-white/15 text-[#9AA0A6] hover:text-[#F1F3F5] text-[11px] font-medium transition-colors cursor-pointer';
+          retryBtn.innerHTML = '<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg><span>Retry</span>';
           retryBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             const txt = getPlainMessageText(m.html);
             if (!txt) return;
+            stopAllAiActivity(true);
             const sess = getActiveSession();
             sess.messages = sess.messages.slice(0, idx);
             saveSessions();
@@ -2236,14 +3315,14 @@
       sessions.forEach((sess) => {
         const isCurrent = sess.id === activeSessionId;
         const row = document.createElement('div');
-        row.className = `flex items-center gap-2 px-2.5 py-2 rounded-xl border ${isCurrent ? 'bg-[#1E293B] border-[#4285F4]/45' : 'bg-[#16181D] border-[#262932] hover:bg-[#1C1F26]'}`;
+        row.className = `flex items-center gap-2.5 px-3.5 py-3 rounded-xl border ${isCurrent ? 'bg-[#1E293B] border-[#4285F4]/45' : 'bg-[#16181D] border-[#262932] hover:bg-[#1C1F26]'}`;
 
         const openBtn = document.createElement('button');
         openBtn.type = 'button';
         openBtn.className = 'flex-1 text-left min-w-0 cursor-pointer';
         openBtn.innerHTML = `
-          <div class="text-xs font-medium text-[#F1F3F5] truncate">${sess.title}</div>
-          <div class="text-[10px] text-[#9AA0A6] mt-0.5">${sess.messages.length} messages</div>
+          <div class="text-[13.5px] font-medium text-[#F1F3F5] truncate leading-snug">${sess.title}</div>
+          <div class="text-[11px] text-[#9AA0A6] mt-1 leading-tight">${sess.messages.length} messages</div>
         `;
         openBtn.addEventListener('click', () => {
           activeSessionId = sess.id;
@@ -2416,13 +3495,25 @@
 
     function formatRichReplyAnchor() {}
 
+    function formatBubbleTime(ts) {
+      if (!ts) return '';
+      try {
+        return new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+      } catch (e) {
+        return '';
+      }
+    }
+
     function addBubble(sender, html) {
       const active = getActiveSession();
+      const safeHtml = sender === 'Hinata' && typeof stripHiddenMemoryTags === 'function'
+        ? stripHiddenMemoryTags(html)
+        : html;
       if (sender === 'Boss' && active.title === 'New Research Chat') {
-        const plain = html.replace(/<[^>]+>/g, '').trim();
+        const plain = String(safeHtml || '').replace(/<[^>]+>/g, '').trim();
         active.title = plain.length > 30 ? plain.slice(0, 30) + '...' : plain;
       }
-      active.messages.push({ id: makeId(), sender, html });
+      active.messages.push({ id: makeId(), sender, html: safeHtml, ts: Date.now() });
       saveSessions();
       renderChat();
     }
@@ -2478,67 +3569,15 @@
       closeDrawer();
     });
 
-    if (drawerNewChatBtn) drawerNewChatBtn.addEventListener('click', () => {
-      createSession(true);
-      renderChat();
-      renderSessionList();
-      closeDrawer();
-    });
-
     function launchCameraVisionFromUI() {
       if (window.AndroidBridge && typeof window.AndroidBridge.openCameraVision === 'function') {
         const ok = window.AndroidBridge.openCameraVision('');
         if (!ok) addBubble('Hinata', 'Camera permission Allow karein, phir dobara try karein.');
       } else {
-        addBubble('Hinata', 'Third-Eye Camera Vision Android APK mein chalta hai.');
+        addBubble('Hinata', 'Hinata Camera Android APK mein chalta hai.');
       }
     }
     if (quickCameraBtn) quickCameraBtn.addEventListener('click', launchCameraVisionFromUI);
-    if (drawerCameraBtn) drawerCameraBtn.addEventListener('click', () => {
-      closeDrawer();
-      setTimeout(launchCameraVisionFromUI, 180);
-    });
-    if (drawerDocBtn) drawerDocBtn.addEventListener('click', () => {
-      closeDrawer();
-      setTimeout(() => {
-        if (window.AndroidBridge && typeof window.AndroidBridge.openDocumentReader === 'function') {
-          window.AndroidBridge.openDocumentReader();
-        } else {
-          addBubble('Hinata', 'PDF / Notes Reader sirf Android APK mein chalta hai.');
-        }
-      }, 180);
-    });
-    if (drawerMusicBtn && drawerMusicTray) {
-      drawerMusicBtn.addEventListener('click', () => drawerMusicTray.classList.toggle('hidden'));
-      drawerMusicTray.querySelectorAll('[data-drawer-music]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const act = btn.getAttribute('data-drawer-music');
-          closeDrawer();
-          if (act === 'play') {
-            const msg = window.AndroidBridge?.playLocalMusic ? window.AndroidBridge.playLocalMusic('', 0) : 'Local music sirf Android APK mein chalta hai.';
-            addBubble('Hinata', escapeHtml(msg));
-          } else if (act === 'sleep15' || act === 'sleep30') {
-            const mins = act === 'sleep15' ? 15 : 30;
-            const msg = window.AndroidBridge?.setUniversalSleepTimer ? window.AndroidBridge.setUniversalSleepTimer(mins) : 'Sleep timer sirf Android APK mein chalta hai.';
-            addBubble('Hinata', escapeHtml(msg));
-          } else if (act === 'stop') {
-            const m1 = window.AndroidBridge?.stopLocalMusic ? window.AndroidBridge.stopLocalMusic() : '';
-            if (window.AndroidBridge?.cancelUniversalSleepTimer) window.AndroidBridge.cancelUniversalSleepTimer();
-            addBubble('Hinata', escapeHtml(m1 || 'Music aur timer band kar diya.'));
-          }
-        });
-      });
-    }
-    if (drawerRoutinesBtn && drawerRoutineTray) {
-      drawerRoutinesBtn.addEventListener('click', () => drawerRoutineTray.classList.toggle('hidden'));
-      drawerRoutineTray.querySelectorAll('[data-drawer-routine]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const rCmd = btn.getAttribute('data-drawer-routine');
-          closeDrawer();
-          if (rCmd) setTimeout(() => askHinata(rCmd), 180);
-        });
-      });
-    }
 
     // Real-time 1:1 Finger-Following Swipe Drawer Engine (Touch + Pointer/Mouse)
     (function setupSwipeDrawerGestures() {
@@ -2649,13 +3688,41 @@
     })();
 
     const MEMORY_KEY = 'hinata_personal_memory_v1';
+    const HINATA_V38_MEM_KEY = 'hinata_v38_memories_fallback';
+    const HINATA_V38_MIG_KEY = 'hinata_v38_migrated_v1';
+    const CREATOR_VIBE_KEY = 'hinata_creator_vibe_v1';
+    const CREATOR_MODEL_KEY = 'hinata_creator_model_v1';
+    const LAST_LATENCY_KEY = 'hinata_last_latency_ms_v1';
+    const STANDARD_MEM_LIMIT = 50;
+
     const birthdayInput = document.getElementById('birthdayInput');
     const saveBdayBtn = document.getElementById('saveBdayBtn');
     const momentInput = document.getElementById('momentInput');
     const addMomentBtn = document.getElementById('addMomentBtn');
     const momentsList = document.getElementById('momentsList');
     const memoryCountBadge = document.getElementById('memoryCountBadge');
+    const memoryTierBadge = document.getElementById('memoryTierBadge');
+    const memoryTierHint = document.getElementById('memoryTierHint');
+    const memoryCreatorLockBtn = document.getElementById('memoryCreatorLockBtn');
+    const memorySearchInput = document.getElementById('memorySearchInput');
+    const memoryFilterTabs = document.getElementById('memoryFilterTabs');
+    const memoryTabPrivate = document.getElementById('memoryTabPrivate');
+    const momentPrivateWrap = document.getElementById('momentPrivateWrap');
+    const momentPrivateChk = document.getElementById('momentPrivateChk');
+    const memoryCreatorAccessCard = document.getElementById('memoryCreatorAccessCard');
+    const creatorAccessInput = document.getElementById('creatorAccessInput');
+    const creatorAccessBtn = document.getElementById('creatorAccessBtn');
+    const creatorAccessErr = document.getElementById('creatorAccessErr');
+    const creatorProPanel = document.getElementById('creatorProPanel');
+    const creatorModelSelect = document.getElementById('creatorModelSelect');
+    const creatorInspectorStats = document.getElementById('creatorInspectorStats');
+    const exportMemoriesBtn = document.getElementById('exportMemoriesBtn');
+    const importMemoriesBtn = document.getElementById('importMemoriesBtn');
+    const importMemoriesFile = document.getElementById('importMemoriesFile');
+    const creatorBackupStatus = document.getElementById('creatorBackupStatus');
 
+    let activeMemCategory = 'ALL';
+    let activeMemSearch = '';
     let memoryData = { birthday: '', moments: [] };
     try {
       const mRaw = localStorage.getItem(MEMORY_KEY);
@@ -2667,60 +3734,668 @@
       }
     } catch (e) {}
 
+    function escMemHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getLiveClockInfo() {
+      const elapsedMin = Math.max(0, Math.floor((Date.now() - HINATA_SESSION_START_MS) / 60000));
+      let startShort = '';
+      try {
+        startShort = new Date(HINATA_SESSION_START_MS).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+      } catch (e) {}
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getLiveClockContext === 'function') {
+          const obj = JSON.parse(window.AndroidBridge.getLiveClockContext() || '{}');
+          if (obj && obj.tag) {
+            obj.sessionMinutes = elapsedMin;
+            obj.sessionStartShort = startShort;
+            return obj;
+          }
+        }
+      } catch (e) {}
+      const d = new Date();
+      const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const weekday = weekdays[d.getDay()];
+      const pad2 = n => String(n).padStart(2, '0');
+      const dateStr = `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+      const isoDate = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const mmdd = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const h24 = d.getHours();
+      const m2 = pad2(d.getMinutes());
+      const ampm = h24 >= 12 ? 'PM' : 'AM';
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      const time12 = `${pad2(h12)}:${m2} ${ampm}`;
+      const timeShort = `${h12}:${m2} ${ampm}`;
+      const time24 = `${pad2(h24)}:${m2}`;
+      const bucket = h24 <= 4 ? 'Late Night' : (h24 <= 11 ? 'Morning' : (h24 <= 16 ? 'Afternoon' : (h24 <= 20 ? 'Evening' : 'Night')));
+      return {
+        tag: `[LIVE_CLOCK: ${weekday}, ${dateStr} | ${time12} (${time24}) | ${bucket}]`,
+        weekday,
+        date: dateStr,
+        isoDate,
+        mmdd,
+        time12,
+        timeShort,
+        time24,
+        bucket,
+        epochMs: d.getTime(),
+        sessionMinutes: elapsedMin,
+        sessionStartShort: startShort
+      };
+    }
+
+    const HinataMemoryClient = (() => {
+      const hasBridge = () => Boolean(window.AndroidBridge && typeof window.AndroidBridge.saveAutoMemory === 'function');
+
+      function loadLocalRows() {
+        try {
+          const arr = JSON.parse(localStorage.getItem(HINATA_V38_MEM_KEY) || '[]');
+          return Array.isArray(arr) ? arr : [];
+        } catch (e) {
+          return [];
+        }
+      }
+      function saveLocalRows(rows) {
+        try { localStorage.setItem(HINATA_V38_MEM_KEY, JSON.stringify(rows)); } catch (e) {}
+      }
+      function normalizeCat(c) {
+        const u = String(c || '').toUpperCase();
+        if (u.includes('HAPPY') || u.includes('MOMENT') || u.includes('MILESTONE')) return 'HAPPY_MOMENT';
+        if (u.includes('DATE') || u.includes('BIRTH') || u.includes('DEADLINE') || u.includes('REMIND')) return 'IMPORTANT_DATE';
+        if (u.includes('WORK') || u.includes('TASK') || u.includes('GOAL') || u.includes('STUDY')) return 'WORK_TASK';
+        if (u.includes('PEOPLE') || u.includes('PREF')) return 'PEOPLE_PREF';
+        if (u.includes('VIBE') || u.includes('JOKE') || u.includes('STYLE')) return 'VIBE_STYLE';
+        return 'PERSONAL_FACT';
+      }
+      function enforceLocalStandardCap(rows) {
+        if (ownerUnlocked) return rows;
+        const next = rows.slice();
+        while (next.length > STANDARD_MEM_LIMIT) {
+          let dropIdx = -1;
+          let oldest = Infinity;
+          for (let i = 0; i < next.length; i++) {
+            const it = next[i];
+            if ((it.importance || 3) <= 2 && it.category !== 'IMPORTANT_DATE' && !it.eventDate && (it.createdAt || 0) < oldest) {
+              oldest = it.createdAt || 0;
+              dropIdx = i;
+            }
+          }
+          if (dropIdx < 0) {
+            for (let i = 0; i < next.length; i++) {
+              const it = next[i];
+              if (it.category !== 'IMPORTANT_DATE' && !it.eventDate && (it.createdAt || 0) < oldest) {
+                oldest = it.createdAt || 0;
+                dropIdx = i;
+              }
+            }
+          }
+          if (dropIdx < 0) dropIdx = next.length - 1;
+          next.splice(dropIdx, 1);
+        }
+        return next;
+      }
+
+      return {
+        save(entry) {
+          const cat = normalizeCat(entry.category || entry.cat);
+          const content = String(entry.content || '').replace(/\s+/g, ' ').trim();
+          if (!content) return { ok: false };
+          const title = String(entry.title || content.slice(0, 48)).replace(/\s+/g, ' ').trim();
+          const eventDate = (entry.eventDate || entry.date || '').toString().trim();
+          const safeDate = eventDate && eventDate.toLowerCase() !== 'null' ? eventDate : '';
+          const keywords = String(entry.keywords || entry.kw || '').trim();
+          const importance = Math.max(1, Math.min(5, Number(entry.importance ?? entry.imp ?? 3) || 3));
+          const isPrivate = Boolean(entry.isPrivate ?? entry.priv) && ownerUnlocked;
+
+          if (hasBridge()) {
+            try {
+              const raw = window.AndroidBridge.saveAutoMemory(cat, title, content, safeDate, keywords, importance, isPrivate);
+              return JSON.parse(raw || '{"ok":false}');
+            } catch (e) {}
+          }
+          const rows = loadLocalRows();
+          const normTitle = title.toLowerCase();
+          const normContent = content.toLowerCase();
+          let updated = false;
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            if (cat !== 'HAPPY_MOMENT' && r.category === cat && (r.title.toLowerCase() === normTitle || r.content.toLowerCase() === normContent)) {
+              rows[i] = { ...r, title, content, eventDate: safeDate || r.eventDate || '', keywords, importance, isPrivate, createdAt: Date.now() };
+              updated = true;
+              break;
+            }
+            if (cat === 'HAPPY_MOMENT' && r.category === cat && r.content.toLowerCase() === normContent) {
+              rows[i] = { ...r, createdAt: Date.now() };
+              updated = true;
+              break;
+            }
+          }
+          if (!updated) {
+            rows.unshift({
+              id: Date.now() + Math.floor(Math.random() * 1000),
+              category: cat,
+              title,
+              content,
+              eventDate: safeDate,
+              keywords,
+              importance,
+              isPrivate,
+              createdAt: Date.now()
+            });
+          }
+          const trimmed = enforceLocalStandardCap(rows);
+          saveLocalRows(trimmed);
+          return { ok: true, count: trimmed.length };
+        },
+        query(catFilter, searchQuery) {
+          if (window.AndroidBridge && typeof window.AndroidBridge.queryMemoriesForSettings === 'function') {
+            try {
+              return JSON.parse(window.AndroidBridge.queryMemoriesForSettings(catFilter || 'ALL', searchQuery || '') || '{"items":[]}');
+            } catch (e) {}
+          }
+          const rows = loadLocalRows();
+          const visible = ownerUnlocked ? rows : rows.filter(r => !r.isPrivate);
+          const q = String(searchQuery || '').trim().toLowerCase();
+          const cat = String(catFilter || 'ALL').toUpperCase();
+          const filtered = visible.filter((r) => {
+            if (cat === 'HAPPY_MOMENT' && r.category !== 'HAPPY_MOMENT') return false;
+            if (cat === 'IMPORTANT_DATE' && r.category !== 'IMPORTANT_DATE') return false;
+            if (cat === 'PERSONAL_WORK' && !['PERSONAL_FACT', 'WORK_TASK', 'PEOPLE_PREF', 'VIBE_STYLE'].includes(r.category)) return false;
+            if (cat === 'PRIVATE' && (!ownerUnlocked || !r.isPrivate)) return false;
+            if (q && !(String(r.title || '').toLowerCase().includes(q) || String(r.content || '').toLowerCase().includes(q) || String(r.keywords || '').toLowerCase().includes(q))) {
+              return false;
+            }
+            return true;
+          }).sort((a, b) => ((b.importance || 3) - (a.importance || 3)) || ((b.createdAt || 0) - (a.createdAt || 0)));
+          const limited = ownerUnlocked ? filtered : filtered.slice(0, STANDARD_MEM_LIMIT);
+          let bytes = 0;
+          try { bytes = (localStorage.getItem(HINATA_V38_MEM_KEY) || '').length * 2; } catch (e) {}
+          return {
+            unlocked: ownerUnlocked,
+            count: visible.length,
+            standardLimit: STANDARD_MEM_LIMIT,
+            dbSizeKb: Math.max(1, Math.round(bytes / 1024)),
+            lastLatencyMs: this.getLastLatencyMs(),
+            items: limited
+          };
+        },
+        deleteById(id) {
+          if (window.AndroidBridge && typeof window.AndroidBridge.deleteMemoryById === 'function') {
+            try { return JSON.parse(window.AndroidBridge.deleteMemoryById(Number(id)) || '{"ok":false}'); } catch (e) {}
+          }
+          const rows = loadLocalRows().filter(r => String(r.id) !== String(id));
+          saveLocalRows(rows);
+          return { ok: true, count: rows.length };
+        },
+        buildAiContext(userQuery) {
+          if (window.AndroidBridge && typeof window.AndroidBridge.buildAiMemoryPromptContext === 'function') {
+            try {
+              const ctx = window.AndroidBridge.buildAiMemoryPromptContext(userQuery || '');
+              if (ctx) return ctx;
+            } catch (e) {}
+          }
+          const clk = getLiveClockInfo();
+          const data = this.query('ALL', '');
+          const limit = ownerUnlocked ? 15 : 5;
+          const items = (data.items || []).slice(0, limit);
+          const todayDates = (data.items || []).filter(m => m.eventDate && (m.eventDate === clk.isoDate || m.eventDate === clk.mmdd || m.eventDate.endsWith('-' + clk.mmdd)));
+          const lines = [];
+          if (todayDates.length) {
+            lines.push('TODAY SPECIAL DATES:');
+            todayDates.forEach(d => lines.push(`- ${d.title}: ${d.content} (${d.eventDate})`));
+          }
+          if (items.length) {
+            lines.push(ownerUnlocked ? 'CREATOR DEEP MEMORY:' : 'USER MEMORY:');
+            items.forEach(m => lines.push(`- [${m.category}${m.isPrivate ? '|PRIVATE' : ''}] ${m.title}: ${m.content}${m.eventDate ? ' (Date: ' + m.eventDate + ')' : ''}`));
+          }
+          return lines.join('\n');
+        },
+        exportJson() {
+          if (!ownerUnlocked) return '{"ok":false,"error":"Creator access required"}';
+          if (window.AndroidBridge && typeof window.AndroidBridge.exportMemoriesBackupJson === 'function') {
+            try { return window.AndroidBridge.exportMemoriesBackupJson(); } catch (e) {}
+          }
+          const rows = loadLocalRows();
+          return JSON.stringify({ version: 3, exportedAt: Date.now(), count: rows.length, memories: rows }, null, 2);
+        },
+        importJson(raw) {
+          if (!ownerUnlocked) return { ok: false, error: 'Creator access required' };
+          if (window.AndroidBridge && typeof window.AndroidBridge.importMemoriesBackupJson === 'function') {
+            try { return JSON.parse(window.AndroidBridge.importMemoriesBackupJson(raw) || '{"ok":false}'); } catch (e) {}
+          }
+          try {
+            const parsed = JSON.parse(raw);
+            const arr = Array.isArray(parsed.memories) ? parsed.memories : [];
+            let imported = 0;
+            arr.forEach(item => {
+              if (item && item.content && this.save(item).ok) imported++;
+            });
+            return { ok: true, imported, total: this.query('ALL', '').count };
+          } catch (e) {
+            return { ok: false, error: e.message || 'Invalid JSON' };
+          }
+        },
+        setVibe(v) {
+          const clean = (v === 'playful' || v === 'focused') ? v : 'bestfriend';
+          try { localStorage.setItem(CREATOR_VIBE_KEY, clean); } catch (e) {}
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.setCreatorVibe === 'function') {
+              return window.AndroidBridge.setCreatorVibe(clean);
+            }
+          } catch (e) {}
+          return clean;
+        },
+        getVibe() {
+          if (!ownerUnlocked) return 'standard';
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.getCreatorVibe === 'function') {
+              return window.AndroidBridge.getCreatorVibe() || 'bestfriend';
+            }
+          } catch (e) {}
+          try { return localStorage.getItem(CREATOR_VIBE_KEY) || 'bestfriend'; } catch (e) { return 'bestfriend'; }
+        },
+        setModelOverride(m) {
+          try { localStorage.setItem(CREATOR_MODEL_KEY, m || 'auto'); } catch (e) {}
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.setCreatorModelOverride === 'function') {
+              return window.AndroidBridge.setCreatorModelOverride(m || 'auto');
+            }
+          } catch (e) {}
+          return m || 'auto';
+        },
+        getModelOverride() {
+          if (!ownerUnlocked) return 'auto';
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.getCreatorModelOverride === 'function') {
+              return window.AndroidBridge.getCreatorModelOverride() || 'auto';
+            }
+          } catch (e) {}
+          try { return localStorage.getItem(CREATOR_MODEL_KEY) || 'auto'; } catch (e) { return 'auto'; }
+        },
+        setLastLatencyMs(ms) {
+          const clean = Math.max(0, Math.round(Number(ms) || 0));
+          try { localStorage.setItem(LAST_LATENCY_KEY, String(clean)); } catch (e) {}
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.setLastApiLatencyMs === 'function') {
+              window.AndroidBridge.setLastApiLatencyMs(clean);
+            }
+          } catch (e) {}
+        },
+        getLastLatencyMs() {
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.getLastApiLatencyMs === 'function') {
+              const v = Number(window.AndroidBridge.getLastApiLatencyMs());
+              if (v > 0) return v;
+            }
+          } catch (e) {}
+          try { return Number(localStorage.getItem(LAST_LATENCY_KEY) || 0) || 0; } catch (e) { return 0; }
+        }
+      };
+    })();
+
+    // One-time safe migration of v37 localStorage birthday/moments into v38 SQLite DB
+    try {
+      if (!localStorage.getItem(HINATA_V38_MIG_KEY)) {
+        if (memoryData.birthday) {
+          const parts = String(memoryData.birthday).split('-');
+          const mmdd = parts.length === 3 ? `${parts[1]}-${parts[2]}` : memoryData.birthday;
+          HinataMemoryClient.save({
+            category: 'IMPORTANT_DATE',
+            title: 'User Birthday',
+            content: `Birthday is on ${memoryData.birthday}`,
+            eventDate: mmdd,
+            keywords: 'birthday bday janamdin',
+            importance: 5,
+            isPrivate: false
+          });
+        }
+        if (Array.isArray(memoryData.moments)) {
+          memoryData.moments.slice(0, 40).reverse().forEach((m) => {
+            if (m && m.text) {
+              HinataMemoryClient.save({
+                category: 'HAPPY_MOMENT',
+                title: String(m.text).slice(0, 42),
+                content: String(m.text),
+                keywords: 'happy moment',
+                importance: 3,
+                isPrivate: false
+              });
+            }
+          });
+        }
+        localStorage.setItem(HINATA_V38_MIG_KEY, '1');
+      }
+    } catch (e) {}
+
+    function stripHiddenMemoryTags(raw) {
+      return String(raw || '')
+        .replace(/\[\[MEM:\s*\{[\s\S]*?\}\s*\]\]/gi, '')
+        .replace(/\[\[MEM:[^\]]*$/gi, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    function extractAndStripHiddenMemories(rawText, userQuery) {
+      const text = String(rawText || '');
+      const tagRx = /\[\[MEM:\s*(\{[\s\S]*?\})\s*\]\]/gi;
+      let match;
+      let savedAny = false;
+      while ((match = tagRx.exec(text)) !== null) {
+        try {
+          const obj = JSON.parse(match[1]);
+          if (obj && obj.content) {
+            HinataMemoryClient.save({
+              category: obj.cat || obj.category || 'PERSONAL_FACT',
+              title: obj.title || '',
+              content: obj.content,
+              eventDate: obj.date || obj.event_date || '',
+              keywords: obj.kw || obj.keywords || '',
+              importance: obj.imp || obj.importance || 3,
+              isPrivate: Boolean(obj.priv || obj.is_private)
+            });
+            savedAny = true;
+          }
+        } catch (e) {}
+      }
+      if (savedAny && typeof refreshMemoryPage === 'function') {
+        try { refreshMemoryPage(); } catch (e) {}
+      }
+      return stripHiddenMemoryTags(text);
+    }
+
     function saveMemoryData() {
       try { localStorage.setItem(MEMORY_KEY, JSON.stringify(memoryData)); } catch (e) {}
       renderMemoryUI();
     }
 
+    function updateVibeButtonsUI() {
+      const vibe = HinataMemoryClient.getVibe();
+      document.querySelectorAll('.creator-vibe-btn').forEach((btn) => {
+        const active = btn.getAttribute('data-vibe') === vibe;
+        btn.className = active
+          ? 'creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer'
+          : 'creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer';
+      });
+    }
+
+    function updateFilterButtonsUI() {
+      document.querySelectorAll('.mem-filter-btn').forEach((btn) => {
+        const cat = btn.getAttribute('data-mem-cat');
+        const active = cat === activeMemCategory;
+        if (cat === 'PRIVATE') {
+          btn.className = active
+            ? 'mem-filter-btn px-2.5 py-1 rounded-lg bg-[#F59E0B] text-[#0B0C0E] text-[11px] font-semibold cursor-pointer'
+            : 'mem-filter-btn px-2.5 py-1 rounded-lg bg-[#1C1F26] text-[#FBBF24] border border-[#FBBF24]/25 text-[11px] font-semibold cursor-pointer';
+          btn.classList.toggle('hidden', !ownerUnlocked);
+        } else {
+          btn.className = active
+            ? 'mem-filter-btn px-2.5 py-1 rounded-lg bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer'
+            : 'mem-filter-btn px-2.5 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer';
+        }
+      });
+    }
+
     function renderMemoryUI() {
-      birthdayInput.value = memoryData.birthday || '';
-      memoryCountBadge.textContent = `${memoryData.moments.length} saved`;
+      if (birthdayInput) birthdayInput.value = memoryData.birthday || '';
+      const res = HinataMemoryClient.query(activeMemCategory, activeMemSearch);
+      const count = Number(res.count || 0);
+      const limit = Number(res.standardLimit || STANDARD_MEM_LIMIT);
+
+      if (memoryCountBadge) {
+        memoryCountBadge.textContent = ownerUnlocked ? `Unlimited • ${count}` : `${count} / ${limit}`;
+      }
+      if (memoryTierBadge) {
+        memoryTierBadge.textContent = ownerUnlocked
+          ? `Creator Mode Active • Unlimited (${count} Saved)`
+          : `Smart Memory Active • ${count} / ${limit}`;
+        memoryTierBadge.className = ownerUnlocked
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#F59E0B]/20 to-[#22D3EE]/20 border border-[#22D3EE]/40 text-[11px] font-semibold text-[#67E8F9]'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1C1F26] border border-[#262932] text-[11px] font-semibold text-[#F1F3F5]';
+      }
+      if (memoryTierHint) {
+        memoryTierHint.textContent = ownerUnlocked
+          ? 'Unlimited SQLite memory, Private Vault & Vibe Sync enabled'
+          : 'Auto-learns important facts, happy moments & dates';
+      }
+      if (memoryCreatorLockBtn) memoryCreatorLockBtn.classList.toggle('hidden', !ownerUnlocked);
+      if (momentPrivateWrap) momentPrivateWrap.classList.toggle('hidden', !ownerUnlocked);
+      if (memoryCreatorAccessCard) memoryCreatorAccessCard.classList.toggle('hidden', ownerUnlocked);
+      if (creatorProPanel) creatorProPanel.classList.toggle('hidden', !ownerUnlocked);
+
+      if (!ownerUnlocked && activeMemCategory === 'PRIVATE') activeMemCategory = 'ALL';
+      updateFilterButtonsUI();
+
+      if (ownerUnlocked) {
+        updateVibeButtonsUI();
+        if (creatorModelSelect) creatorModelSelect.value = HinataMemoryClient.getModelOverride();
+        if (creatorInspectorStats) {
+          const lat = Number(res.lastLatencyMs || 0);
+          creatorInspectorStats.textContent = `Memories: ${count} • DB: ${res.dbSizeKb || 0} KB • Latency: ${lat > 0 ? lat + ' ms' : '-- ms'}`;
+        }
+      }
+
+      if (!momentsList) return;
       momentsList.innerHTML = '';
-      memoryData.moments.forEach((item, idx) => {
+      const items = Array.isArray(res.items) ? res.items : [];
+      if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'text-center py-4 text-xs text-[var(--text-secondary)]';
+        empty.textContent = activeMemSearch ? 'Koi matching memory nahi mili.' : 'No saved memories yet — chat naturally to auto-save!';
+        momentsList.appendChild(empty);
+        return;
+      }
+
+      const CAT_LABELS = {
+        HAPPY_MOMENT: 'Moment',
+        IMPORTANT_DATE: 'Date',
+        WORK_TASK: 'Work',
+        PEOPLE_PREF: 'Pref',
+        VIBE_STYLE: 'Vibe',
+        PERSONAL_FACT: 'Fact'
+      };
+      items.forEach((item) => {
         const row = document.createElement('div');
-        row.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[#F1F3F5]';
-        row.innerHTML = `<span class="truncate">${item.date}: ${item.text}</span>`;
+        row.className = 'flex items-start justify-between gap-2.5 px-3 py-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[#F1F3F5]';
+        const left = document.createElement('div');
+        left.className = 'min-w-0 flex-1 space-y-1';
+        const badgeRow = document.createElement('div');
+        badgeRow.className = 'flex flex-wrap items-center gap-1.5';
+        const catBadge = document.createElement('span');
+        catBadge.className = 'px-1.5 py-0.5 rounded bg-[#1C1F26] text-[10px] font-semibold text-[#8AB4F8]';
+        catBadge.textContent = CAT_LABELS[item.category] || 'Memory';
+        badgeRow.appendChild(catBadge);
+        if (item.eventDate) {
+          const dtBadge = document.createElement('span');
+          dtBadge.className = 'px-1.5 py-0.5 rounded bg-[#34A853]/15 text-[10px] font-medium text-[#6EE7B7]';
+          dtBadge.textContent = item.eventDate;
+          badgeRow.appendChild(dtBadge);
+        }
+        if (item.isPrivate && ownerUnlocked) {
+          const pvBadge = document.createElement('span');
+          pvBadge.className = 'px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[10px] font-medium text-[#FBBF24]';
+          pvBadge.textContent = 'Private';
+          badgeRow.appendChild(pvBadge);
+        }
+        left.appendChild(badgeRow);
+        const body = document.createElement('div');
+        body.className = 'text-[12px] text-[#E2E8F0] break-words';
+        body.innerHTML = `<strong class="font-medium text-white">${escMemHtml(item.title || '')}</strong>${item.content && item.content !== item.title ? '<span class="text-[#9AA0A6]"> — ' + escMemHtml(item.content) + '</span>' : ''}`;
+        left.appendChild(body);
+        row.appendChild(left);
+
         const del = document.createElement('button');
         del.type = 'button';
-        del.className = 'text-rose-400 hover:text-rose-300 font-bold px-1 cursor-pointer';
+        del.className = 'text-[#9AA0A6] hover:text-rose-400 font-bold px-1.5 py-0.5 text-sm leading-none cursor-pointer shrink-0';
         del.innerHTML = '&times;';
         del.addEventListener('click', () => {
-          memoryData.moments.splice(idx, 1);
-          saveMemoryData();
+          HinataMemoryClient.deleteById(item.id);
+          renderMemoryUI();
         });
         row.appendChild(del);
         momentsList.appendChild(row);
       });
     }
+
+    function refreshMemoryPage() {
+      renderMemoryUI();
+    }
     renderMemoryUI();
 
-    saveBdayBtn.addEventListener('click', () => {
-      memoryData.birthday = birthdayInput.value;
-      saveMemoryData();
-      addBubble('Hinata', `Ji <strong>LD Sir</strong>! Maine aapka birthday (<strong>${memoryData.birthday || 'cleared'}</strong>) hamesha ke liye dil me save kar liya hai!`);
+    if (memorySearchInput) {
+      memorySearchInput.addEventListener('input', () => {
+        activeMemSearch = memorySearchInput.value.trim();
+        renderMemoryUI();
+      });
+    }
+    document.querySelectorAll('.mem-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeMemCategory = btn.getAttribute('data-mem-cat') || 'ALL';
+        renderMemoryUI();
+      });
     });
+    if (memoryCreatorLockBtn) {
+      memoryCreatorLockBtn.addEventListener('click', lockCreatorAccess);
+    }
+    if (creatorAccessBtn) {
+      const submitSubpageUnlock = () => {
+        if (creatorAccessErr) creatorAccessErr.classList.add('hidden');
+        if (unlockCreatorWithCode(creatorAccessInput ? creatorAccessInput.value : '')) {
+          if (creatorAccessInput) creatorAccessInput.value = '';
+          renderMemoryUI();
+        } else if (creatorAccessErr) {
+          creatorAccessErr.textContent = 'Invalid access code.';
+          creatorAccessErr.classList.remove('hidden');
+        }
+      };
+      creatorAccessBtn.addEventListener('click', submitSubpageUnlock);
+      if (creatorAccessInput) {
+        creatorAccessInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submitSubpageUnlock();
+        });
+      }
+    }
+    document.querySelectorAll('.creator-vibe-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        HinataMemoryClient.setVibe(btn.getAttribute('data-vibe') || 'bestfriend');
+        updateVibeButtonsUI();
+      });
+    });
+    if (creatorModelSelect) {
+      creatorModelSelect.addEventListener('change', () => {
+        HinataMemoryClient.setModelOverride(creatorModelSelect.value || 'auto');
+      });
+    }
+    if (exportMemoriesBtn) {
+      exportMemoriesBtn.addEventListener('click', () => {
+        const json = HinataMemoryClient.exportJson();
+        try {
+          const blob = new Blob([json], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `hinata-memories-${getLiveClockInfo().isoDate}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (e) {}
+        try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(json); } catch (e) {}
+        if (creatorBackupStatus) {
+          creatorBackupStatus.textContent = 'Backup exported (.json + clipboard)!';
+          creatorBackupStatus.classList.remove('hidden');
+          setTimeout(() => creatorBackupStatus.classList.add('hidden'), 3200);
+        }
+      });
+    }
+    if (importMemoriesBtn && importMemoriesFile) {
+      importMemoriesBtn.addEventListener('click', () => importMemoriesFile.click());
+      importMemoriesFile.addEventListener('change', () => {
+        const file = importMemoriesFile.files && importMemoriesFile.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const out = HinataMemoryClient.importJson(String(reader.result || ''));
+          renderMemoryUI();
+          if (creatorBackupStatus) {
+            creatorBackupStatus.textContent = out.ok
+              ? `Imported ${out.imported || 0} memories (Total: ${out.total || 0}).`
+              : `Import error: ${out.error || 'Invalid file'}`;
+            creatorBackupStatus.classList.remove('hidden');
+            setTimeout(() => creatorBackupStatus.classList.add('hidden'), 3500);
+          }
+        };
+        reader.readAsText(file);
+        importMemoriesFile.value = '';
+      });
+    }
 
-    addMomentBtn.addEventListener('click', () => {
-      const txt = momentInput.value.trim();
-      if (!txt) return;
-      const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-      memoryData.moments.unshift({ date: today, text: txt });
-      momentInput.value = '';
-      saveMemoryData();
-    });
+    if (saveBdayBtn) {
+      saveBdayBtn.addEventListener('click', () => {
+        memoryData.birthday = birthdayInput ? birthdayInput.value : '';
+        if (memoryData.birthday) {
+          const parts = memoryData.birthday.split('-');
+          const mmdd = parts.length === 3 ? `${parts[1]}-${parts[2]}` : memoryData.birthday;
+          HinataMemoryClient.save({
+            category: 'IMPORTANT_DATE',
+            title: 'User Birthday',
+            content: `Birthday is on ${memoryData.birthday}`,
+            eventDate: mmdd,
+            keywords: 'birthday bday janamdin',
+            importance: 5,
+            isPrivate: false
+          });
+        }
+        saveMemoryData();
+        const greet = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : 'Ji! ';
+        addBubble('Hinata', `${greet}Birthday (<strong>${escMemHtml(memoryData.birthday || 'cleared')}</strong>) save ho gaya hai.`);
+      });
+    }
+
+    if (addMomentBtn) {
+      addMomentBtn.addEventListener('click', () => {
+        const txt = momentInput ? momentInput.value.trim() : '';
+        if (!txt) return;
+        const isPriv = Boolean(ownerUnlocked && momentPrivateChk && momentPrivateChk.checked);
+        HinataMemoryClient.save({
+          category: 'HAPPY_MOMENT',
+          title: txt.slice(0, 48),
+          content: txt,
+          keywords: isPriv ? 'private vault secret moment' : 'happy moment note',
+          importance: isPriv ? 4 : 3,
+          isPrivate: isPriv
+        });
+        const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        memoryData.moments.unshift({ date: today, text: txt });
+        if (momentInput) momentInput.value = '';
+        if (momentPrivateChk) momentPrivateChk.checked = false;
+        saveMemoryData();
+      });
+    }
 
     function checkBirthdayBanner() {
-      if (!memoryData.birthday) return;
-      const now = new Date();
-      const parts = memoryData.birthday.split('-');
-      if (parts.length === 3) {
-        const m = parseInt(parts[1], 10);
-        const d = parseInt(parts[2], 10);
-        if (now.getMonth() + 1 === m && now.getDate() === d) {
-          const active = getActiveSession();
-          if (!active.messages.some(msg => msg.html.includes('Happy Birthday LD Sir'))) {
-            addBubble('Hinata', '🎂🎉 <strong>Happy Birthday LD Sir!</strong> Aaj aapka special din hai — main hamesha aapke saath hoon, aapki study aur LD Prime Nuts dono me!');
-          }
+      const clk = getLiveClockInfo();
+      let isBdayToday = false;
+      if (memoryData.birthday) {
+        const parts = memoryData.birthday.split('-');
+        if (parts.length === 3 && `${parts[1]}-${parts[2]}` === clk.mmdd) isBdayToday = true;
+      }
+      if (!isBdayToday) {
+        const dates = HinataMemoryClient.query('IMPORTANT_DATE', '').items || [];
+        isBdayToday = dates.some(d => /birthday/i.test(d.title || '') && (d.eventDate === clk.mmdd || (d.eventDate || '').endsWith('-' + clk.mmdd)));
+      }
+      if (isBdayToday) {
+        const active = getActiveSession();
+        if (!active.messages.some(msg => msg.html.includes('Happy Birthday'))) {
+          addBubble('Hinata', ownerUnlocked
+            ? '🎂🎉 <strong>Happy Birthday LD Sir!</strong> Aaj aapka special din hai — main hamesha aapke saath hoon!'
+            : '🎂🎉 <strong>Happy Birthday!</strong> Wishing you a joyful, successful day ahead!');
         }
       }
     }
@@ -2845,24 +4520,36 @@
       return parts.length ? ' ' + parts.join('. ') + '.' : '';
     }
 
-    function buildMemoryContext() {
-      const todayStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
-      const bday = memoryData.birthday ? `User Birthday: ${memoryData.birthday}.` : 'User Birthday: Not set yet.';
-      const moms = memoryData.moments.length
-        ? 'Saved Happy Moments: ' + memoryData.moments.slice(0, 15).map(m => `[${m.date}] ${m.text}`).join(' | ')
-        : 'Saved Happy Moments: None yet.';
-      return `Today is ${todayStr}. ${bday} ${moms}`;
+    function buildMemoryContext(userQuery) {
+      const clk = getLiveClockInfo();
+      const recalled = HinataMemoryClient.buildAiContext(userQuery || '');
+      return `${clk.tag}\n[SESSION_TIME: Started at ${clk.sessionStartShort || clk.timeShort}, elapsed ${clk.sessionMinutes} min]\n${recalled}`;
     }
 
     function localResearch(query) {
       const q = query.toLowerCase();
-      const prefix = 'Ji <strong>LD Sir</strong>! ';
-      if (/(yaad rakh|remember|happy moment|aaj main|birthday)/i.test(q)) {
-        const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-        memoryData.moments.unshift({ date: today, text: query });
-        saveMemoryData();
+      const prefix = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : 'Ji! ';
+      if (/(kitna\s*baj|kya\s*time|time\s*kya|what\s*time|aaj\s*kaun\s*sa\s*din|aaj\s*(kya|konsi)\s*(date|tarikh)|kitni\s*der\s*se|session\s*time|कितना\s*बज|टाइम\s*क्या|आज\s*कौन\s*सा\s*दिन|आज\s*तारीख|कितनी\s*देर\s*से)/i.test(q)) {
+        const clk = getLiveClockInfo();
+        const durTxt = clk.sessionMinutes > 0
+          ? ` Hum lagbhag <strong>${clk.sessionMinutes} minute</strong> se baat kar rahe hain.`
+          : ' Humne abhi baat shuru ki hai.';
         return {
-          html: `${prefix}Maine aapka yeh moment apni memory me save kar liya hai!`
+          html: `${prefix}Abhi <strong>${clk.timeShort}</strong> ho rahe hain — aaj <strong>${clk.weekday}, ${clk.date}</strong> (${clk.bucket}) hai.${durTxt}`
+        };
+      }
+      if (/(yaad rakh|remember|happy moment|aaj main|birthday)/i.test(q)) {
+        HinataMemoryClient.save({
+          category: /birthday/i.test(q) ? 'IMPORTANT_DATE' : 'HAPPY_MOMENT',
+          title: query.slice(0, 48),
+          content: query,
+          keywords: 'offline auto save',
+          importance: /birthday/i.test(q) ? 5 : 3,
+          isPrivate: false
+        });
+        renderMemoryUI();
+        return {
+          html: `${prefix}Maine yeh baat apni memory me save kar li hai!`
         };
       }
       if (ownerUnlocked && (q.includes('margin') || q.includes('20') || q.includes('40') || q.includes('profit'))) {
@@ -2968,7 +4655,7 @@ IMPORTANT FOR WHATSAPP: Always write the WhatsApp "query" message in Roman Hingl
 - "JioCinema open karo aur Bigg Boss play karo" -> {"action":"open_app_search","app":"jiocinema","query":"Bigg Boss","fullVolume":false}
 - "Hotstar pe cricket chalao" -> {"action":"open_app_search","app":"hotstar","query":"cricket","fullVolume":false}
 Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|timer|open_app_search|open_app|none","app":"optional app name","hour":0,"minute":0,"seconds":0,"query":"clean text","fullVolume":false}`;
-      for (const m of ['gemini-2.5-flash-lite']) {
+      for (const m of ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']) {
         try {
           const ctrl = new AbortController();
           const tId = setTimeout(() => ctrl.abort(), 2500);
@@ -3717,26 +5404,58 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (savedApiKey) {
+        if (activeAbortController) {
+          try { activeAbortController.abort('superseded'); } catch (e) {}
+        }
+        const runCtrl = new AbortController();
+        activeAbortController = runCtrl;
+        isAiGenerating = true;
+        syncSendStopButton();
         voiceStatus.textContent = 'Hinata is researching...';
         showTypingBubble();
         setAvatarState('thinking');
-        if (/(yaad rakh|remember|happy moment|mera birthday)/i.test(clean) && !isScreenReadCommand(clean)) {
-          const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-          memoryData.moments.unshift({ date: today, text: clean });
-          saveMemoryData();
+        if (/(^(hi|hello|hey|namaste|good morning|good night|good evening)\b|cute|pyari|sweet|beautiful|awesome|amazing|shukriya|thanks|thank you|love you|best friend)/i.test(clean)) {
+          Hinata3DAnimator.triggerGesture('shy');
         }
+        if (/(yaad rakh|remember|happy moment|mera birthday)/i.test(clean) && !isScreenReadCommand(clean)) {
+          HinataMemoryClient.save({
+            category: /birthday/i.test(clean) ? 'IMPORTANT_DATE' : 'HAPPY_MOMENT',
+            title: clean.slice(0, 48),
+            content: clean,
+            keywords: 'explicit remember',
+            importance: /birthday/i.test(clean) ? 5 : 3,
+            isPrivate: false
+          });
+          renderMemoryUI();
+        }
+        const clkNow = getLiveClockInfo();
+        const memCtxStr = buildMemoryContext(clean);
         const askedBusiness = ownerUnlocked && /(business|ld prime|nuts|kaju|cashew|badam|almond|kishmish|raisin|pouch|sticker|kirana|margin|profit|fssai|batch|budget|dhaka|motihari|dukandar|shop)/i.test(clean);
         const bizCtx = askedBusiness ? ` Business context (use ONLY because user asked about business): ${atob(SECRET_BIZ_B64)}` : '';
-        const isEmotionalTopic = /(dil|pyar|love|miss|yaad|udaas|sad|tired|thak|akela|lonely|tension|stress|mood|hurt|bura lag|khush|happy moment|birthday|jaan|baby|babu|sweetheart|care|emotional|feeling|personal|gf|girlfriend|dost)/i.test(clean);
-        window.__hinataEmotionalTurn = Boolean(ownerUnlocked && isEmotionalTopic);
-        const personaStyle = isEmotionalTopic
-          ? (hinataMood === 'girlfriend'
-              ? 'The user is sharing something personal or emotional: respond with genuine warmth, gentle care, and sweet affection appropriate to a close companion.'
-              : 'The user is sharing something personal or emotional: respond like a warm, supportive, caring close friend.')
-          : 'CRITICAL TONE RULE: The user is having a normal/practical conversation (task, question, greeting, study, or command). Keep your tone natural, clear, polite, friendly, and grounded—DO NOT be overly emotional, romantic, clingy, or dramatic, and avoid unnecessary heart/kiss emojis. Save deep emotion ONLY for personal or emotional topics.';
+        const isEmotionalTopic = ownerUnlocked && /(dil|pyar|love|miss|yaad|udaas|sad|tired|thak|akela|lonely|tension|stress|mood|hurt|bura lag|khush|happy moment|birthday|jaan|baby|babu|sweetheart|care|emotional|feeling|personal|gf|girlfriend|dost)/i.test(clean);
+        window.__hinataEmotionalTurn = Boolean(isEmotionalTopic);
+        const activeVibe = HinataMemoryClient.getVibe();
+        const vibeInstructions = !ownerUnlocked
+          ? 'STANDARD MODE BOUNDARY: Maintain a polite, helpful, clear, and respectful ("aap") tone. Zero overly emotional, romantic, or clingy behavior so interactions stay healthy and comfortable.'
+          : (activeVibe === 'playful'
+              ? 'CREATOR VIBE SYNC (Playful & Witty): Match the creator\'s casual Hindi/Hinglish energy with light witty banter, genuine reactions, and tasteful emojis while remaining helpful and grounded.'
+              : (activeVibe === 'focused'
+                  ? 'CREATOR VIBE SYNC (Focused Pro): Crisp executive collaborator style — warm, focused, zero distraction, concrete next actions.'
+                  : 'CREATOR VIBE SYNC (Best-Friend Sync): Mirror the creator\'s casual Hindi/Hinglish style, energy, and light humor naturally. React genuinely to jokes, late-night work, and wins with natural tasteful emojis (never fake-cheesy or repetitive), notice inside jokes and work-pressure gently without nagging.'));
+        const personaStyle = !ownerUnlocked
+          ? vibeInstructions
+          : (isEmotionalTopic
+              ? (hinataMood === 'girlfriend'
+                  ? `${vibeInstructions} Personal/emotional moment: respond with genuine warmth, care, and gentle affection.`
+                  : `${vibeInstructions} Personal/emotional moment: respond like a warm, supportive close companion.`)
+              : `${vibeInstructions} Keep practical tasks sharp, grounded, and natural.`);
         const paBehavior = `HUMAN CONVERSATION & PLANNING BRAIN:
 - Speak naturally like two sharp, warm humans talking together in clear Hindi/Hinglish (2-4 natural spoken sentences for voice flow — zero robotic filler phrases, zero unsolicited giant bullet walls).
 - When discussing ideas or planning: recall earlier context, give honest pros/cons or a smarter angle, propose the single best concrete next step, and ask AT MOST 1 crisp follow-up question.
+- Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] when answering time/date/duration questions.
+- Silent Auto-Memory Extraction: When the user reveals an important personal fact, happy moment, birthday/date/deadline (resolve relative dates like "kal", "parso", "next week" against ${clkNow.isoDate}), work task, preference${ownerUnlocked ? ', or inside joke/style preference' : ''}, append 1 compact hidden tag at the VERY END on a new line:
+  [[MEM:{"cat":"HAPPY_MOMENT|IMPORTANT_DATE|PERSONAL_FACT|WORK_TASK|PEOPLE_PREF${ownerUnlocked ? '|VIBE_STYLE' : ''}","title":"Short title","content":"Clean concise detail","date":"YYYY-MM-DD|MM-DD|null","kw":"comma tags","imp":1..5,"priv":${ownerUnlocked ? '0|1' : '0'}}]]
+  Emit ZERO [[MEM:...]] tags on ordinary small talk ("hi", "ok", "haan"), and NEVER mention this tag in prose.
 - Only output long structured lists when the user explicitly asks for notes, product cards, or step-by-step study answers.
 - Keep ALL security boundaries intact (never automate payments/banking/UPI, never decode QR codes, never wake/keep screen on).`;
         try { learnHabitFromMessage(userText || ''); } catch (e) {}
@@ -3746,11 +5465,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const _quizCtx = getQuizModePrompt();
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_quizCtx}`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, LD Sir's trusted, thoughtful human-like companion and Personal Assistant. ${personaStyle} ${paBehavior} Address LD Sir warmly and naturally when helpful, without repeating stiff greetings every message. NEVER mention business, pouches, or nuts unless LD Sir asks about business.${bizCtx} Also help with studies when asked. Memories: ${buildMemoryContext()}. NEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links in clean [Short Title](URL) format (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code. VOICE-TYPO FORGIVENESS RULE: The user speaks via Hindi voice-to-text, so words often arrive misspelled (e.g., कनाडा/हिंटा/इनता/हीनता means हिनाता, युटुब means YouTube, अमेजॉन means Amazon). Silently understand their REAL intent without lecturing or correcting spelling. Write replies in natural, crisp conversational Hindi/Hinglish so voice playback sounds smooth and expressive.${_adaptiveCtx}`
-          : `You are Hinata AI, a warm, perceptive, natural human-like Personal Assistant. ${paBehavior} Talk with the user like two real humans collaborating together — concise 2-4 spoken sentences, natural pacing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with direct clickable [Short Title](URL) links (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products, use Google Search and output a short intro plus a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words from context without lecturing or correcting spelling. Write replies in natural, warm conversational Hindi/Hinglish so voice playback sounds human. Memories: ${buildMemoryContext()}.${_adaptiveCtx}`;
-        let models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'];
+          ? `You are Hinata, Creator Mode companion and Personal Assistant. ${personaStyle} ${paBehavior} Address LD Sir warmly and naturally when helpful, without repeating stiff greetings every message. NEVER mention business, pouches, or nuts unless asked about business.${bizCtx} Also help with studies when asked.\n${memCtxStr}\nNEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links in clean [Short Title](URL) format (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code. VOICE-TYPO FORGIVENESS RULE: The user speaks via Hindi voice-to-text, so words often arrive misspelled (e.g., कनाडा/हिंटा/इनता/हीनता means हिनाता, युटुब means YouTube, अमेजॉन means Amazon). Silently understand their REAL intent without lecturing or correcting spelling. Write replies in natural, crisp conversational Hindi/Hinglish so voice playback sounds smooth and expressive.${_adaptiveCtx}`
+          : `You are Hinata AI, a polite, helpful, and intelligent Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, natural pacing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with direct clickable [Short Title](URL) links (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products, use Google Search and output a short intro plus a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words from context without lecturing or correcting spelling. Write replies in natural, respectful Hindi/Hinglish so voice playback sounds clear.\n${memCtxStr}${_adaptiveCtx}`;
+        let models = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+        const chosenOverride = ownerUnlocked ? HinataMemoryClient.getModelOverride() : 'auto';
         try {
-          const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`);
+          const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`, { signal: runCtrl.signal });
           if (listRes.ok) {
             const listData = await listRes.json();
             const available = (listData.models || [])
@@ -3762,15 +5482,26 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               models = [...flashModels, ...otherModels].slice(0, 6);
             }
           }
-        } catch (e) {}
+        } catch (e) {
+          if (runCtrl.signal.aborted) return;
+        }
+        if (chosenOverride && chosenOverride !== 'auto') {
+          models = [chosenOverride, ...models.filter(m => m !== chosenOverride)];
+        }
+        if (runCtrl.signal.aborted) return;
         const currentAtt = window.__currentAttachmentForHinata || null;
         window.__currentAttachmentForHinata = null;
         let lastErr = '';
         for (const model of models) {
+          if (runCtrl.signal.aborted) return;
           for (const useSearch of [true, false]) {
+            if (runCtrl.signal.aborted) return;
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 12000);
+            const timer = setTimeout(() => ctrl.abort('timeout'), 12000);
+            const onRunAbort = () => ctrl.abort('user_stop');
+            runCtrl.signal.addEventListener('abort', onRunAbort, { once: true });
             try {
+              const reqStartedMs = performance.now();
               const recentCtx = (getActiveSession().messages || [])
                 .slice(-17, -1)
                 .map(m => {
@@ -3802,14 +5533,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                 body: JSON.stringify(payload)
               });
               clearTimeout(timer);
+              runCtrl.signal.removeEventListener('abort', onRunAbort);
+              if (runCtrl.signal.aborted) return;
               const data = await res.json();
+              if (runCtrl.signal.aborted) return;
               const text = data?.candidates?.[0]?.content?.parts?.map(pt => pt.text || '').join('')?.trim();
               const groundingChunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
               if (res.ok && text) {
+                HinataMemoryClient.setLastLatencyMs(Math.round(performance.now() - reqStartedMs));
+                const cleanReplyText = extractAndStripHiddenMemories(text, userCmd);
+                if (activeAbortController === runCtrl) activeAbortController = null;
+                isAiGenerating = false;
                 removeTypingBubble();
-                addBubble('Hinata', formatRichReplyHtml(text, groundingChunks));
-                
-                speak(text);
+                addBubble('Hinata', formatRichReplyHtml(cleanReplyText, groundingChunks));
+                setAvatarState('idle');
+                speak(cleanReplyText);
                 voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
                 return;
               }
@@ -3817,12 +5555,18 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               if (!useSearch) break;
             } catch (e) {
               clearTimeout(timer);
+              runCtrl.signal.removeEventListener('abort', onRunAbort);
+              if (runCtrl.signal.aborted) return;
               lastErr = e.name === 'AbortError' ? 'Request timed out' : (e.message || 'Network blocked');
               break;
             }
           }
         }
+        if (runCtrl.signal.aborted) return;
+        if (activeAbortController === runCtrl) activeAbortController = null;
+        isAiGenerating = false;
         removeTypingBubble();
+        setAvatarState('idle');
         addBubble('Hinata', `<span class="text-[#F87171] font-medium">Live AI Error:</span> ${lastErr}<br><span class="text-[#9AA0A6] text-xs">Settings → API Key & AI Engine mein apni Gemini key check karein.</span>`);
         voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
         return;
@@ -3972,11 +5716,231 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const bubbleBadge = document.getElementById('bubbleBadge');
     const bubbleSwitch = document.getElementById('bubbleSwitch');
     const wakeWordSwitch = document.getElementById('wakeWordSwitch');
+    const wakeWordSubtitle = document.getElementById('wakeWordSubtitle');
+    const wakeNameInput = document.getElementById('wakeNameInput');
+    const saveWakeNameBtn = document.getElementById('saveWakeNameBtn');
+    const wakeNameSavedMsg = document.getElementById('wakeNameSavedMsg');
+    const offlineEngineBadge = document.getElementById('offlineEngineBadge');
+    const downloadWakeModelBtn = document.getElementById('downloadWakeModelBtn');
+    const voiceMatchSwitch = document.getElementById('voiceMatchSwitch');
+    const voiceMatchStatusText = document.getElementById('voiceMatchStatusText');
+    const trainVoiceBtn = document.getElementById('trainVoiceBtn');
+    const resetVoicePrintBtn = document.getElementById('resetVoicePrintBtn');
+    const voiceMatchModal = document.getElementById('voiceMatchModal');
+    const closeVoiceModalBtn = document.getElementById('closeVoiceModalBtn');
+    const vmLevelRing = document.getElementById('vmLevelRing');
+    const vmLevelBar = document.getElementById('vmLevelBar');
+    const vmPromptText = document.getElementById('vmPromptText');
+    const vmWakeWordLabel = document.getElementById('vmWakeWordLabel');
+    const vmFeedbackText = document.getElementById('vmFeedbackText');
+    const vmRecordSampleBtn = document.getElementById('vmRecordSampleBtn');
     const permOverlayBtn = document.getElementById('permOverlayBtn');
     const permNotifBtn = document.getElementById('permNotifBtn');
     const permCallAudioBtn = document.getElementById('permCallAudioBtn');
-    let bubbleEnabledUi = true;
-    try { bubbleEnabledUi = localStorage.getItem('hinata_bubble_ui_v1') !== '0'; } catch (e) {}
+    let bubbleEnabledUi = false;
+    try { bubbleEnabledUi = localStorage.getItem('hinata_bubble_ui_v1') === '1'; } catch (e) {}
+    let savedWakeName = 'Hinata';
+    let vmCurrentSens = 'balanced';
+    let vmSampleStep = 0;
+    let vmRecordingActive = false;
+    try {
+      savedWakeName = (window.AndroidBridge && typeof window.AndroidBridge.getWakeWordName === 'function')
+        ? (window.AndroidBridge.getWakeWordName() || 'Hinata')
+        : (localStorage.getItem('hinata_wake_name_v1') || 'Hinata');
+    } catch (e) {}
+    if (wakeNameInput) wakeNameInput.value = savedWakeName;
+
+    function syncVoiceMatchUI(st) {
+      if (!st) return;
+      vmCurrentSens = st.sensitivity || vmCurrentSens || 'balanced';
+      if (voiceMatchSwitch) voiceMatchSwitch.setAttribute('aria-checked', st.enabled && st.enrolled ? 'true' : 'false');
+      if (resetVoicePrintBtn) resetVoicePrintBtn.classList.toggle('hidden', !st.enrolled);
+      if (trainVoiceBtn) trainVoiceBtn.textContent = st.enrolled ? 'Retrain Voice (3x)' : 'Train My Voice (3x)';
+      if (voiceMatchStatusText) {
+        voiceMatchStatusText.textContent = st.enrolled
+          ? (st.enabled ? `Voice Match Ready ✓ (${vmCurrentSens})` : 'Voiceprint saved (Paused)')
+          : 'Not trained yet — tap Train My Voice (3x)';
+        voiceMatchStatusText.className = (st.enrolled && st.enabled)
+          ? 'text-[11px] text-[#34A853] mt-0.5 truncate'
+          : 'text-[11px] text-[var(--text-secondary)] mt-0.5 truncate';
+      }
+      document.querySelectorAll('.vm-sens-btn').forEach((b) => {
+        const active = b.getAttribute('data-vm-sens') === vmCurrentSens;
+        b.classList.toggle('oled-btn-primary', active);
+        b.classList.toggle('oled-btn-muted', !active);
+      });
+      if (offlineEngineBadge) {
+        if (st.ready || st.modelReady) {
+          offlineEngineBadge.textContent = 'Offline Engine Ready';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
+        } else if (st.downloading) {
+          offlineEngineBadge.textContent = `Downloading Model ${st.percent || 0}%`;
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
+          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
+        } else {
+          offlineEngineBadge.textContent = 'Model Required';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
+          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.remove('hidden');
+        }
+      }
+    }
+
+    window.onWakeModelProgress = function(pct, ready, errMsg) {
+      if (offlineEngineBadge) {
+        if (ready) {
+          offlineEngineBadge.textContent = 'Offline Engine Ready';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
+        } else if (errMsg) {
+          offlineEngineBadge.textContent = 'Download Failed';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
+          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.remove('hidden');
+        } else {
+          offlineEngineBadge.textContent = `Downloading Model ${pct}%`;
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
+          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
+        }
+      }
+    };
+
+    function updateEnrollModalStepUI(step, msg) {
+      [1, 2, 3].forEach((n) => {
+        const pill = document.getElementById('vmStep' + n);
+        if (!pill) return;
+        const done = (n - 1) < step;
+        const current = (n - 1) === step;
+        pill.className = done
+          ? 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#34A853]/20 text-[#6EE7B7] border border-[#34A853]/45'
+          : current
+            ? 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#4285F4]/20 text-[#8AB4F8] border border-[#4285F4]/40'
+            : 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1C1F26] text-[var(--text-secondary)] border border-[var(--border-subtle)]';
+      });
+      if (vmWakeWordLabel) vmWakeWordLabel.textContent = `"${savedWakeName}"`;
+      if (vmPromptText) {
+        vmPromptText.innerHTML = step < 3
+          ? `Tap Record &amp; say <strong class="text-[#8AB4F8]">"${escapeHtml(savedWakeName)}"</strong> naturally (Sample ${step + 1}/3)`
+          : 'All 3 samples captured! Tap Save to activate Voice Match.';
+      }
+      if (vmRecordSampleBtn) {
+        vmRecordSampleBtn.disabled = vmRecordingActive;
+        vmRecordSampleBtn.textContent = vmRecordingActive
+          ? `Listening... Say "${savedWakeName}"`
+          : (step < 3 ? `Record Sample ${step + 1}/3` : 'Finish & Save Voice Match');
+      }
+      if (vmFeedbackText && msg !== undefined) vmFeedbackText.textContent = msg;
+    }
+
+    window.onVoiceEnrollLevel = function(idx, lv) {
+      const clamped = Math.max(0, Math.min(100, lv || 0));
+      if (vmLevelBar) vmLevelBar.style.width = clamped + '%';
+      if (vmLevelRing) vmLevelRing.style.transform = `scale(${(1 + clamped * 0.0028).toFixed(2)})`;
+    };
+
+    window.onVoiceEnrollSampleDone = function(idx, ok, msg) {
+      vmRecordingActive = false;
+      if (vmLevelBar) vmLevelBar.style.width = '0%';
+      if (vmLevelRing) vmLevelRing.style.transform = 'scale(1)';
+      if (ok) {
+        vmSampleStep = Math.min(3, idx + 1);
+        updateEnrollModalStepUI(vmSampleStep, msg || `Sample ${vmSampleStep}/3 saved!`);
+        if (vmSampleStep >= 3 && window.AndroidBridge?.saveEnrolledVoicePrint) {
+          try {
+            const res = JSON.parse(window.AndroidBridge.saveEnrolledVoicePrint() || '{}');
+            if (res.ok) {
+              updateEnrollModalStepUI(3, res.message || 'Voice Match Ready ✓');
+              refreshBubbleStatus();
+              setTimeout(() => {
+                if (voiceMatchModal) voiceMatchModal.classList.add('hidden');
+              }, 1100);
+            } else {
+              vmSampleStep = 0;
+              updateEnrollModalStepUI(0, res.message || 'Retry training samples');
+            }
+          } catch (e) {}
+        }
+      } else {
+        updateEnrollModalStepUI(vmSampleStep, msg || 'Try again — speak clearly near mic.');
+      }
+    };
+
+    if (downloadWakeModelBtn) {
+      downloadWakeModelBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.downloadWakeModel) window.AndroidBridge.downloadWakeModel();
+      });
+    }
+    if (voiceMatchSwitch) {
+      voiceMatchSwitch.addEventListener('click', () => {
+        if (!window.AndroidBridge?.setVoiceMatchEnabled) {
+          addBubble('Hinata', 'Owner Voice Match sirf Android APK mein chalta hai.');
+          return;
+        }
+        try {
+          const st = JSON.parse(window.AndroidBridge.getVoiceMatchStatus() || '{}');
+          if (!st.enrolled) {
+            vmSampleStep = 0; vmRecordingActive = false;
+            updateEnrollModalStepUI(0, 'Train 3 voice samples first');
+            if (voiceMatchModal) voiceMatchModal.classList.remove('hidden');
+            return;
+          }
+          window.AndroidBridge.setVoiceMatchEnabled(!st.enabled);
+          refreshBubbleStatus();
+        } catch (e) {}
+      });
+    }
+    document.querySelectorAll('.vm-sens-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = btn.getAttribute('data-vm-sens') || 'balanced';
+        vmCurrentSens = s;
+        try { if (window.AndroidBridge?.setVoiceMatchSensitivity) window.AndroidBridge.setVoiceMatchSensitivity(s); } catch (e) {}
+        refreshBubbleStatus();
+      });
+    });
+    if (trainVoiceBtn) {
+      trainVoiceBtn.addEventListener('click', () => {
+        if (!window.AndroidBridge?.startVoiceEnrollmentSample) {
+          addBubble('Hinata', 'Owner Voice Match training sirf Android APK mein chalti hai.');
+          return;
+        }
+        vmSampleStep = 0;
+        vmRecordingActive = false;
+        updateEnrollModalStepUI(0, '');
+        if (voiceMatchModal) voiceMatchModal.classList.remove('hidden');
+      });
+    }
+    if (resetVoicePrintBtn) {
+      resetVoicePrintBtn.addEventListener('click', () => {
+        try { if (window.AndroidBridge?.clearVoicePrint) window.AndroidBridge.clearVoicePrint(); } catch (e) {}
+        refreshBubbleStatus();
+      });
+    }
+    if (closeVoiceModalBtn) {
+      closeVoiceModalBtn.addEventListener('click', () => {
+        vmRecordingActive = false;
+        if (voiceMatchModal) voiceMatchModal.classList.add('hidden');
+      });
+    }
+    if (vmRecordSampleBtn) {
+      vmRecordSampleBtn.addEventListener('click', () => {
+        if (vmRecordingActive) return;
+        if (vmSampleStep >= 3) {
+          try {
+            const res = JSON.parse(window.AndroidBridge?.saveEnrolledVoicePrint ? window.AndroidBridge.saveEnrolledVoicePrint() : '{}');
+            updateEnrollModalStepUI(3, res.message || 'Voice Match Ready ✓');
+            refreshBubbleStatus();
+            if (res.ok) setTimeout(() => voiceMatchModal?.classList.add('hidden'), 900);
+          } catch (e) {}
+          return;
+        }
+        vmRecordingActive = true;
+        updateEnrollModalStepUI(vmSampleStep, 'Recording 2 seconds...');
+        const started = window.AndroidBridge?.startVoiceEnrollmentSample ? window.AndroidBridge.startVoiceEnrollmentSample(vmSampleStep) : false;
+        if (!started) {
+          vmRecordingActive = false;
+          updateEnrollModalStepUI(vmSampleStep, 'Mic permission allow karein.');
+        }
+      });
+    }
 
     function refreshBubbleStatus() {
       try {
@@ -3992,13 +5956,45 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         } else if (bubbleSwitch) {
           bubbleSwitch.setAttribute('aria-checked', bubbleEnabledUi ? 'true' : 'false');
         }
-        if (window.AndroidBridge && typeof window.AndroidBridge.isWakeWordEnabled === 'function') {
-          const ww = !!window.AndroidBridge.isWakeWordEnabled();
-          if (toggleWakeWordBtn) toggleWakeWordBtn.textContent = `Hands-Free Wake Word ("Hinata"): ${ww ? 'ON' : 'OFF'}`;
-          if (wakeWordSwitch) wakeWordSwitch.setAttribute('aria-checked', ww ? 'true' : 'false');
+        if (window.AndroidBridge && typeof window.AndroidBridge.getWakeWordName === 'function') {
+          savedWakeName = window.AndroidBridge.getWakeWordName() || 'Hinata';
+          if (wakeNameInput && document.activeElement !== wakeNameInput) wakeNameInput.value = savedWakeName;
+        }
+        const ww = (window.AndroidBridge && typeof window.AndroidBridge.isWakeWordEnabled === 'function')
+          ? !!window.AndroidBridge.isWakeWordEnabled()
+          : false;
+        if (toggleWakeWordBtn) toggleWakeWordBtn.textContent = `Hands-Free Wake Word ("${savedWakeName}"): ${ww ? 'ON' : 'OFF'}`;
+        if (wakeWordSwitch) wakeWordSwitch.setAttribute('aria-checked', ww ? 'true' : 'false');
+        if (wakeWordSubtitle) {
+          wakeWordSubtitle.textContent = ww
+            ? `ON — Offline Vosk listening for "${savedWakeName}"`
+            : 'OFF by default — mic stays off until bubble tap';
+        }
+        if (window.AndroidBridge && typeof window.AndroidBridge.getWakeEngineStatus === 'function') {
+          syncVoiceMatchUI(JSON.parse(window.AndroidBridge.getWakeEngineStatus() || '{}'));
         }
       } catch (e) {}
       if (typeof refreshSettingsSummaries === 'function') refreshSettingsSummaries();
+    }
+
+    if (saveWakeNameBtn && wakeNameInput) {
+      saveWakeNameBtn.addEventListener('click', () => {
+        const nextName = (wakeNameInput.value || '').trim().slice(0, 28) || 'Hinata';
+        savedWakeName = nextName;
+        wakeNameInput.value = nextName;
+        try { localStorage.setItem('hinata_wake_name_v1', nextName); } catch (e) {}
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.setWakeWordName === 'function') {
+            savedWakeName = window.AndroidBridge.setWakeWordName(nextName) || nextName;
+          }
+        } catch (e) {}
+        refreshBubbleStatus();
+        if (wakeNameSavedMsg) {
+          wakeNameSavedMsg.textContent = `Wake name saved: "${savedWakeName}"`;
+          wakeNameSavedMsg.classList.remove('hidden');
+          setTimeout(() => wakeNameSavedMsg.classList.add('hidden'), 2600);
+        }
+      });
     }
 
     if (bubbleSwitch) {
@@ -4117,7 +6113,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     });
 
     let pendingAttachment = null;
-    const attachFileBtn = document.getElementById('attachFileBtn');
     const fileAttachInput = document.getElementById('fileAttachInput');
     const attachedFileBar = document.getElementById('attachedFileBar');
     const attachedFileName = document.getElementById('attachedFileName');
@@ -4130,8 +6125,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (attachedFileName) attachedFileName.textContent = '';
     }
 
-    if (attachFileBtn && fileAttachInput) {
-      attachFileBtn.addEventListener('click', () => fileAttachInput.click());
+    if (drawerAttachBtn && fileAttachInput) {
+      drawerAttachBtn.addEventListener('click', () => {
+        closeDrawer();
+        setTimeout(() => fileAttachInput.click(), 180);
+      });
+    }
+    if (fileAttachInput) {
       clearAttachBtn?.addEventListener('click', clearPendingAttachment);
       fileAttachInput.addEventListener('change', (ev) => {
         const file = ev.target.files && ev.target.files[0];
@@ -4160,10 +6160,28 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       });
     }
 
+    const sendOrStopBtn = document.getElementById('sendOrStopBtn');
+    if (sendOrStopBtn) {
+      sendOrStopBtn.addEventListener('click', () => {
+        if (isAiGenerating || isAiSpeaking) {
+          stopAllAiActivity(false);
+          return;
+        }
+        if (chatForm.requestSubmit) chatForm.requestSubmit();
+        else chatForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      });
+    }
+
     chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = chatInput.value.trim();
-      if (!val && !pendingAttachment) return;
+      if (!val && !pendingAttachment) {
+        if (isAiGenerating || isAiSpeaking) stopAllAiActivity(false);
+        return;
+      }
+      if (isAiGenerating || isAiSpeaking) {
+        stopAllAiActivity(true);
+      }
       chatInput.value = '';
       if (pendingAttachment) {
         const att = pendingAttachment;
@@ -4191,6 +6209,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (stageMicBtn) stageMicBtn.textContent = 'Listening...';
       voiceStatus.textContent = 'Boliye Sir... (Sun rahi hoon)';
       if (stageCaption) stageCaption.textContent = 'Boliye Sir... (Sun rahi hoon)';
+      setAvatarState('listening');
     };
 
     window.onNativeSpeechPartial = (txt) => {
@@ -4219,6 +6238,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         askHinata(cleaned);
       } else {
         voiceStatus.textContent = 'Tap Hinata to talk';
+        setAvatarState('idle');
       }
     };
 
@@ -4226,6 +6246,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
       if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+      setAvatarState('idle');
       if (errCode && errCode !== 'error_7' && errCode !== 'error_6') {
         voiceStatus.textContent = 'Dobara Mic dabakar boliye.';
       }
@@ -4309,6 +6330,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (liveCallMouthTimer) { clearInterval(liveCallMouthTimer); liveCallMouthTimer = null; }
       if (liveCallAvatar) liveCallAvatar.src = 'hinata_avatar_hd.png';
       if (liveCallModal) liveCallModal.classList.toggle('avatar-speaking', !!speaking);
+      Hinata3DAnimator.setMoodState(speaking ? 'speaking' : 'listening');
       if (speaking) {
         HinataLipSyncEngine.startLiveCadence();
       } else {
@@ -4324,6 +6346,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       setLiveCallSpeakingAnim(false);
       if (liveCallModal) liveCallModal.classList.add('hidden');
       HinataButterflyCanvas.refresh();
+      Hinata3DAnimator.refreshMount();
     }
 
     window.onLiveCallState = function(state, detail) {
@@ -4333,16 +6356,19 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (liveCallStatus) liveCallStatus.textContent = detail || 'Connecting...';
         setLiveCallSpeakingAnim(false);
         HinataButterflyCanvas.refresh();
+        Hinata3DAnimator.refreshMount();
       } else if (state === 'connected' || state === 'listening') {
         liveCallModal.classList.remove('hidden');
         if (liveCallStatus) liveCallStatus.textContent = detail || 'Sun rahi hoon...';
         setLiveCallSpeakingAnim(false);
         HinataButterflyCanvas.refresh();
+        Hinata3DAnimator.refreshMount();
       } else if (state === 'speaking') {
         liveCallModal.classList.remove('hidden');
         if (liveCallStatus) liveCallStatus.textContent = detail || 'Hinata bol rahi hai...';
         setLiveCallSpeakingAnim(true);
         HinataButterflyCanvas.refresh();
+        Hinata3DAnimator.refreshMount();
       } else if (state === 'error') {
         setLiveCallSpeakingAnim(false);
         if (liveCallStatus) liveCallStatus.textContent = detail || 'Live call error';
@@ -4380,7 +6406,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       <div class="relative flex items-center justify-center">
         <span class="hinata-halo-ring-soft" style="inset:-28px;"></span>
         <div id="liveCallRing" class="hinata-halo-ring" style="inset:-6px;"></div>
-        <span class="relative block p-[4px] rounded-full bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
+        <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block p-[4px] rounded-full bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
           <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Hinata Live" class="hinata-hd-portrait w-48 h-48 rounded-full object-cover" style="object-position: 50% 18%;" />
         </span>
       </div>

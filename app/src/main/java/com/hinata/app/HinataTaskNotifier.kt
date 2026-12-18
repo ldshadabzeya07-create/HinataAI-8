@@ -17,10 +17,40 @@ object HinataTaskNotifier {
     const val EXTRA_TASK_RESULT = "extra_task_result"
 
     private val notifIdGen = AtomicInteger(4000)
+    private val activeHinataActivities = AtomicInteger(0)
+
+    @Volatile
+    var isMainForeground: Boolean = false
+
+    @Volatile
+    var isCameraVisionForeground: Boolean = false
+
+    fun onActivityResumed(activityName: String) {
+        when (activityName) {
+            "MainActivity" -> isMainForeground = true
+            "HinataCameraVisionActivity" -> isCameraVisionForeground = true
+        }
+        activeHinataActivities.incrementAndGet()
+    }
+
+    fun onActivityPaused(activityName: String) {
+        when (activityName) {
+            "MainActivity" -> isMainForeground = false
+            "HinataCameraVisionActivity" -> isCameraVisionForeground = false
+        }
+        activeHinataActivities.updateAndGet { cur -> if (cur > 0) cur - 1 else 0 }
+    }
+
+    fun isAnyHinataScreenActive(): Boolean {
+        return MainActivity.isAppInForeground ||
+            isMainForeground ||
+            isCameraVisionForeground ||
+            activeHinataActivities.get() > 0
+    }
 
     fun notifyTaskCompleted(context: Context, commandText: String, resultText: String) {
-        // Smart Foreground Suppression: if user is already inside Hinata app, do NOT send notification!
-        if (MainActivity.isAppInForeground) return
+        // Smart Foreground Suppression: NEVER notify while user is inside MainActivity or HinataCameraVisionActivity!
+        if (isAnyHinataScreenActive()) return
 
         val cmd = commandText.trim().ifEmpty { "Voice Command" }
         val res = resultText.trim().ifEmpty { "Kaam poora ho gaya." }

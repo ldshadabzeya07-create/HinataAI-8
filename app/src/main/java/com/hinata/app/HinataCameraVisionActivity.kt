@@ -6,15 +6,31 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Base64
 import android.view.Gravity
-import android.widget.Button
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -27,13 +43,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Hinata Open-Ended Smart Lens / Third Eye (v30.0).
+ * Hinata Open-Ended Smart Lens / Third Eye (v34.0).
  * - Click ONE photo and ask about ANYTHING (objects, scenes, actions, handwriting, printed text,
  *   any language translation, math/code/homework, food, medicine, plants, electronics, gadgets, etc.)
  * - Supports follow-up questions (text OR voice) on the same captured photo!
@@ -43,12 +61,23 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_USER_QUESTION = "extra_user_question"
+        private const val MAX_VISION_DIM = 1024
+        private const val VISION_JPEG_QUALITY = 78
+        private val VISION_MODELS = listOf(
+            "gemini-3.8-flash",
+            "gemini-4-hydrogen",
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash"
+        )
     }
 
     private var previewImg: ImageView? = null
+    private var statusDot: View? = null
     private var statusText: TextView? = null
     private var resultText: TextView? = null
     private var followUpInput: EditText? = null
+    private var actionBtn: ImageButton? = null
     private var voiceHelper: HinataVoiceHelper? = null
     private var memoryDb: HinataMemoryDb? = null
     private var lastAnswer: String = ""
@@ -58,6 +87,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     private var lastPhotoBase64: String = ""
     @Volatile
     private var isActivityDestroyed: Boolean = false
+    private var isResumedForNotifier: Boolean = false
     private val visionExecutor = Executors.newSingleThreadExecutor()
 
     private val requestCameraPerm = registerForActivityResult(
@@ -67,7 +97,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             launchCameraCapture()
         } else {
             val msg = "Camera permission nahi mili. Settings mein Camera allow karein."
-            statusText?.text = "Permission Required"
+            setStatusState("Permission required", "#F43F5E")
             resultText?.text = msg
             voiceHelper?.speak(msg)
         }
@@ -78,9 +108,9 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     ) { savedOk: Boolean ->
         val f = currentPhotoFile
         if (savedOk && f != null && f.exists() && f.length() > 100) {
-            statusText?.text = "Photo process ho rahi hai..."
+            setStatusState("Photo process ho rahi hai...", "#8AB4F8")
             visionExecutor.execute {
-                val bmp = decodeScaledBitmap(f, 1440)
+                val bmp = decodeScaledBitmap(f, MAX_VISION_DIM)
                 if (bmp != null && !isActivityDestroyed) {
                     val b64 = compressToBase64(bmp)
                     runOnUiThread {
@@ -91,31 +121,32 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 } else {
                     runOnUiThread {
                         if (isActivityDestroyed) return@runOnUiThread
-                        statusText?.text = "Photo cancel ho gayi"
-                        resultText?.text = "Naya Scan dabayein ya band karein."
+                        setStatusState("Photo cancel ho gayi", "#9AA0A6")
+                        resultText?.text = "Nayi photo click karne ke liye neeche camera icon dabayein."
                     }
                 }
             }
             return@registerForActivityResult
         }
-        statusText?.text = "Photo cancel ho gayi"
-        resultText?.text = "Naya Scan dabayein ya band karein."
+        setStatusState("Photo cancel ho gayi", "#9AA0A6")
+        resultText?.text = "Nayi photo click karne ke liye neeche camera icon dabayein."
     }
 
     private val captureFallbackPreview = registerForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         if (bitmap == null) {
-            statusText?.text = "Photo cancel ho gayi"
-            resultText?.text = "Naya Scan dabayein ya band karein."
+            setStatusState("Photo cancel ho gayi", "#9AA0A6")
+            resultText?.text = "Nayi photo click karne ke liye neeche camera icon dabayein."
             return@registerForActivityResult
         }
-        statusText?.text = "Photo process ho rahi hai..."
+        setStatusState("Photo process ho rahi hai...", "#8AB4F8")
         visionExecutor.execute {
-            val b64 = compressToBase64(bitmap)
+            val scaled = scaleBitmapIfNeeded(bitmap, MAX_VISION_DIM)
+            val b64 = compressToBase64(scaled)
             runOnUiThread {
                 if (isActivityDestroyed) return@runOnUiThread
-                setActivePhoto(bitmap, b64)
+                setActivePhoto(scaled, b64)
                 analyzeWithThirdEye(userQuestion)
             }
         }
@@ -131,6 +162,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             .orEmpty()
         if (spoken.isNotEmpty() && lastPhotoBase64.isNotEmpty()) {
             followUpInput?.setText(spoken)
+            followUpInput?.setSelection(spoken.length)
             analyzeWithThirdEye(spoken)
         }
     }
@@ -138,6 +170,11 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isActivityDestroyed = false
+        try {
+            window.statusBarColor = Color.parseColor("#0B0C0E")
+            window.navigationBarColor = Color.parseColor("#0B0C0E")
+        } catch (_: Exception) {}
+
         userQuestion = intent?.getStringExtra(EXTRA_USER_QUESTION)?.trim().orEmpty()
         voiceHelper = HinataVoiceHelper(this)
         memoryDb = HinataMemoryDb(this)
@@ -150,9 +187,22 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         }
     }
 
+    private fun scaleBitmapIfNeeded(raw: Bitmap, maxDim: Int): Bitmap {
+        val longest = maxOf(raw.width, raw.height)
+        if (longest <= maxDim) return raw
+        val ratio = maxDim.toFloat() / longest.toFloat()
+        return Bitmap.createScaledBitmap(
+            raw,
+            (raw.width * ratio).toInt().coerceAtLeast(1),
+            (raw.height * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+    }
+
     private fun compressToBase64(bitmap: Bitmap): String {
+        val ready = scaleBitmapIfNeeded(bitmap, MAX_VISION_DIM)
         val baos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+        ready.compress(Bitmap.CompressFormat.JPEG, VISION_JPEG_QUALITY, baos)
         return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
     }
 
@@ -164,6 +214,20 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun setStatusState(message: String, hexColor: String) {
+        statusText?.text = message
+        val c = Color.parseColor(hexColor)
+        statusText?.setTextColor(c)
+        (statusDot?.background as? GradientDrawable)?.setColor(c)
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            followUpInput?.windowToken?.let { imm?.hideSoftInputFromWindow(it, 0) }
+        } catch (_: Exception) {}
+    }
+
     private fun decodeScaledBitmap(file: File, maxDim: Int): Bitmap? {
         return try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -174,65 +238,222 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             }
             val decOpts = BitmapFactory.Options().apply { inSampleSize = scale }
             val raw = BitmapFactory.decodeFile(file.absolutePath, decOpts) ?: return null
-            val longest = maxOf(raw.width, raw.height)
-            if (longest > maxDim) {
-                val ratio = maxDim.toFloat() / longest.toFloat()
-                val scaled = Bitmap.createScaledBitmap(
-                    raw,
-                    (raw.width * ratio).toInt().coerceAtLeast(1),
-                    (raw.height * ratio).toInt().coerceAtLeast(1),
-                    true
-                )
-                if (scaled != raw) raw.recycle()
-                scaled
+            val scaled = scaleBitmapIfNeeded(raw, maxDim)
+            if (scaled != raw) raw.recycle()
+
+            val rotDeg = try {
+                when (ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } catch (_: Exception) {
+                0f
+            }
+
+            if (rotDeg != 0f) {
+                val matrix = Matrix().apply { postRotate(rotDeg) }
+                val rotated = Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height, matrix, true)
+                if (rotated != scaled) scaled.recycle()
+                rotated
             } else {
-                raw
+                scaled
             }
         } catch (_: Exception) {
             null
         }
     }
 
+    private fun makeVectorIcon(kind: String, colorHex: String, sizeDp: Int = 20): Drawable {
+        val px = dp(sizeDp)
+        val strokeColor = Color.parseColor(colorHex)
+        return object : Drawable() {
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = strokeColor
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat().coerceAtLeast(3f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = strokeColor
+                style = Paint.Style.FILL
+            }
+
+            override fun getIntrinsicWidth(): Int = px
+            override fun getIntrinsicHeight(): Int = px
+
+            override fun draw(canvas: Canvas) {
+                val w = bounds.width().takeIf { it > 0 }?.toFloat() ?: px.toFloat()
+                val h = bounds.height().takeIf { it > 0 }?.toFloat() ?: px.toFloat()
+                val cx = bounds.left + w * 0.5f
+                val cy = bounds.top + h * 0.5f
+                val u = minOf(w, h) / 24f
+
+                when (kind) {
+                    "camera" -> {
+                        val body = RectF(cx - 9f * u, cy - 5.5f * u, cx + 9f * u, cy + 7.5f * u)
+                        canvas.drawRoundRect(body, 2.5f * u, 2.5f * u, strokePaint)
+                        val hump = Path().apply {
+                            moveTo(cx - 4.5f * u, cy - 5.5f * u)
+                            lineTo(cx - 2.8f * u, cy - 8.2f * u)
+                            lineTo(cx + 2.8f * u, cy - 8.2f * u)
+                            lineTo(cx + 4.5f * u, cy - 5.5f * u)
+                        }
+                        canvas.drawPath(hump, strokePaint)
+                        canvas.drawCircle(cx, cy + 1f * u, 3.2f * u, strokePaint)
+                    }
+                    "mic" -> {
+                        val capsule = RectF(cx - 3f * u, cy - 8.5f * u, cx + 3f * u, cy + 0.5f * u)
+                        canvas.drawRoundRect(capsule, 3f * u, 3f * u, strokePaint)
+                        val arcRect = RectF(cx - 6f * u, cy - 5f * u, cx + 6f * u, cy + 4.2f * u)
+                        canvas.drawArc(arcRect, 15f, 150f, false, strokePaint)
+                        canvas.drawLine(cx, cy + 4.4f * u, cx, cy + 8.5f * u, strokePaint)
+                        canvas.drawLine(cx - 3.2f * u, cy + 8.5f * u, cx + 3.2f * u, cy + 8.5f * u, strokePaint)
+                    }
+                    "send" -> {
+                        val arrow = Path().apply {
+                            moveTo(cx, cy - 7f * u)
+                            lineTo(cx, cy + 7f * u)
+                            moveTo(cx - 5.5f * u, cy - 1.5f * u)
+                            lineTo(cx, cy - 7f * u)
+                            lineTo(cx + 5.5f * u, cy - 1.5f * u)
+                        }
+                        canvas.drawPath(arrow, strokePaint)
+                    }
+                    else -> {
+                        canvas.drawLine(cx - 5f * u, cy - 5f * u, cx + 5f * u, cy + 5f * u, strokePaint)
+                        canvas.drawLine(cx + 5f * u, cy - 5f * u, cx - 5f * u, cy + 5f * u, strokePaint)
+                        canvas.drawCircle(cx, cy, 0.5f, fillPaint)
+                    }
+                }
+            }
+
+            override fun setAlpha(alpha: Int) {
+                strokePaint.alpha = alpha
+                fillPaint.alpha = alpha
+            }
+
+            override fun setColorFilter(colorFilter: ColorFilter?) {
+                strokePaint.colorFilter = colorFilter
+                fillPaint.colorFilter = colorFilter
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F0A1E"))
-            setPadding(dp(16), dp(24), dp(16), dp(16))
+            fitsSystemWindows = true
+            setBackgroundColor(Color.parseColor("#0B0C0E"))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
 
-        val header = TextView(this).apply {
-            text = "👁️ Hinata Third-Eye Lens"
-            textSize = 19f
-            setTextColor(Color.parseColor("#E9D5FF"))
-            setPadding(0, 0, 0, dp(3))
+        // Minimal Pro Header: Left ("Hinata Camera" + live status dot) | Right (single circular X)
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(12)
+            }
         }
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#8AB4F8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                marginEnd = dp(8)
+            }
+        }
+        statusDot = dot
+
+        val headerTitle = TextView(this).apply {
+            text = "Hinata Camera"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F1F3F5"))
+        }
+
+        titleRow.addView(dot)
+        titleRow.addView(headerTitle)
 
         val status = TextView(this).apply {
-            text = "Ek photo click karein — kuch bhi poochhein (QR Codes blocked)"
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, dp(10))
+            text = "Camera ready (QR codes blocked)"
+            textSize = 12f
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setPadding(dp(16), dp(2), 0, 0)
         }
         statusText = status
 
-        val imgBg = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(Color.parseColor("#1A1330"))
-            setStroke(dp(1), Color.parseColor("#7C3AED"))
+        titleCol.addView(titleRow)
+        titleCol.addView(status)
+
+        val closeBtn = ImageButton(this).apply {
+            contentDescription = "Close Camera"
+            setImageDrawable(makeVectorIcon("close", "#F1F3F5", 16))
+            scaleType = ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#16181D"))
+                setStroke(dp(1), Color.parseColor("#262932"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            setOnClickListener {
+                voiceHelper?.stop()
+                finish()
+            }
+        }
+
+        topBar.addView(titleCol)
+        topBar.addView(closeBtn)
+
+        // Clean Rounded Photo Preview Card
+        val previewCard = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#16181D"))
+                setStroke(dp(1), Color.parseColor("#262932"))
+            }
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(220)
+            ).apply {
+                bottomMargin = dp(12)
+            }
         }
 
         val img = ImageView(this).apply {
-            background = imgBg
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(210)
-            ).apply {
-                bottomMargin = dp(10)
-            }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
         previewImg = img
+        previewCard.addView(img)
 
+        // Scrollable Clean OLED Answer Card
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -242,60 +463,99 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         }
 
         val resBox = TextView(this).apply {
-            text = "Kisi bhi cheez ki photo lein — text, handwriting, language, object, scene, product, math ya gadget sab kuch yahan samjhaya jayega. Sirf QR code security ke liye block hai."
+            text = "Kisi bhi cheez ki photo lein — laptop text, notes, objects, labels ya kisi bhi bhasha ka translation yahan turant milega. Sirf QR codes security ke liye blocked hain."
             textSize = 14.5f
             setLineSpacing(dp(4).toFloat(), 1f)
-            setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextColor(Color.parseColor("#F1F3F5"))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#18112E"))
-                setStroke(dp(1), Color.parseColor("#6D28D9"))
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#16181D"))
+                setStroke(dp(1), Color.parseColor("#262932"))
             }
         }
         resultText = resBox
         scroll.addView(resBox)
 
-        // Follow-up question bar (ask anything else about the SAME photo)
-        val askRow = LinearLayout(this).apply {
+        // Bottom Sleek Rounded-Pill Bar: [Camera] ["Kuch poochhein..."] [Soft-Blue Mic / Send]
+        val bottomPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(2))
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.parseColor("#16181D"))
+                setStroke(dp(1), Color.parseColor("#262932"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(52)
+            ).apply {
+                topMargin = dp(12)
+            }
+        }
+
+        val camBtn = ImageButton(this).apply {
+            contentDescription = "Take Photo"
+            setImageDrawable(makeVectorIcon("camera", "#8AB4F8", 20))
+            scaleType = ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1C1F26"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                hideKeyboard()
+                launchCameraCapture()
+            }
         }
 
         val input = EditText(this).apply {
-            hint = "Is photo ke baare mein kuch aur poochhein..."
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setTextColor(Color.WHITE)
-            textSize = 13.5f
+            hint = "Kuch poochhein..."
+            setHintTextColor(Color.parseColor("#9AA0A6"))
+            setTextColor(Color.parseColor("#F1F3F5"))
+            textSize = 14f
             setSingleLine(true)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#1D1438"))
-                setStroke(dp(1), Color.parseColor("#7C3AED"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                marginEnd = dp(6)
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = null
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
             }
         }
         followUpInput = input
 
-        val micBtn = TextView(this).apply {
-            text = "🎙️"
-            textSize = 15f
-            gravity = Gravity.CENTER
+        val micDraw = makeVectorIcon("mic", "#FFFFFF", 19)
+        val sendDraw = makeVectorIcon("send", "#FFFFFF", 19)
+
+        val actBtn = ImageButton(this).apply {
+            contentDescription = "Voice or Send Question"
+            setImageDrawable(micDraw)
+            scaleType = ImageView.ScaleType.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#6D28D9"))
+                setColor(Color.parseColor("#4285F4"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
-                marginEnd = dp(6)
-            }
-            setOnClickListener {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        }
+        actionBtn = actBtn
+
+        fun submitOrListen() {
+            val q = input.text?.toString()?.trim().orEmpty()
+            if (q.isNotEmpty()) {
                 if (lastPhotoBase64.isEmpty()) {
-                    statusText?.text = "Pehle photo click karein"
-                    return@setOnClickListener
+                    setStatusState("Pehle photo click karein", "#FBBF24")
+                    return
+                }
+                hideKeyboard()
+                input.setText("")
+                analyzeWithThirdEye(q)
+            } else {
+                if (lastPhotoBase64.isEmpty()) {
+                    setStatusState("Pehle photo click karein", "#FBBF24")
+                    return
                 }
                 try {
                     val vi = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -308,67 +568,34 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             }
         }
 
-        val sendBtn = TextView(this).apply {
-            text = "➤"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#2563EB"))
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val hasText = !s.isNullOrBlank()
+                actBtn.setImageDrawable(if (hasText) sendDraw else micDraw)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            setOnClickListener {
-                val q = input.text?.toString()?.trim().orEmpty()
-                if (q.isNotEmpty() && lastPhotoBase64.isNotEmpty()) {
-                    analyzeWithThirdEye(q)
-                }
-            }
-        }
-
-        askRow.addView(input)
-        askRow.addView(micBtn)
-        askRow.addView(sendBtn)
-
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        }
-
-        fun makeBtn(label: String, colorHex: String, onClick: () -> Unit): Button {
-            return Button(this).apply {
-                text = label
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                textSize = 12.5f
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(20).toFloat()
-                    setColor(Color.parseColor(colorHex))
-                }
-                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                    marginStart = dp(4)
-                    marginEnd = dp(4)
-                }
-                setOnClickListener { onClick() }
-            }
-        }
-
-        btnRow.addView(makeBtn("📷 Naya Scan", "#6D28D9") { launchCameraCapture() })
-        btnRow.addView(makeBtn("🔊 Suno", "#2563EB") {
-            if (lastAnswer.isNotBlank()) voiceHelper?.speak(lastAnswer)
-        })
-        btnRow.addView(makeBtn("✕ Band", "#BE123C") {
-            voiceHelper?.stop()
-            finish()
         })
 
-        root.addView(header)
-        root.addView(status)
-        root.addView(img)
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                submitOrListen()
+                true
+            } else {
+                false
+            }
+        }
+
+        actBtn.setOnClickListener { submitOrListen() }
+
+        bottomPill.addView(camBtn)
+        bottomPill.addView(input)
+        bottomPill.addView(actBtn)
+
+        root.addView(topBar)
+        root.addView(previewCard)
         root.addView(scroll)
-        root.addView(askRow)
-        root.addView(btnRow)
+        root.addView(bottomPill)
         setContentView(root)
     }
 
@@ -383,7 +610,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             try {
                 captureFallbackPreview.launch(null)
             } catch (_: Exception) {
-                statusText?.text = "Camera open nahi ho saka."
+                setStatusState("Camera open nahi ho saka", "#F43F5E")
             }
         }
     }
@@ -392,8 +619,8 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
         if (apiKey.isEmpty()) {
-            val msg = "Gemini API key settings mein save karein taaki Hinata Third-Eye kaam kar sake."
-            statusText?.text = "API Key Missing"
+            val msg = "Gemini API key settings mein save karein taaki Hinata Camera kaam kar sake."
+            setStatusState("API Key Missing", "#F43F5E")
             resultText?.text = msg
             voiceHelper?.speak(msg)
             return
@@ -401,37 +628,46 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         val b64 = lastPhotoBase64
         if (b64.isEmpty()) return
 
-        statusText?.text = "Hinata Third-Eye dhyan se dekh rahi hai..."
-        statusText?.setTextColor(Color.parseColor("#C4B5FD"))
-        resultText?.text = if (question.isNotBlank()) "Sawaal samajh rahi hoon: $question..." else "Photo analyze kar rahi hoon..."
+        setStatusState("Hinata Camera dekh rahi hai...", "#8AB4F8")
+        resultText?.background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(Color.parseColor("#16181D"))
+            setStroke(dp(1), Color.parseColor("#262932"))
+        }
+        resultText?.text = if (question.isNotBlank()) "Sawaal dekh rahi hoon: $question..." else "Photo analyze kar rahi hoon..."
 
         visionExecutor.execute {
             if (isActivityDestroyed) return@execute
             val userLine = if (question.isNotBlank()) {
-                "The user specifically asked: '$question'. Answer that directly and thoroughly using everything visible in the image."
+                "The user specifically asked: '$question'. Answer that directly and accurately using everything visible in the image, including small text on screens, paper, or labels."
             } else {
-                "Give a clear, smart, complete breakdown of EVERYTHING important visible in this photo."
+                "Give a clear, crisp breakdown of everything important visible in this photo, reading any prominent screen/laptop/printed text accurately."
             }
 
-            val prompt = "You are Hinata AI's Third-Eye Visual Assistant (full Google Lens-level general vision) on Android. " +
+            val prompt = "You are Hinata AI's Third-Eye Visual Assistant (Google Lens-level general vision) on Android. " +
                 "$userLine " +
                 "ONLY ONE HARD SECURITY BLOCK: If there is ANY QR code anywhere in the photo (payment QR, UPI QR, website QR, reward/KYC/lottery QR, or unknown QR), " +
                 "DO NOT decode, read, or output the QR contents or any link inside it. Immediately start your reply with: " +
                 "'QR ALERT: Sir, security ke liye main QR code scan nahi karti — yeh scam ya payment risk ho sakta hai!' " +
-                "For EVERYTHING ELSE (no restrictions — objects, scenes, people's actions, handwriting vs printed text, ANY language like English/Hindi/Nepali/Marathi/etc. with accurate translation, math/science/code problems, brands, labels, expiry dates only if clearly visible, plants, animals, clothes, gadgets, food, medicines, tools, colors, condition, practical uses, etc.), " +
+                "For EVERYTHING ELSE (no restrictions — laptop/phone screens, printed text, handwriting, ANY language like English/Hindi/Nepali/Marathi/etc. with accurate translation, math/science/code, brands, labels, objects, gadgets, scenes, etc.), " +
                 "answer accurately, honestly, and helpfully in clear Roman Hinglish starting with 'Ji Sir!' (NO markdown stars or bullet symbols). " +
-                "If something tiny (like a blurry expiry date or unreadable word) is unclear, honestly say it is unclear and suggest a closer photo."
+                "If something tiny is unreadable even on zoom, honestly say only which part is unclear."
 
-            val models = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
             var answer = ""
-            for (model in models) {
+            var lastHttpCode = 0
+            var lastApiErrorMsg = ""
+            var blockReason = ""
+            var sawNetworkError = false
+
+            for (model in VISION_MODELS) {
+                var conn: HttpURLConnection? = null
                 try {
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                    conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         setRequestProperty("Content-Type", "application/json")
-                        connectTimeout = 8000
-                        readTimeout = 22000
+                        connectTimeout = 9000
+                        readTimeout = 25000
                         doOutput = true
                     }
                     val parts = JSONArray().apply {
@@ -449,59 +685,112 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                     val body = JSONObject().apply {
                         put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                         put("generationConfig", JSONObject().apply {
-                            put("temperature", 0.25)
+                            put("temperature", 0.2)
                         })
                     }
                     OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                    if (conn.responseCode in 200..299) {
-                        val resp = conn.inputStream.bufferedReader().readText()
-                        val txt = JSONObject(resp)
-                            .optJSONArray("candidates")
-                            ?.optJSONObject(0)
-                            ?.optJSONObject("content")
-                            ?.optJSONArray("parts")
-                            ?.optJSONObject(0)
-                            ?.optString("text", "")
-                            ?.trim()
-                            .orEmpty()
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        val resp = conn.inputStream.bufferedReader().use { it.readText() }
+                        val json = JSONObject(resp)
+                        val pf = json.optJSONObject("promptFeedback")
+                        val br = pf?.optString("blockReason", "")?.trim().orEmpty()
+                        if (br.isNotEmpty()) blockReason = br
+
+                        val cand = json.optJSONArray("candidates")?.optJSONObject(0)
+                        val candParts = cand?.optJSONObject("content")?.optJSONArray("parts")
+                        val sb = StringBuilder()
+                        if (candParts != null) {
+                            for (pIdx in 0 until candParts.length()) {
+                                val pt = candParts.optJSONObject(pIdx)?.optString("text", "")?.trim().orEmpty()
+                                if (pt.isNotEmpty()) {
+                                    if (sb.isNotEmpty()) sb.append('\n')
+                                    sb.append(pt)
+                                }
+                            }
+                        }
+                        val txt = sb.toString().trim()
                         if (txt.isNotEmpty()) {
                             answer = txt
                             break
                         }
+                    } else {
+                        lastHttpCode = code
+                        val errText = try {
+                            conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                        if (errText.isNotEmpty()) {
+                            val parsedMsg = try {
+                                JSONObject(errText).optJSONObject("error")?.optString("message", "")?.trim().orEmpty()
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            if (parsedMsg.isNotEmpty()) lastApiErrorMsg = parsedMsg
+                        }
                     }
-                } catch (_: Exception) {}
+                } catch (_: SocketTimeoutException) {
+                    sawNetworkError = true
+                } catch (_: IOException) {
+                    sawNetworkError = true
+                } catch (ex: Exception) {
+                    if (lastApiErrorMsg.isEmpty()) {
+                        lastApiErrorMsg = ex.message?.trim().orEmpty()
+                    }
+                } finally {
+                    try { conn?.disconnect() } catch (_: Exception) {}
+                }
             }
 
+            var isErrorState = false
             if (answer.isEmpty()) {
-                answer = "Ji Sir! Photo saaf nahi dikh rahi ya network slow hai — ek baar aur try kar lijiye."
+                isErrorState = true
+                answer = when {
+                    lastHttpCode == 401 || lastHttpCode == 403 ->
+                        "Ji Sir! Gemini API key invalid ya blocked hai (HTTP $lastHttpCode) — Settings mein apni API key check karein."
+                    lastHttpCode == 429 ->
+                        "Ji Sir! API quota limit ho gayi hai (HTTP 429) — thodi der baad try karein ya API quota check karein."
+                    lastHttpCode > 0 -> {
+                        val hint = lastApiErrorMsg.take(90)
+                        if (hint.isNotEmpty()) {
+                            "Ji Sir! Camera API error aaya (HTTP $lastHttpCode): $hint"
+                        } else {
+                            "Ji Sir! Camera API se response nahi mila (HTTP $lastHttpCode) — API key/model check karein."
+                        }
+                    }
+                    blockReason.isNotEmpty() ->
+                        "Ji Sir! Gemini safety filter ne response roka ($blockReason)."
+                    sawNetworkError ->
+                        "Ji Sir! Internet slow ya offline lag raha hai — connection check karke dobara try karein."
+                    else ->
+                        "Ji Sir! Response nahi aa saka — ek baar phir try karein."
+                }
             }
 
             val isQrBlocked = answer.uppercase().startsWith("QR ALERT") || answer.lowercase().contains("qr code scan nahi karti")
             lastAnswer = answer
-            memoryDb?.logDailyInteraction("Third-Eye: " + answer.take(180))
-            HinataTaskNotifier.notifyTaskCompleted(
-                this,
-                question.ifEmpty { "Hinata Third-Eye Scan" },
-                answer.take(220)
-            )
+            memoryDb?.logDailyInteraction("Camera: " + answer.take(180))
 
             runOnUiThread {
                 if (isActivityDestroyed) return@runOnUiThread
-                if (isQrBlocked) {
-                    statusText?.text = "⚠️ QR CODE BLOCKED — Security Alert"
-                    statusText?.setTextColor(Color.parseColor("#FDA4AF"))
-                    resultText?.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.parseColor("#3B0A1A"))
-                        setStroke(dp(2), Color.parseColor("#F43F5E"))
+                when {
+                    isQrBlocked -> {
+                        setStatusState("QR CODE BLOCKED — Security Alert", "#FDA4AF")
+                        resultText?.background = GradientDrawable().apply {
+                            cornerRadius = dp(18).toFloat()
+                            setColor(Color.parseColor("#3B0A1A"))
+                            setStroke(dp(2), Color.parseColor("#F43F5E"))
+                        }
                     }
-                } else {
-                    statusText?.text = "✅ Third-Eye Ready — Kuch aur poochhein!"
-                    statusText?.setTextColor(Color.parseColor("#86EFAC"))
-                    resultText?.background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.parseColor("#18112E"))
-                        setStroke(dp(1), Color.parseColor("#6D28D9"))
+                    isErrorState -> {
+                        setStatusState(
+                            if (lastHttpCode > 0) "API Error (HTTP $lastHttpCode)" else "Connection Issue",
+                            "#FBBF24"
+                        )
+                    }
+                    else -> {
+                        setStatusState("Ready — Naya sawaal poochhein", "#34A853")
                     }
                 }
                 resultText?.text = answer
@@ -510,16 +799,40 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!isResumedForNotifier) {
+            isResumedForNotifier = true
+            HinataTaskNotifier.onActivityResumed("HinataCameraVisionActivity")
+        }
+    }
+
+    override fun onPause() {
+        if (isResumedForNotifier) {
+            isResumedForNotifier = false
+            HinataTaskNotifier.onActivityPaused("HinataCameraVisionActivity")
+        }
+        super.onPause()
+    }
+
     override fun onDestroy() {
         isActivityDestroyed = true
+        if (isResumedForNotifier) {
+            isResumedForNotifier = false
+            HinataTaskNotifier.onActivityPaused("HinataCameraVisionActivity")
+        } else {
+            HinataTaskNotifier.isCameraVisionForeground = false
+        }
         try { visionExecutor.shutdownNow() } catch (_: Exception) {}
         try { currentPhotoFile?.delete() } catch (_: Exception) {}
         currentPhotoFile = null
         try { previewImg?.setImageDrawable(null) } catch (_: Exception) {}
         previewImg = null
+        statusDot = null
         statusText = null
         resultText = null
         followUpInput = null
+        actionBtn = null
         lastBitmap = null
         lastPhotoBase64 = ""
         try { memoryDb?.close() } catch (_: Exception) {}

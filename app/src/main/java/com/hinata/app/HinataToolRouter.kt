@@ -24,7 +24,13 @@ data class AgentPlan(
 
 object HinataToolRouter {
 
-    private val MODELS = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+    private val MODELS = listOf(
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash"
+    )
     private const val MAX_STEPS = 5
     private val routerExecutor = Executors.newFixedThreadPool(2)
 
