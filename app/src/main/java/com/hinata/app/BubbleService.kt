@@ -139,6 +139,7 @@ class BubbleService : Service() {
                     wakeWordEnabled = prefs.getBoolean("wake_word_enabled", false)
                     wakeWordName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
                     stopOfflineWakeStandby()
+                    updateBubbleVisualState(activeListening = isOneShotCommandActive || isManualVoiceActive)
                     if (wakeWordEnabled) {
                         scheduleOfflineWakeResume(350L)
                     }
@@ -162,14 +163,17 @@ class BubbleService : Service() {
             ACTION_SET_BUBBLE_VISIBLE -> {
                 val show = intent.getBooleanExtra("visible", true)
                 mainHandler.post {
-                    getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                        .edit().putBoolean("floating_bubble_enabled", show).apply()
+                    val ed = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("floating_bubble_enabled", show)
+                    if (!show) ed.putBoolean("wake_word_enabled", false)
+                    ed.apply()
                     if (show) {
                         showFloatingBubble()
                         scheduleGameBubbleDim()
+                        updateBubbleVisualState(activeListening = isOneShotCommandActive || isManualVoiceActive)
                     } else {
-                        hideFloatingBubble()
-                        if (!wakeWordEnabled) stopSelf()
+                        hardStopAllMicAndLoops(stopServiceToo = true)
                     }
                 }
             }
@@ -192,7 +196,18 @@ class BubbleService : Service() {
                 }
             }
         }
-        return START_STICKY
+        val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val keepAlive = prefsNow.getBoolean("floating_bubble_enabled", false) ||
+            prefsNow.getBoolean("wake_word_enabled", false) ||
+            intent?.action == ACTION_REMINDER_ALERT ||
+            intent?.action == ACTION_MORNING_BRIEFING ||
+            intent?.action == ACTION_SCAM_ALERT ||
+            intent?.action == ACTION_CALL_ALERT
+        if (intent == null && !keepAlive) {
+            hardStopAllMicAndLoops(stopServiceToo = true)
+            return START_NOT_STICKY
+        }
+        return if (keepAlive) START_STICKY else START_NOT_STICKY
     }
 
     private lateinit var windowManager: WindowManager
@@ -227,6 +242,11 @@ class BubbleService : Service() {
     private var lastRecognizerDestroyedAtMs: Long = 0L
     @Volatile
     private var lastAudioRecordReleasedAtMs: Long = 0L
+    @Volatile
+    private var ourGateAudioSessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
+    private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
+    private var pendingSingleTapRunnable: Runnable? = null
+    private var longPressBubbleRunnable: Runnable? = null
     private var oneShotRetryCount: Int = 0
     private var oneShotUseFallbackLocale: Boolean = false
     private var commandStartedAtMs: Long = 0L
@@ -248,6 +268,14 @@ class BubbleService : Service() {
     private val wakeCheckLaunchRunnable = Runnable { launchWakeSpeechSession() }
     private val wakePostTriggerSilenceRunnable = Runnable { finishWakeTriggeredCapture() }
     private val wakeSessionTimeoutRunnable = Runnable { finishWakeUnmatchedOrTimeout() }
+    private val externalMicPollRunnable = Runnable {
+        if (isServiceDestroyed || !wakeWordEnabled) return@Runnable
+        if (isExternalAppUsingMic()) {
+            scheduleExternalMicPoll()
+        } else {
+            scheduleOfflineWakeResume(350L)
+        }
+    }
     private val commandTimeoutRunnable = Runnable {
         if (!isOneShotCommandActive) return@Runnable
         val cmd = oneShotPartialCmd.trim()
@@ -339,8 +367,10 @@ class BubbleService : Service() {
         if (showBubblePref) {
             showFloatingBubble()
             scheduleGameBubbleDim()
+            updateBubbleVisualState(activeListening = false)
         }
         if (wakeWordEnabled) {
+            registerAudioRecordingMonitor()
             scheduleOfflineWakeResume(700L)
         }
     }
@@ -367,38 +397,96 @@ class BubbleService : Service() {
         }
     }
 
-    private fun isMicBusyWithCallOrGame(): Boolean {
+    private fun isExternalAppUsingMic(): Boolean {
         try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (am != null) {
-                val mode = am.mode
-                if (mode == AudioManager.MODE_IN_CALL ||
-                    mode == AudioManager.MODE_IN_COMMUNICATION ||
-                    mode == AudioManager.MODE_RINGTONE
-                ) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            val mode = am.mode
+            if (mode == AudioManager.MODE_IN_CALL ||
+                mode == AudioManager.MODE_IN_COMMUNICATION ||
+                mode == AudioManager.MODE_RINGTONE
+            ) {
+                return true
+            }
+            if (!isOneShotCommandActive && !isManualVoiceActive && !isWakeSpeechChecking &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+            ) {
+                val gateSess = ourGateAudioSessionId
+                val cfgs = am.activeRecordingConfigurations
+                if (cfgs.any { it.clientAudioSessionId != gateSess }) {
                     return true
-                }
-                if (!isOneShotCommandActive && !isManualVoiceActive && !isStandbyWakeListening && !isGateRunning && !isWakeSpeechChecking && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    if (am.activeRecordingConfigurations.isNotEmpty()) {
-                        return true
-                    }
                 }
             }
         } catch (_: Exception) {}
         return false
     }
 
-    private fun setBubbleListeningGlow(active: Boolean) {
+    private fun isMicBusyWithCallOrGame(): Boolean = isExternalAppUsingMic()
+
+    private fun scheduleExternalMicPoll() {
+        mainHandler.removeCallbacks(externalMicPollRunnable)
+        if (!isServiceDestroyed && wakeWordEnabled && !isManualVoiceActive && !isOneShotCommandActive) {
+            mainHandler.postDelayed(externalMicPollRunnable, 2200L)
+        }
+    }
+
+    private fun registerAudioRecordingMonitor() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || audioRecordingCallback != null) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val cb = object : AudioManager.AudioRecordingCallback() {
+                override fun onRecordingConfigChanged(configs: List<android.media.AudioRecordingConfiguration>?) {
+                    if (isServiceDestroyed || !wakeWordEnabled) return
+                    if (isWakeSpeechChecking || isOneShotCommandActive || isManualVoiceActive) return
+                    val gateSess = ourGateAudioSessionId
+                    val otherAppActive = configs?.any { it.clientAudioSessionId != gateSess } == true
+                    if (otherAppActive) {
+                        stopOfflineWakeStandby()
+                        HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
+                        scheduleExternalMicPoll()
+                    }
+                }
+            }
+            audioRecordingCallback = cb
+            am.registerAudioRecordingCallback(cb, mainHandler)
+        } catch (_: Exception) {}
+    }
+
+    private fun unregisterAudioRecordingMonitor() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cb = audioRecordingCallback ?: return
+        audioRecordingCallback = null
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.unregisterAudioRecordingCallback(cb)
+        } catch (_: Exception) {}
+    }
+
+    private fun updateBubbleVisualState(activeListening: Boolean) {
         val bg = bubbleRingBg
         val wrap = bubbleView
-        if (active) {
-            restoreBubbleFullOpacity()
-            bg?.setStroke(dp(3), Color.parseColor("#22D3EE"))
-            wrap?.animate()?.scaleX(1.10f)?.scaleY(1.10f)?.setDuration(150L)?.withLayer()?.start()
-        } else {
-            bg?.setStroke(dp(2), Color.parseColor("#A78BFA"))
-            wrap?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(160L)?.withLayer()?.start()
+        when {
+            activeListening -> {
+                restoreBubbleFullOpacity()
+                bg?.setColor(Color.parseColor("#E60D1E2E"))
+                bg?.setStroke(dp(3), Color.parseColor("#22D3EE"))
+                wrap?.animate()?.scaleX(1.10f)?.scaleY(1.10f)?.setDuration(150L)?.withLayer()?.start()
+            }
+            wakeWordEnabled -> {
+                restoreBubbleFullOpacity()
+                bg?.setColor(Color.parseColor("#E60A1F1C"))
+                bg?.setStroke(dp(3), Color.parseColor("#10B981"))
+                wrap?.animate()?.scaleX(1.02f)?.scaleY(1.02f)?.setDuration(160L)?.withLayer()?.start()
+            }
+            else -> {
+                bg?.setColor(Color.parseColor("#E60F0A1E"))
+                bg?.setStroke(dp(2), Color.parseColor("#A78BFA"))
+                wrap?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(160L)?.withLayer()?.start()
+            }
         }
+    }
+
+    private fun setBubbleListeningGlow(active: Boolean) {
+        updateBubbleVisualState(activeListening = active)
     }
 
     private fun isWakeBlockedNow(): Boolean {
@@ -457,24 +545,27 @@ class BubbleService : Service() {
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         wakeWordName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
         prefs.edit().putBoolean("wake_word_enabled", enable).apply()
+        updateBubbleVisualState(activeListening = isOneShotCommandActive || isManualVoiceActive)
         if (enable) {
             standbySilenceBackoffMs = 650L
             wakeMediaNoiseStreak = 0
+            registerAudioRecordingMonitor()
+            startForegroundNotification()
             scheduleOfflineWakeResume(280L)
             if (announce) {
                 showPopup("Hands-Free ON", "Quiet voice standby active: \"$wakeWordName\"", autoHide = true, hideDelayMs = 2800L)
-                speakHindi("Ji Sir! Hands-free wake word chalu hai. Bas $wakeWordName bolein.")
+                speakHindi("Ji Sir! Hands-free mode chalu hai. Bas $wakeWordName bolein.")
             }
         } else {
-            stopOfflineWakeStandby()
-            HinataVoicePrintEngine.updateLiveMicStats(level = 0, engineState = "OFF")
+            hardStopAllMicAndLoops(stopServiceToo = false)
+            startForegroundNotification()
             if (announce) {
                 showPopup("Hands-Free OFF", "Mic band hai — Bubble tap karke command dein.", autoHide = true, hideDelayMs = 2600L)
                 speakHindi("Hands-free mode band kar diya Sir.")
             }
             val keepForBubble = prefs.getBoolean("floating_bubble_enabled", bubbleView != null)
             if (!keepForBubble && bubbleView == null) {
-                stopSelf()
+                hardStopAllMicAndLoops(stopServiceToo = true)
             }
         }
     }
@@ -487,11 +578,57 @@ class BubbleService : Service() {
 
     private fun stopOfflineWakeStandby() {
         mainHandler.removeCallbacks(wakeResumeRunnable)
+        mainHandler.removeCallbacks(externalMicPollRunnable)
         destroyStandbyWakeRecognizer()
         if (!wakeWordEnabled) {
             HinataVoicePrintEngine.updateLiveMicStats(level = 0, engineState = "OFF")
         } else {
             HinataVoicePrintEngine.updateLiveMicStats(level = 0)
+        }
+    }
+
+    private fun hardStopAllMicAndLoops(stopServiceToo: Boolean = false) {
+        wakeWordEnabled = false
+        isGateRunning = false
+        isWakeSpeechChecking = false
+        isOneShotCommandActive = false
+        isManualVoiceActive = false
+        isStandbyWakeListening = false
+        standbyWakeTriggered = false
+
+        mainHandler.removeCallbacks(wakeResumeRunnable)
+        mainHandler.removeCallbacks(wakeCheckLaunchRunnable)
+        mainHandler.removeCallbacks(wakePostTriggerSilenceRunnable)
+        mainHandler.removeCallbacks(wakeSessionTimeoutRunnable)
+        mainHandler.removeCallbacks(commandTimeoutRunnable)
+        mainHandler.removeCallbacks(externalMicPollRunnable)
+        pendingCommandDispatchRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingCommandDispatchRunnable = null
+        pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingSingleTapRunnable = null
+        longPressBubbleRunnable?.let { mainHandler.removeCallbacks(it) }
+        longPressBubbleRunnable = null
+
+        unregisterAudioRecordingMonitor()
+        destroyStandbyWakeRecognizer()
+        destroyOneShotCommandRecognizer()
+        stopSpeaking()
+        HinataVoicePrintEngine.updateLiveMicStats(level = 0, heardText = "", engineState = "OFF")
+        updateBubbleVisualState(activeListening = false)
+
+        if (stopServiceToo) {
+            hideFloatingBubble()
+            removePopup(stopAudio = true)
+            hasPromotedMicFgs = false
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+            } catch (_: Exception) {}
+            try { stopSelf() } catch (_: Exception) {}
         }
     }
 
@@ -589,6 +726,7 @@ class BubbleService : Service() {
 
             var aec: AcousticEchoCanceler? = null
             var ns: NoiseSuppressor? = null
+            ourGateAudioSessionId = ar.audioSessionId
             try {
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec = AcousticEchoCanceler.create(ar.audioSessionId)?.apply { enabled = true }
@@ -602,6 +740,7 @@ class BubbleService : Service() {
 
             var triggeredSpeechOnset = false
             var zeroBlockError = false
+            var externalMicConflict = false
             try {
                 ar.startRecording()
                 if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -626,6 +765,10 @@ class BubbleService : Service() {
                     frameCount++
                     if (frameCount % 15 == 0) {
                         musicActive = try { am?.isMusicActive == true } catch (_: Exception) { false }
+                        if (isExternalAppUsingMic()) {
+                            externalMicConflict = true
+                            break
+                        }
                     }
 
                     var sumSq = 0.0
@@ -691,11 +834,19 @@ class BubbleService : Service() {
                     }
                 } catch (_: Exception) {}
                 try { ar.release() } catch (_: Exception) {}
+                ourGateAudioSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE
                 lastAudioRecordReleasedAtMs = SystemClock.elapsedRealtime()
                 isGateRunning = false
                 if (voiceGateThread === Thread.currentThread()) {
                     voiceGateThread = null
                 }
+            }
+
+            if (externalMicConflict) {
+                isStandbyWakeListening = false
+                HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
+                mainHandler.post { scheduleExternalMicPoll() }
+                return@Thread
             }
 
             if (zeroBlockError) {
@@ -1276,9 +1427,14 @@ class BubbleService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val notifDesc = if (wakeWordEnabled) {
+            "Hands-Free ON — \"$wakeWordName\" bolein ya Bubble tap karein"
+        } else {
+            "Floating bubble active — tap to speak (long-press = Hands-Free)"
+        }
         val notif = builder
             .setContentTitle("Hinata AI")
-            .setContentText("Floating bubble active — tap to read & listen to any screen")
+            .setContentText(notifDesc)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -1383,6 +1539,8 @@ class BubbleService : Service() {
         var touchY = 0f
         var downTimeMs = 0L
         var moved = false
+        var longPressTriggered = false
+        var lastTapUpMs = 0L
         val tapSlopPx = dp(18).toFloat()
 
         wrapper.setOnTouchListener { _, event ->
@@ -1394,8 +1552,21 @@ class BubbleService : Service() {
                     touchY = event.rawY
                     downTimeMs = System.currentTimeMillis()
                     moved = false
+                    longPressTriggered = false
                     activeSnapAnimator?.cancel()
                     activeSnapAnimator = null
+                    longPressBubbleRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val lpRun = Runnable {
+                        if (!isServiceDestroyed && !moved) {
+                            longPressTriggered = true
+                            pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                            pendingSingleTapRunnable = null
+                            performBubbleHaptic()
+                            setWakeWordMode(!wakeWordEnabled, announce = true)
+                        }
+                    }
+                    longPressBubbleRunnable = lpRun
+                    mainHandler.postDelayed(lpRun, 520L)
                     restoreBubbleFullOpacity()
                     wrapper.animate().cancel()
                     wrapper.animate().scaleX(0.90f).scaleY(0.90f).setDuration(90L).withLayer().start()
@@ -1406,6 +1577,8 @@ class BubbleService : Service() {
                     val dy = event.rawY - touchY
                     if (!moved && (abs(dx) >= tapSlopPx || abs(dy) >= tapSlopPx)) {
                         moved = true
+                        longPressBubbleRunnable?.let { mainHandler.removeCallbacks(it) }
+                        longPressBubbleRunnable = null
                     }
                     if (moved) {
                         val dm = resources.displayMetrics
@@ -1418,9 +1591,12 @@ class BubbleService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    longPressBubbleRunnable?.let { mainHandler.removeCallbacks(it) }
+                    longPressBubbleRunnable = null
                     wrapper.animate().cancel()
                     wrapper.animate()
-                        .scaleX(1f).scaleY(1f)
+                        .scaleX(if (wakeWordEnabled) 1.02f else 1f)
+                        .scaleY(if (wakeWordEnabled) 1.02f else 1f)
                         .setDuration(180L)
                         .setInterpolator(OvershootInterpolator(1.6f))
                         .withLayer()
@@ -1428,11 +1604,34 @@ class BubbleService : Service() {
                     val pressDuration = System.currentTimeMillis() - downTimeMs
                     val totalDx = abs(event.rawX - touchX)
                     val totalDy = abs(event.rawY - touchY)
-                    val isCleanTap = event.action == MotionEvent.ACTION_UP &&
+                    val isCleanTap = !longPressTriggered && event.action == MotionEvent.ACTION_UP &&
                         totalDx < tapSlopPx && totalDy < tapSlopPx &&
-                        (pressDuration < 400L || !moved)
+                        (pressDuration < 460L || !moved)
                     if (isCleanTap) {
-                        onBubbleTapped()
+                        if (isOneShotCommandActive || isManualVoiceActive) {
+                            lastTapUpMs = 0L
+                            pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                            pendingSingleTapRunnable = null
+                            onBubbleTapped()
+                        } else {
+                            val nowTap = SystemClock.elapsedRealtime()
+                            if (nowTap - lastTapUpMs <= 240L) {
+                                lastTapUpMs = 0L
+                                pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                                pendingSingleTapRunnable = null
+                                performBubbleHaptic()
+                                setWakeWordMode(!wakeWordEnabled, announce = true)
+                            } else {
+                                lastTapUpMs = nowTap
+                                pendingSingleTapRunnable?.let { mainHandler.removeCallbacks(it) }
+                                val singleRun = Runnable {
+                                    pendingSingleTapRunnable = null
+                                    if (!isServiceDestroyed) onBubbleTapped()
+                                }
+                                pendingSingleTapRunnable = singleRun
+                                mainHandler.postDelayed(singleRun, 215L)
+                            }
+                        }
                     } else if (moved) {
                         val dm = resources.displayMetrics
                         val margin = dp(10)
@@ -1854,8 +2053,23 @@ class BubbleService : Service() {
         mainHandler.postDelayed({
             if (isServiceDestroyed) return@postDelayed
             val ok = HinataAccessibilityService.performHome()
-            showPopup("Hinata Navigation", if (ok) "${prefix}🏠 Home Screen" else "${prefix}Home nahi ja saka.", autoHide = true, hideDelayMs = 1500L)
-        }, 60L)
+            showPopup("Hinata Navigation", if (ok) "${prefix}🏠 Home Screen" else "${prefix}Home nahi ja saka.", autoHide = true, hideDelayMs = 1400L)
+        }, 45L)
+    }
+
+    private fun executePerformRecents(prefix: String = "", speakStep: Boolean = true) {
+        val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Recent apps kholne")
+        if (accErr.isNotEmpty()) {
+            showPopup("Hinata Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
+            if (speakStep) speakHindi(accErr)
+            return
+        }
+        removePopup(stopAudio = false)
+        mainHandler.postDelayed({
+            if (isServiceDestroyed) return@postDelayed
+            val ok = HinataAccessibilityService.performRecents()
+            showPopup("Hinata Navigation", if (ok) "${prefix}🗂️ Recent Apps" else "${prefix}Recent apps nahi khul sake.", autoHide = true, hideDelayMs = 1400L)
+        }, 45L)
     }
 
     private fun executeToggleMediaPlayPause(prefix: String = "", speakStep: Boolean = true) {
@@ -1963,9 +2177,18 @@ class BubbleService : Service() {
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
         val isOwner = prefs.getBoolean("owner_mode", false)
-        showPopup("🌐 Hinata Summary", "${prefix}Screen samajh rahi hoon...", autoHide = true, hideDelayMs = 4500L)
+        showPopup("🌐 Hinata Summary", "${prefix}Screen dekh rahi hoon...", autoHide = true, hideDelayMs = 3200L)
         ioExecutor.execute {
-            val screenTxt = HinataAccessibilityService.readCurrentScreenNow()
+            val screenTxt = HinataAccessibilityService.readLiveScreenStrict()
+            if (!HinataAccessibilityService.hasReadableScreenText(screenTxt)) {
+                val emptyMsg = "Abhi screen par padhne layak koi text nahi dikh raha."
+                mainHandler.post {
+                    if (isServiceDestroyed) return@post
+                    showPopup("🌐 Hinata Screen", "$prefix$emptyMsg", autoHide = true, hideDelayMs = 3200L)
+                    if (speakStep) speakHindi(emptyMsg)
+                }
+                return@execute
+            }
             HinataDocReader.translateOrSummarizeScreenAsync(apiKey, screenTxt, isOwner) { summary ->
                 if (isServiceDestroyed) return@translateOrSummarizeScreenAsync
                 showPopup("🌐 Hindi Summary", "$prefix$summary", autoHide = true, hideDelayMs = 5000L)
@@ -2104,6 +2327,9 @@ class BubbleService : Service() {
             }
             is ParsedCommand.PerformHome -> {
                 executePerformHome()
+            }
+            is ParsedCommand.PerformRecents -> {
+                executePerformRecents()
             }
             is ParsedCommand.ToggleMediaPlayPause -> {
                 executeToggleMediaPlayPause()
@@ -2690,7 +2916,20 @@ class BubbleService : Service() {
     }
 
     private fun fallbackGoogleSearch(raw: String) {
-        presentLaunchOutcome(AppLauncher.openGoogleSearch(this, raw))
+        val low = raw.lowercase()
+        if (low.contains("screen") || low.contains("स्क्रीन") || low.contains("padho") || low.contains("पढ़ो")) {
+            val msg = "Abhi screen par padhne layak koi text nahi dikh raha."
+            showPopup("Hinata Screen", msg, autoHide = true, hideDelayMs = 3000L)
+            speakHindi(msg)
+            return
+        }
+        if (low.contains("google") || low.contains("search") || low.contains("सर्च") || low.contains("youtube")) {
+            presentLaunchOutcome(AppLauncher.openGoogleSearch(this, raw))
+        } else {
+            val msg = "API key ya internet check karein — abhi offline local commands hi chal sakte hain."
+            showPopup("Hinata AI", msg, autoHide = true, hideDelayMs = 3200L)
+            speakHindi(msg)
+        }
     }
 
     private fun verifyAppOpened(expectedHint: String, label: String) {
@@ -2800,6 +3039,9 @@ class BubbleService : Service() {
             }
             "perform_home" -> {
                 executePerformHome(prefix = prefix, speakStep = speakStep)
+            }
+            "perform_recents" -> {
+                executePerformRecents(prefix = prefix, speakStep = speakStep)
             }
             "toggle_media_play_pause" -> {
                 executeToggleMediaPlayPause(prefix = prefix, speakStep = speakStep)
@@ -3635,9 +3877,16 @@ class BubbleService : Service() {
         screenStateReceiver = null
         activeSnapAnimator?.cancel()
         activeSnapAnimator = null
-        stopOfflineWakeStandby()
-        destroyStandbyWakeRecognizer()
-        destroyOneShotCommandRecognizer()
+        hardStopAllMicAndLoops(stopServiceToo = false)
+        hasPromotedMicFgs = false
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (_: Exception) {}
         mainHandler.removeCallbacksAndMessages(null)
         miniPlayer?.close()
         miniPlayer = null

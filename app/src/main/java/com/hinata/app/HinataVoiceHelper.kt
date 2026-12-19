@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Base64
 import android.util.Log
@@ -120,10 +121,26 @@ class HinataVoiceHelper(
         try {
             tts?.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post { abandonSpeechAudioFocus() }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post { abandonSpeechAudioFocus() }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    mainHandler.post { abandonSpeechAudioFocus() }
+                }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    mainHandler.post { abandonSpeechAudioFocus() }
+                }
+            })
             val res = tts?.setLanguage(Locale("hi", "IN"))
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts?.setLanguage(Locale("en", "IN"))
@@ -435,12 +452,18 @@ class HinataVoiceHelper(
                 mediaPlayer?.stop()
                 mediaPlayer?.release()
                 mediaPlayer = null
+                if (!requestSpeechAudioFocus()) {
+                    reportStatus("AudioFocus blocked (active call)")
+                    return@post
+                }
                 selectBestFemaleVoice()
                 tts?.setSpeechRate(savedRate)
                 tts?.setPitch(savedPitch)
                 tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
                 reportStatus("Speaking...")
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                abandonSpeechAudioFocus()
+            }
         }
     }
 
@@ -667,7 +690,7 @@ class HinataVoiceHelper(
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
@@ -718,7 +741,7 @@ class HinataVoiceHelper(
                 mediaPlayer = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )

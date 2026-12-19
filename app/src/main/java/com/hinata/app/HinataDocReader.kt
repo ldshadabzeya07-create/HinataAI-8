@@ -33,8 +33,8 @@ object HinataDocReader {
         onResult: (String) -> Unit
     ) {
         val cleanScreen = screenText.trim().take(3500)
-        if (cleanScreen.isEmpty()) {
-            mainHandler.post { onResult("Screen par padhne layak text nahi mila.") }
+        if (!HinataAccessibilityService.hasReadableScreenText(cleanScreen)) {
+            mainHandler.post { onResult("Abhi screen par padhne layak koi text nahi dikh raha.") }
             return
         }
         val key = apiKey.trim()

@@ -32,12 +32,153 @@ object AppLauncher {
     private val PAYMENT_BLOCKED_HINTS = listOf(
         "paisa", "phonepe", "paytm", "bhim", "upi", "bank", "sbi", "yono",
         "hdfc", "icici", "axis", "kotak", "cred", "mobikwik", "freecharge",
-        "amazonpay", "bharatpe", "paypal", "wallet"
+        "amazonpay", "bharatpe", "paypal", "wallet", "gpay", "googlepay", "google pay",
+        "fampay", "nbu.paisa"
     )
 
+    private val NON_ALNUM_RX = Regex("[^a-z0-9]")
+    private val MULTISPACE_RX = Regex("\\s+")
+
+    private val DIRECT_APP_ALIASES: List<Pair<String, List<String>>> = listOf(
+        "claude" to listOf("claude", "anthropic"),
+        "klaud" to listOf("claude", "anthropic"),
+        "klod" to listOf("claude", "anthropic"),
+        "find hub" to listOf("find hub", "find my device", "find device", "adm"),
+        "findhub" to listOf("find hub", "find my device", "find device", "adm"),
+        "phaind hab" to listOf("find hub", "find my device", "find device"),
+        "faind hab" to listOf("find hub", "find my device", "find device"),
+        "gemini" to listOf("gemini", "bard"),
+        "jemini" to listOf("gemini", "bard"),
+        "chatgpt" to listOf("chatgpt", "openai"),
+        "truecaller" to listOf("truecaller"),
+        "instagram" to listOf("instagram"),
+        "youtube" to listOf("youtube"),
+        "whatsapp" to listOf("whatsapp"),
+        "telegram" to listOf("telegram"),
+        "spotify" to listOf("spotify"),
+        "chrome" to listOf("chrome"),
+        "camera" to listOf("camera"),
+        "calculator" to listOf("calculator", "calc"),
+        "calendar" to listOf("calendar"),
+        "clock" to listOf("clock", "alarm"),
+        "contacts" to listOf("contacts", "phone"),
+        "files" to listOf("files", "file manager", "my files"),
+        "gallery" to listOf("gallery", "photos"),
+        "gmail" to listOf("gmail", "mail"),
+        "maps" to listOf("maps", "google maps"),
+        "play store" to listOf("play store", "google play", "vending"),
+        "settings" to listOf("settings"),
+        "snapchat" to listOf("snapchat"),
+        "facebook" to listOf("facebook"),
+        "netflix" to listOf("netflix"),
+        "hotstar" to listOf("hotstar", "jiohotstar"),
+        "jiocinema" to listOf("jiocinema", "jiohotstar"),
+        "swiggy" to listOf("swiggy"),
+        "zomato" to listOf("zomato"),
+        "uber" to listOf("uber"),
+        "ola" to listOf("ola"),
+        "flipkart" to listOf("flipkart"),
+        "amazon" to listOf("amazon"),
+        "myntra" to listOf("myntra"),
+        "meesho" to listOf("meesho")
+    )
+
+    private fun devanagariToPhoneticLatin(input: String): String {
+        val src = input.trim()
+        if (src.none { it in '\u0900'..'\u097F' }) return src.lowercase()
+        val cons = mapOf(
+            'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "ng",
+            'च' to "ch", 'छ' to "chh", 'ज' to "j", 'झ' to "jh", 'ञ' to "ny",
+            'ट' to "t", 'ठ' to "th", 'ड' to "d", 'ढ' to "dh", 'ण' to "n",
+            'त' to "t", 'थ' to "th", 'द' to "d", 'ध' to "dh", 'न' to "n",
+            'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m",
+            'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v",
+            'श' to "sh", 'ष' to "sh", 'स' to "s", 'ह' to "h",
+            'क़' to "q", 'ज़' to "z", 'ड़' to "r", 'ढ़' to "rh", 'फ़' to "f"
+        )
+        val indep = mapOf(
+            'अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u", 'ऊ' to "oo",
+            'ए' to "e", 'ऐ' to "ai", 'ओ' to "o", 'औ' to "au", 'ऑ' to "o", 'ऋ' to "ri"
+        )
+        val matra = mapOf(
+            'ा' to "aa", 'ि' to "i", 'ी' to "ee", 'ु' to "u", 'ू' to "oo",
+            'े' to "e", 'ै' to "ai", 'ो' to "o", 'ौ' to "au", 'ॉ' to "o", 'ृ' to "ri",
+            'ं' to "n", 'ँ' to "n", 'ः' to "h", '्' to ""
+        )
+        val sb = StringBuilder(src.length * 2)
+        var i = 0
+        while (i < src.length) {
+            val ch = src[i]
+            val nx = if (i + 1 < src.length) src[i + 1] else '\u0000'
+            when {
+                ch == '\u093C' -> { /* skip nukta standalone */ }
+                ch in indep -> sb.append(indep[ch])
+                ch in cons -> {
+                    val base = if (nx == '\u093C') {
+                        i++
+                        when (ch) {
+                            'फ' -> "f"
+                            'ज' -> "z"
+                            'क' -> "k"
+                            'ड' -> "r"
+                            'ढ' -> "rh"
+                            else -> cons[ch] ?: ""
+                        }
+                    } else {
+                        cons[ch] ?: ""
+                    }
+                    sb.append(base)
+                    val after = if (i + 1 < src.length) src[i + 1] else '\u0000'
+                    if (after in matra) {
+                        sb.append(matra[after])
+                        i++
+                    } else if (after != '\u0000' && (after in cons || after in indep)) {
+                        sb.append('a')
+                    }
+                }
+                ch in matra -> sb.append(matra[ch])
+                ch in '०'..'९' -> sb.append(('0'.code + (ch.code - '०'.code)).toChar())
+                else -> sb.append(ch.lowercaseChar())
+            }
+            i++
+        }
+        return sb.toString().replace(MULTISPACE_RX, " ").trim()
+    }
+
+    private fun phoneticKey(latinLower: String): String {
+        var s = latinLower.lowercase().trim()
+        if (s.isEmpty()) return ""
+        s = s.replace("ph", "f")
+            .replace("sh", "s")
+            .replace(Regex("c(?![ehi])"), "k")
+            .replace(Regex("c(?=[eiy])"), "s")
+            .replace("ch", "c")
+            .replace("q", "k")
+            .replace("z", "j")
+            .replace("v", "w")
+            .replace(Regex("g(?=[eiy])"), "j")
+            .replace(Regex("(kh|gh|th|dh|bh|jh)")) { it.value.take(1) }
+            .replace(Regex("(au|aw|ou|ow|oo)"), "o")
+            .replace(Regex("(aa|ah)"), "a")
+            .replace(Regex("(ee|ii|ea|ie)"), "i")
+            .replace(Regex("(ai|ei|ay|ey)"), "e")
+            .replace(Regex("([a-z])\\1+"), "$1")
+            .replace(Regex("(?<=\\w{3})e\\b"), "")
+        return NON_ALNUM_RX.replace(s, "")
+    }
+
+    private fun consonantSkeleton(s: String): String {
+        val pk = phoneticKey(s)
+        return pk.replace(Regex("[aeiou]"), "")
+    }
+
     fun isPaymentOrBankingPackage(pkg: String): Boolean {
-        val l = pkg.lowercase()
-        return PAYMENT_BLOCKED_HINTS.any { l.contains(it) }
+        val l = devanagariToPhoneticLatin(pkg).lowercase()
+        val norm = NON_ALNUM_RX.replace(l, "")
+        return PAYMENT_BLOCKED_HINTS.any { h ->
+            val cleanH = NON_ALNUM_RX.replace(h, "")
+            l.contains(h) || (cleanH.isNotEmpty() && norm.contains(cleanH))
+        }
     }
 
     fun openNotesApp(context: Context): LaunchOutcome {
@@ -342,6 +483,14 @@ object AppLauncher {
     }
 
     fun openPackage(context: Context, pkg: String, displayName: String): LaunchOutcome {
+        if (isPaymentOrBankingPackage(pkg) || isPaymentOrBankingPackage(displayName)) {
+            return LaunchOutcome(
+                ok = false,
+                popupTitle = "Hinata Safety",
+                popupText = "Safety rule: Payment aur banking apps sirf aap khud open karein.",
+                speakText = "Maaf kijiye Sir, safety ke liye payment aur banking apps main open nahi karti."
+            )
+        }
         return try {
             val launch = context.packageManager.getLaunchIntentForPackage(pkg)
             if (launch != null) {
@@ -426,96 +575,131 @@ object AppLauncher {
         return prev[b.length]
     }
 
-    fun openDynamicApp(context: Context, queryName: String): LaunchOutcome {
-        val needle = queryName.lowercase().trim()
-        if (needle.length < 2) return LaunchOutcome(ok = false)
-
-        when {
-            needle.contains("note") || needle.contains("keep") || needle.contains("colornote") || needle.contains("नोट") -> {
-                val noteRes = openNotesApp(context)
-                if (noteRes.ok) return noteRes
-            }
-            needle.contains("setting") || needle.contains("सेटिंग") -> {
-                return openSettings(context)
-            }
-            needle.contains("youtube") || needle == "yt" || needle.contains("यूट्यूब") -> {
-                return openPackage(context, "com.google.android.youtube", "YouTube")
-            }
-            needle.contains("whatsapp") || needle == "wa" || needle.contains("व्हाट्सएप") || needle.contains("वॉट्सएप") -> {
-                tryLaunchFirstAvailable(context, listOf("com.whatsapp", "com.whatsapp.w4b"), "WhatsApp")?.let { return it }
-            }
-            needle.contains("instagram") || needle == "insta" || needle.contains("इंस्टाग्राम") -> {
-                return openPackage(context, "com.instagram.android", "Instagram")
-            }
-            needle.contains("chrome") || needle.contains("browser") || needle.contains("क्रोम") -> {
-                return openPackage(context, "com.android.chrome", "Chrome")
-            }
-            needle.contains("gallery") || needle.contains("photos") || needle.contains("गैलरी") -> {
-                tryLaunchFirstAvailable(context, GALLERY_PACKAGES, "Gallery")?.let { return it }
-            }
-            needle.contains("calc") || needle.contains("कैलकुलेटर") -> {
-                tryLaunchFirstAvailable(context, CALCULATOR_PACKAGES, "Calculator")?.let { return it }
-            }
-            needle.contains("camera") || needle.contains("कैमरा") -> {
-                tryLaunchFirstAvailable(context, CAMERA_PACKAGES, "Camera")?.let { return it }
-            }
-        }
+    fun findBestLaunchablePackage(context: Context, queryName: String): Pair<String, String>? {
+        val rawTrim = queryName.trim()
+        if (rawTrim.length < 2) return null
+        val latinNeedle = devanagariToPhoneticLatin(rawTrim).lowercase().trim()
+        val normNeedle = NON_ALNUM_RX.replace(latinNeedle, "")
+        val phonNeedle = phoneticKey(latinNeedle)
+        val consNeedle = consonantSkeleton(latinNeedle)
+        val aliasHints = DIRECT_APP_ALIASES.firstOrNull { (k, _) ->
+            latinNeedle == k || normNeedle == NON_ALNUM_RX.replace(k, "") || phonNeedle == phoneticKey(k)
+        }?.second.orEmpty()
 
         return try {
             val pm = context.packageManager
             val pmIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
             val resolved = pm.queryIntentActivities(pmIntent, 0)
-            val normNeedle = needle.replace(Regex("[^a-z0-9]"), "")
             var bestScore = 0
-            var bestMatch: android.content.pm.ResolveInfo? = null
+            var bestPkg = ""
+            var bestLabel = ""
 
             for (ri in resolved) {
                 val pkg = ri.activityInfo?.packageName ?: continue
-                if (pkg == context.packageName) continue
-                val rawLabel = ri.loadLabel(pm).toString().lowercase().trim()
-                val normLabel = rawLabel.replace(Regex("[^a-z0-9]"), "")
-                val score = when {
-                    rawLabel == needle || (normNeedle.isNotEmpty() && normLabel == normNeedle) -> 100
-                    rawLabel.startsWith(needle) || (normNeedle.length >= 2 && normLabel.startsWith(normNeedle)) -> 85
-                    rawLabel.contains(needle) || (normNeedle.length >= 3 && normLabel.contains(normNeedle)) -> 75
-                    normNeedle.length >= 3 && pkg.lowercase().contains(normNeedle) -> 60
-                    normNeedle.length >= 5 && normLabel.isNotEmpty() && levenshtein(normNeedle, normLabel) <= 2 -> 55
+                if (pkg == context.packageName || isPaymentOrBankingPackage(pkg)) continue
+                val rawLabel = ri.loadLabel(pm).toString().trim()
+                val lowLabel = rawLabel.lowercase()
+                val normLabel = NON_ALNUM_RX.replace(lowLabel, "")
+                val phonLabel = phoneticKey(lowLabel)
+                val consLabel = consonantSkeleton(lowLabel)
+                val pkgLow = pkg.lowercase()
+
+                var score = when {
+                    lowLabel == latinNeedle || (normNeedle.isNotEmpty() && normLabel == normNeedle) -> 100
+                    phonNeedle.length >= 3 && phonLabel == phonNeedle -> 96
+                    lowLabel.startsWith(latinNeedle) || (normNeedle.length >= 2 && normLabel.startsWith(normNeedle)) -> 88
+                    phonNeedle.length >= 3 && phonLabel.startsWith(phonNeedle) -> 84
+                    consNeedle.length >= 3 && consLabel == consNeedle -> 80
+                    lowLabel.contains(latinNeedle) || (normNeedle.length >= 3 && normLabel.contains(normNeedle)) -> 76
+                    phonNeedle.length >= 4 && phonLabel.contains(phonNeedle) -> 72
+                    normNeedle.length >= 3 && pkgLow.contains(normNeedle) -> 62
+                    normNeedle.length >= 4 && normLabel.isNotEmpty() && levenshtein(normNeedle, normLabel) <= 2 -> 58
+                    phonNeedle.length >= 4 && phonLabel.isNotEmpty() && levenshtein(phonNeedle, phonLabel) <= 1 -> 56
                     else -> 0
+                }
+                if (score < 90 && aliasHints.isNotEmpty()) {
+                    for (ah in aliasHints) {
+                        val ahNorm = NON_ALNUM_RX.replace(ah, "")
+                        if (lowLabel == ah || normLabel == ahNorm || pkgLow.contains(ahNorm)) {
+                            score = maxOf(score, 94)
+                        } else if (lowLabel.contains(ah) || normLabel.contains(ahNorm)) {
+                            score = maxOf(score, 85)
+                        }
+                    }
                 }
                 if (score > bestScore) {
                     bestScore = score
-                    bestMatch = ri
+                    bestPkg = pkg
+                    bestLabel = rawLabel
                 }
             }
-
-            if (bestMatch != null) {
-                val pkg = bestMatch.activityInfo.packageName
-                val launch = pm.getLaunchIntentForPackage(pkg)
-                if (launch != null) {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launch)
-                    val label = bestMatch.loadLabel(pm).toString()
-                    return LaunchOutcome(
-                        ok = true,
-                        packageName = pkg,
-                        label = label,
-                        popupText = "$label khol rahi hoon.",
-                        speakText = "$label khol rahi hoon."
-                    )
-                }
+            if (bestScore >= 56 && bestPkg.isNotEmpty() && !isPaymentOrBankingPackage(bestLabel)) {
+                bestPkg to bestLabel
+            } else {
+                null
             }
-            LaunchOutcome(
-                ok = false,
-                popupText = "'$queryName' app nahi mila.",
-                speakText = "Sir, $queryName app phone par nahi mila."
-            )
         } catch (_: Exception) {
-            LaunchOutcome(
+            null
+        }
+    }
+
+    fun openDynamicApp(context: Context, queryName: String): LaunchOutcome {
+        val needle = queryName.lowercase().trim()
+        val latinNeedle = devanagariToPhoneticLatin(needle)
+        if (needle.length < 2) return LaunchOutcome(ok = false)
+
+        if (isPaymentOrBankingPackage(needle) || isPaymentOrBankingPackage(latinNeedle)) {
+            return LaunchOutcome(
                 ok = false,
-                popupText = "'$queryName' app nahi khula.",
-                speakText = "Sir, $queryName app khul nahi saka."
+                popupTitle = "Hinata Safety",
+                popupText = "Safety rule: Payment aur banking apps sirf aap khud open karein.",
+                speakText = "Maaf kijiye Sir, safety ke liye payment aur banking apps main open nahi karti."
             )
         }
+
+        when {
+            latinNeedle.contains("note") || latinNeedle.contains("keep") || latinNeedle.contains("colornote") || needle.contains("नोट") -> {
+                val noteRes = openNotesApp(context)
+                if (noteRes.ok) return noteRes
+            }
+            latinNeedle.contains("setting") || needle.contains("सेटिंग") -> {
+                return openSettings(context)
+            }
+            latinNeedle.contains("youtube") || latinNeedle == "yt" || needle.contains("यूट्यूब") -> {
+                val res = openPackage(context, "com.google.android.youtube", "YouTube")
+                if (res.ok) return res
+            }
+            latinNeedle.contains("whatsapp") || latinNeedle == "wa" || needle.contains("व्हाट्सएप") || needle.contains("वॉट्सएप") -> {
+                tryLaunchFirstAvailable(context, listOf("com.whatsapp", "com.whatsapp.w4b"), "WhatsApp")?.let { return it }
+            }
+            latinNeedle.contains("instagram") || latinNeedle == "insta" || needle.contains("इंस्टाग्राम") -> {
+                val res = openPackage(context, "com.instagram.android", "Instagram")
+                if (res.ok) return res
+            }
+            latinNeedle.contains("chrome") || latinNeedle.contains("browser") || needle.contains("क्रोम") -> {
+                val res = openPackage(context, "com.android.chrome", "Chrome")
+                if (res.ok) return res
+            }
+            latinNeedle.contains("gallery") || latinNeedle.contains("photos") || needle.contains("गैलरी") -> {
+                tryLaunchFirstAvailable(context, GALLERY_PACKAGES, "Gallery")?.let { return it }
+            }
+            latinNeedle.contains("calc") || needle.contains("कैलकुलेटर") -> {
+                tryLaunchFirstAvailable(context, CALCULATOR_PACKAGES, "Calculator")?.let { return it }
+            }
+            latinNeedle.contains("camera") || latinNeedle.contains("kaimara") || needle.contains("कैमरा") -> {
+                tryLaunchFirstAvailable(context, CAMERA_PACKAGES, "Camera")?.let { return it }
+            }
+        }
+
+        val hit = findBestLaunchablePackage(context, queryName)
+        if (hit != null) {
+            return openPackage(context, hit.first, hit.second)
+        }
+        return LaunchOutcome(
+            ok = false,
+            popupText = "'$queryName' app install nahi hai.",
+            speakText = "Sir, $queryName app phone par nahi mila."
+        )
     }
 
     fun openSettings(context: Context): LaunchOutcome {

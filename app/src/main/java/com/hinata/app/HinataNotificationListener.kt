@@ -85,9 +85,9 @@ class HinataNotificationListener : NotificationListenerService() {
             val latest = snapshot.first()
             val extra = if (snapshot.size > 1) {
                 val second = snapshot[1]
-                " Aur ${second.appLabel} par ${second.sender}: ${second.message.take(70)}."
+                " Aur ${second.appLabel} par ${second.sender}: ${second.message.take(120)}."
             } else ""
-            return true to "${latest.appLabel} par ${latest.sender} ka message: ${latest.message.take(140)}$extra"
+            return true to "${latest.appLabel} par ${latest.sender} ka message: ${latest.message.take(520)}$extra"
         }
 
         fun replyToLatest(context: Context, replyText: String): Pair<Boolean, String> {
@@ -211,34 +211,77 @@ class HinataNotificationListener : NotificationListenerService() {
         val extras = notif.extras ?: return null
         var title = (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
             ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
-        var text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+        val baseFallbackText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString()?.trim().orEmpty()
 
-        // Unpack MessagingStyle (EXTRA_MESSAGES) so multi-message WhatsApp threads expose the latest message
+        val stackedParts = mutableListOf<String>()
+        val sendersSeen = linkedSetOf<String>()
+
+        // 1. Read ALL MessagingStyle stacked messages chronologically (e.g., all unread WhatsApp messages)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
                 @Suppress("DEPRECATION")
                 val rawMsgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
                 if (!rawMsgs.isNullOrEmpty()) {
-                    val lastBundle = rawMsgs.lastOrNull() as? Bundle
-                    if (lastBundle != null) {
-                        val msgTxt = lastBundle.getCharSequence("text")?.toString()?.trim().orEmpty()
-                        if (msgTxt.isNotEmpty()) text = msgTxt
-                        if (title.isEmpty()) {
-                            val senderStr = lastBundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
-                            if (senderStr.isNotEmpty()) {
-                                title = senderStr
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                @Suppress("DEPRECATION")
-                                val person = lastBundle.getParcelable<Person>("sender_person")
-                                val pName = person?.name?.toString()?.trim().orEmpty()
-                                if (pName.isNotEmpty()) title = pName
-                            }
+                    val items = mutableListOf<Pair<String, String>>()
+                    for (rawItem in rawMsgs) {
+                        val b = rawItem as? Bundle ?: continue
+                        val msgTxt = b.getCharSequence("text")?.toString()?.trim().orEmpty()
+                        if (msgTxt.isEmpty() || OTP_SENSITIVE_RX.containsMatchIn(msgTxt)) continue
+                        var msgSender = b.getCharSequence("sender")?.toString()?.trim().orEmpty()
+                        if (msgSender.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            @Suppress("DEPRECATION")
+                            val person = b.getParcelable<Person>("sender_person")
+                            msgSender = person?.name?.toString()?.trim().orEmpty()
+                        }
+                        if (msgSender.isNotEmpty() && !OTP_SENSITIVE_RX.containsMatchIn(msgSender)) {
+                            sendersSeen.add(msgSender)
+                            if (title.isEmpty()) title = msgSender
+                        }
+                        items.add(msgSender to msgTxt)
+                    }
+                    val includePerSender = sendersSeen.size > 1
+                    var lastTxt = ""
+                    for ((snd, txtPart) in items) {
+                        val formatted = if (includePerSender && snd.isNotEmpty() && !snd.equals(title, ignoreCase = true)) {
+                            "$snd: $txtPart"
+                        } else {
+                            txtPart
+                        }
+                        if (formatted != lastTxt) {
+                            stackedParts.add(formatted)
+                            lastTxt = formatted
                         }
                     }
                 }
             } catch (_: Exception) {}
+        }
+
+        // 2. Fallback to InboxStyle stacked lines (EXTRA_TEXT_LINES) in chronological order if EXTRA_MESSAGES was empty
+        if (stackedParts.isEmpty()) {
+            try {
+                val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                if (!lines.isNullOrEmpty()) {
+                    val summaryCountRx = Regex("^\\d+\\s+(?:new\\s+)?messages?$|^\\d+\\s+नए\\s+संदेश$", RegexOption.IGNORE_CASE)
+                    var lastLine = ""
+                    for (cs in lines) {
+                        val lineTxt = cs?.toString()?.trim().orEmpty()
+                        if (lineTxt.isEmpty() || OTP_SENSITIVE_RX.containsMatchIn(lineTxt)) continue
+                        if (lines.size > 1 && summaryCountRx.matches(lineTxt)) continue
+                        if (lineTxt != lastLine) {
+                            stackedParts.add(lineTxt)
+                            lastLine = lineTxt
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        val text = if (stackedParts.isNotEmpty()) {
+            stackedParts.joinToString(". ")
+        } else {
+            baseFallbackText
         }
 
         if (title.isEmpty()) title = friendlyAppLabel(pkg)
@@ -254,7 +297,7 @@ class HinataNotificationListener : NotificationListenerService() {
             packageName = pkg,
             appLabel = friendlyAppLabel(pkg),
             sender = title.take(60),
-            message = text.take(260),
+            message = text.take(700),
             timestampMs = postTs,
             replyAction = replyAction
         )

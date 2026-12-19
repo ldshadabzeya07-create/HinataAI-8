@@ -31,6 +31,7 @@ sealed class ParsedCommand {
     data class SwipeDownScroll(val gentle: Boolean = false) : ParsedCommand()
     object PerformBack : ParsedCommand()
     object PerformHome : ParsedCommand()
+    object PerformRecents : ParsedCommand()
     object ToggleMediaPlayPause : ParsedCommand()
     object DailyFinanceBrief : ParsedCommand()
     data class RecallMemory(val query: String) : ParsedCommand()
@@ -174,7 +175,7 @@ object CommandParser {
     private val UNIVERSAL_SLEEP_CUE_RX = Regex("(sleep\\s*timer|स्लीप\\s*टाइमर|screen\\s*lock|स्क्रीन\\s*लॉक|sab\\s*band|सब\\s*बंद|(?:platform|प्लेटफॉर्म|spotify|स्पॉटिफाई|youtube|यूट्यूब|युट्यूब|chrome|क्रोम|instagram|इंस्टाग्राम|jiosaavn|saavn|mx\\s*player).*(?:timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक)|(?:timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक).*(?:platform|प्लेटफॉर्म|spotify|स्पॉटिफाई|youtube|यूट्यूब|युट्यूब|chrome|क्रोम|instagram|इंस्टाग्राम|jiosaavn|saavn|mx\\s*player))", RegexOption.IGNORE_CASE)
     private val LOCAL_FILE_CUE_RX = Regex("(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन)", RegexOption.IGNORE_CASE)
 
-    private val SCREEN_TRANSLATE_RX = Regex("(ise\\s*hindi\\s*(mein|me)\\s*samjhao|screen\\s*translate|is\\s*page\\s*ka\\s*(summary|matlab)|screen\\s*(ka\\s*)?summary|screen\\s*samjhao|hindi\\s*(mein|me)\\s*translate|इसे\\s*हिंदी\\s*में\\s*समझाओ|स्क्रीन\\s*ट्रांसलेट|इस\\s*पेज\\s*का\\s*समरी|स्क्रीन\\s*समझाओ)", RegexOption.IGNORE_CASE)
+    private val SCREEN_TRANSLATE_RX = Regex("(ise\\s*hindi\\s*(mein|me)\\s*samjhao|screen\\s*translate|is\\s*page\\s*ka\\s*(summary|matlab)|screen\\s*(ka\\s*)?summary|screen\\s*samjhao|hindi\\s*(mein|me)\\s*translate|screen\\s*padh(?:o|\\s*ke\\s*sunao)?|read\\s*(?:this\\s*)?screen|screen\\s*(?:par|pe)\\s*kya\\s*likha|इसे\\s*हिंदी\\s*में\\s*समझाओ|स्क्रीन\\s*ट्रांसलेट|इस\\s*पेज\\s*का\\s*समरी|स्क्रीन\\s*समझाओ|स्क्रीन\\s*पढ़ो|स्क्रीन\\s*पढ़\\s*के\\s*सुनाओ|स्क्रीन\\s*पर\\s*क्या\\s*लिखा)", RegexOption.IGNORE_CASE)
     private val NOTIF_READ_RX = Regex("((upar\\s*(wala|ka)|sabse\\s*upar|status\\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\\s*(वाला|का)|सबसे\\s*ऊपर|व्हाट्सएप|नया|किसका)\\s*(?:ka\\s*|ke\\s*|par\\s*|pe\\s*|का\\s*|के\\s*|पर\\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\\s*(padho|padh\\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\\s*के\\s*सुनाओ|सुनाओ|आया)|read\\s*notifications?)", RegexOption.IGNORE_CASE)
     private val NOTIF_READ_EXCLUDE_RX = Regex("(whatsapp\\s*(open|kholo)|व्हाट्सएप\\s*(ओपन|खोलो)|message\\s*(bhejo|likho|mein\\s*(bolo|likho|batao))|reply|रिप्लाई|जवाब|मैसेज\\s*(में|मे)\\s*(बोलो|लिखो|बताओ))", RegexOption.IGNORE_CASE)
     private val NOTIF_REPLY_RX = Regex("(?:reply(?:\\s+(?:karo|kar|do|de\\s*do|bhejo))?|jawab(?:\\s+(?:bhej\\s*do|bhejo|do|de\\s*do))?|message\\s*(?:reply|mein\\s*(?:bolo|likho|batao|bhejo))|रिप्लाई(?:\\s+(?:करो|कर|दो|दे\\s*दो|भेजो))?|जवाब(?:\\s+(?:भेज\\s*दो|दे\\s*दो|दो|भेजो))?|मैसेज\\s*(?:में|मे|पे|पर)\\s*(?:बोलो|लिखो|बताओ|भेजो))(?:\\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\\s*/\\s*(?:reply(?:\\s+(?:karo|do))?|रिप्लाई(?:\\s+(?:करो|दो))?)\\s*)?\\s+(.+)$", RegexOption.IGNORE_CASE)
@@ -206,8 +207,10 @@ object CommandParser {
     private val THODA_SWIPE_RX = Regex("(thoda(\\s+sa)?|slight(ly)?|little|halka|थोड़ा(\\s+सा)?|हल्का)", RegexOption.IGNORE_CASE)
     private val SWIPE_DOWN_RX = Regex("(niche\\s*(karo|kar|do)|neeche\\s*(karo|kar|do)|thoda\\s*(sa\\s*)?(niche|neeche)|screen\\s*(thoda\\s*(sa\\s*)?)?(niche|neeche)|pichli\\s*reel|previous\\s*reel|prev\\s*reel|scroll\\s*down|swipe\\s*down|upar\\s*se\\s*niche|पिछली\\s*रील|ऊपर\\s*से\\s*नीचे|नीचे\\s*(करो|कर|दो)|थोड़ा\\s*(सा\\s*)?नीचे|स्क्रॉल\\s*डाउन)", RegexOption.IGNORE_CASE)
     private val SWIPE_UP_RX = Regex("(upar\\s*(karo|kar|do)|thoda\\s*(sa\\s*)?upar|screen\\s*(thoda\\s*(sa\\s*)?)?upar|niche\\s*ka\\s*dikhao|neeche\\s*ka\\s*dikhao|agli\\s*reel|next\\s*reel|scroll\\s*up|swipe\\s*up|upar\\s*scroll|niche\\s*se\\s*upar|neeche\\s*se\\s*upar|reel\\s*scroll|अगली\\s*रील|नीचे\\s*से\\s*ऊपर|नीचे\\s*का\\s*दिखाओ|रील\\s*स्क्रॉल(\\s*करो)?|ऊपर\\s*स्क्रॉल|ऊपर\\s*(करो|कर|दो)|थोड़ा\\s*(सा\\s*)?ऊपर|\\bscroll(\\s*karo|\\s*kar|\\s*do)?\\b|स्क्रॉल(\\s*अप|\\s*करो)?)", RegexOption.IGNORE_CASE)
-    private val PERFORM_BACK_RX = Regex("(\\bback\\s*(karo|kar|jao)\\b|\\bgo\\s*back\\b|\\bpichh?e\\s*(jao|ja)\\b|पीछे\\s*जाओ|पीछे\\s*जा|बैक\\s*करो)", RegexOption.IGNORE_CASE)
-    private val PERFORM_HOME_RX = Regex("(\\bhome\\s*(jao|screen)\\b|\\bgo\\s*home\\b|होम\\s*जाओ|होम\\s*पे\\s*जाओ|होम\\s*स्क्रीन)", RegexOption.IGNORE_CASE)
+    private val PERFORM_BACK_RX = Regex("(\\bback\\s*(karo|kar|jao|aao)\\b|\\bgo\\s*back\\b|\\bpichh?e\\s*(jao|ja|hato|karo)\\b|पीछे\\s*(जाओ|जा|करो)|वापस\\s*जाओ|बैक\\s*(करो|जाओ|कर))", RegexOption.IGNORE_CASE)
+    private val PERFORM_HOME_RX = Regex("(\\bhome\\s*page\\s*(?:pe|par|me|mein)?\\s*(?:aao|jao|chalo)?\\b|\\bhome\\s*(jao|screen|pe\\s*jao|par\\s*jao)\\b|\\bgo\\s*(?:to\\s*)?home\\b|bahar\\s*nik[al]*o|direct\\s*bahar\\s*nik[al]*o|\\bcut\\s*(karo|kar|do)\\b|\\bapp\\s*(band|close)\\s*(karo|kar|do)\\b|होम\\s*पेज(?:\\s*(?:पे|पर|में)?\\s*(?:आओ|जाओ))?|होम\\s*(जाओ|पे\\s*जाओ|स्क्रीन)|बाहर\\s*निकलो|डायरेक्ट\\s*बाहर\\s*निकल\\s*जाओ|कट\\s*(करो|कर|दो)|ऐप\\s*(बंद|क्लोज)\\s*(करो|कर|दो))", RegexOption.IGNORE_CASE)
+    private val PERFORM_CLOSE_APP_STANDALONE_RX = Regex("^(?:hinata\\s*,?\\s*|हिनाता\\s+|हीनता\\s+)?(?:close\\s*(?:karo|kar|do|this|app|करो)?|band\\s*(?:karo|kar|do)|बंद\\s*(?:करो|कर|दो)|क्लोज\\s*(?:करो)?)$", RegexOption.IGNORE_CASE)
+    private val PERFORM_RECENTS_RX = Regex("(recent\\s*apps?|recents?\\s*(dikhao|kholo|open|karo|show)|रीसेंट\\s*ऐप्स?|रीसेंट\\s*(दिखाओ|खोलो|करो)|हाली\\s*ऐप्स)", RegexOption.IGNORE_CASE)
     private val MEDIA_PLAY_PAUSE_RX = Regex("(\\bpause\\s*(karo|kar|do)?\\b|\\bresume\\s*(karo|kar|do)?\\b|video\\s*(pause|rok|roko|resume)|वीडियो\\s*(रोको|पॉज़|पॉज)|पॉज़\\s*करो|पॉज\\s*करो|रिज्यूम\\s*करो)", RegexOption.IGNORE_CASE)
 
     private val DAILY_JOURNAL_1_RX = Regex("(aaj\\s+ke\\s+din|mere\\s+din\\s+ko|daily\\s+journal|aaj\\s+ka\\s+din|आज\\s+के\\s+दिन|आज\\s+का\\s+दिन)", RegexOption.IGNORE_CASE)
@@ -303,13 +306,13 @@ object CommandParser {
     private val INAPP_SEARCH_RX = Regex("(search|सर्च|dikhao|दिखाओ|dhundho|ढूंढो|dhoondo|find|karke\\s+rakho|करके\\s+रखो|रखो)", RegexOption.IGNORE_CASE)
     private val INAPP_HERE_RX = Regex("(yahan\\s+se|yaha\\s+se|is\\s+page|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज|isi\\s+app|इसी\\s+ऐप)", RegexOption.IGNORE_CASE)
     private val DYNAMIC_OPEN_RX = Regex("(open|kholo|khol|खोलो|खोल|ओपन(\\s*करो)?|play|प्ले|chalao|chala|चलाओ|bajao|बजाओ|on\\s*karo|chalu\\s*karo|चालू\\s*करो|चला)", RegexOption.IGNORE_CASE)
-    private val DYNAMIC_STRIP_RX = Regex("(hinata|heena|hi\\s*nata|he\\s*nata|mere\\s+liye|please|open|kholo|khol|on\\s*karo|chalu\\s*karo|chalao|chala|karo|kar|do|app|ko|ऐप|एप|ओपन|खोलो|खोल|चलाओ|चालू|करो|दो|मेरे|लिए)", RegexOption.IGNORE_CASE)
+    private val DYNAMIC_STRIP_RX = Regex("(hinata|heena|hi\\s*nata|he\\s*nata|mere\\s+liye|please|open|kholo|khol|on\\s*karo|chalu\\s*karo|chalao|chala|karo|kar|do|app|apps|ko|pe|par|me|mein|ऐप|ऐप्स|एप|एप्स|वाला|वाली|ओपन|खोलो|खोल|चलाओ|चालू|करो|दो|मेरे|लिए)", RegexOption.IGNORE_CASE)
     private val NON_APP_SENTENCE_RX = Regex("(access|permission|notif|message|reply|jawab|padho|bolo|batao|bhejo|kar\\s*diya|diya\\s*hai|diye\\s*hain|kiya\\s*hai|ho\\s*gaya|abhi|aur|lekin|phir|fir|agar|already|because|kaise|kya|why|how|एक्सेस|परमिशन|मैसेज|रिप्लाई|जवाब|पढ़ो|बोलो|बताओ|भेजो|कर\\s*दिया|दिया\\s*है|दिए\\s*हैं|किया\\s*है|हो\\s*गया|अभी|और|लेकिन|फिर|अगर|कैसे|क्या)", RegexOption.IGNORE_CASE)
 
     private fun isShortDirectAppLaunch(rawLower: String, candidate: String): Boolean {
         val noWake = rawLower.replace(Regex("^(hinata|heena|hi\\s*nata|he\\s*nata|हिनाता|हीनता)[,\\s]*"), "").trim()
         val rawWords = noWake.split(WHITESPACE_RX).filter { it.isNotBlank() }
-        if (rawWords.isEmpty() || rawWords.size > 5) return false
+        if (rawWords.isEmpty() || rawWords.size > 6) return false
         if (NON_APP_SENTENCE_RX.containsMatchIn(noWake)) return false
         val cleanCand = candidate.trim()
         if (cleanCand.length < 2 || cleanCand.any { it == ',' || it == ';' || it == '?' || it == '!' }) return false
@@ -498,7 +501,10 @@ object CommandParser {
         if (PERFORM_BACK_RX.containsMatchIn(l)) {
             return ParsedCommand.PerformBack
         }
-        if (PERFORM_HOME_RX.containsMatchIn(l)) {
+        if (PERFORM_RECENTS_RX.containsMatchIn(l)) {
+            return ParsedCommand.PerformRecents
+        }
+        if (PERFORM_HOME_RX.containsMatchIn(l) || (!HinataMusicPlayer.isPlaying() && PERFORM_CLOSE_APP_STANDALONE_RX.containsMatchIn(l))) {
             return ParsedCommand.PerformHome
         }
 
@@ -764,21 +770,27 @@ object CommandParser {
             }
         }
 
-        // Open named popular apps (short direct commands only)
+        // Open named popular apps (short direct commands only; never open blocked payment apps)
         val hit = OPEN_HINTS.firstOrNull { l.contains(it.first) }
         if (hit != null && isShortDirectAppLaunch(l, hit.first)) {
+            if (AppLauncher.isPaymentOrBankingPackage(hit.second) || AppLauncher.isPaymentOrBankingPackage(hit.first)) {
+                return ParsedCommand.SafetyPaymentRefusal
+            }
             return ParsedCommand.OpenNamedApp(hit.first, hit.second)
         }
 
         // Open Settings or dynamic installed app (short direct commands only, never hijack long sentences)
         if (DYNAMIC_OPEN_RX.containsMatchIn(l)) {
-            val strippedName = l
+            val strippedName = raw
                 .replace(DYNAMIC_STRIP_RX, " ")
                 .replace(WHITESPACE_RX, " ").trim()
             if ((l.contains("setting") || l.contains("सेटिंग")) && isShortDirectAppLaunch(l, "settings")) {
                 return ParsedCommand.OpenSettings
             }
-            if (isShortDirectAppLaunch(l, strippedName)) {
+            if (isShortDirectAppLaunch(l.lowercase(), strippedName.lowercase())) {
+                if (AppLauncher.isPaymentOrBankingPackage(strippedName)) {
+                    return ParsedCommand.SafetyPaymentRefusal
+                }
                 return ParsedCommand.OpenDynamicApp(strippedName)
             }
         }

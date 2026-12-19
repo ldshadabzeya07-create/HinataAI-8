@@ -359,18 +359,20 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopBubbleService() {
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .edit().putBoolean("floating_bubble_enabled", false).apply()
+                .edit()
+                .putBoolean("floating_bubble_enabled", false)
+                .putBoolean("wake_word_enabled", false)
+                .apply()
             runOnUiThread {
-                if (BubbleService.isServiceRunning && isWakeWordEnabled()) {
+                if (BubbleService.isServiceRunning) {
                     try {
                         startService(Intent(this@MainActivity, BubbleService::class.java).apply {
                             action = BubbleService.ACTION_SET_BUBBLE_VISIBLE
                             putExtra("visible", false)
                         })
                     } catch (_: Exception) {}
-                } else {
-                    stopService(Intent(this@MainActivity, BubbleService::class.java))
                 }
+                try { stopService(Intent(this@MainActivity, BubbleService::class.java)) } catch (_: Exception) {}
             }
         }
 
@@ -507,6 +509,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun performHome(): Boolean {
             return HinataAccessibilityService.performHome()
+        }
+
+        @JavascriptInterface
+        fun performRecents(): Boolean {
+            return HinataAccessibilityService.performRecents()
         }
 
         @JavascriptInterface
@@ -651,8 +658,8 @@ class MainActivity : AppCompatActivity() {
                 return "Safety rule: Payment ya banking screen ko read ya translate nahi karti."
             }
             val screenTxt = HinataAccessibilityService.readCurrentScreenNow().trim()
-            if (screenTxt.isEmpty()) {
-                return "Screen par padhne layak text nahi mila — pehle koi page ya app kholein."
+            if (!HinataAccessibilityService.hasReadableScreenText(screenTxt)) {
+                return "Abhi screen par padhne layak koi text nahi dikh raha."
             }
             val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
             val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
@@ -1155,6 +1162,7 @@ class MainActivity : AppCompatActivity() {
 
         private fun resolvePackageForName(name: String): String? {
             val n = name.lowercase().trim()
+            if (AppLauncher.isPaymentOrBankingPackage(n)) return null
             val mapped = when {
                 n.contains("youtube") || n.contains("यूट्यूब") -> "com.google.android.youtube"
                 n.contains("spotify") || n.contains("स्पॉटिफाई") -> "com.spotify.music"
@@ -1171,29 +1179,13 @@ class MainActivity : AppCompatActivity() {
                 n.contains("facebook") || n.contains("फेसबुक") -> "com.facebook.katana"
                 n.contains("snapchat") || n.contains("स्नैपचैट") -> "com.snapchat.android"
                 n.contains("map") || n.contains("मैप") -> "com.google.android.apps.maps"
-                n.contains("google pay") || n.contains("gpay") || n.contains("गूगल पे") -> "com.google.android.apps.nbu.paisa.user"
-                n.contains("phonepe") || n.contains("फोनपे") -> "com.phonepe.app"
-                n.contains("paytm") || n.contains("पेटीएम") -> "net.one97.paytm"
                 n.contains("play store") -> "com.android.vending"
                 else -> null
             }
-            if (mapped != null && packageManager.getLaunchIntentForPackage(mapped) != null) {
+            if (mapped != null && !AppLauncher.isPaymentOrBankingPackage(mapped) && packageManager.getLaunchIntentForPackage(mapped) != null) {
                 return mapped
             }
-            // Fallback: scan all installed launchable apps by label or package name
-            return try {
-                val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                val resolved = packageManager.queryIntentActivities(mainIntent, 0)
-                val clean = n.replace(NON_ALNUM_RX, "")
-                val hit = resolved.firstOrNull { ri ->
-                    val label = ri.loadLabel(packageManager).toString().lowercase().replace(NON_ALNUM_RX, "")
-                    val pkgName = ri.activityInfo.packageName.lowercase()
-                    clean.isNotEmpty() && (label.contains(clean) || clean.contains(label) || pkgName.contains(clean))
-                }
-                hit?.activityInfo?.packageName
-            } catch (_: Exception) {
-                mapped
-            }
+            return AppLauncher.findBestLaunchablePackage(this@MainActivity, name)?.first
         }
 
         @JavascriptInterface
@@ -1315,6 +1307,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openAppByName(name: String): Boolean {
             val n = name.lowercase().trim()
+            if (AppLauncher.isPaymentOrBankingPackage(n)) return false
             if (n.contains("setting") || n.contains("सेटिंग")) {
                 return try {
                     runOnUiThread {
@@ -1331,10 +1324,11 @@ class MainActivity : AppCompatActivity() {
                     true
                 } catch (_: Exception) { false }
             }
-            val pkg = resolvePackageForName(n)
+            val pkg = resolvePackageForName(name)
             if (pkg == null) {
-                return AppLauncher.openDynamicApp(this@MainActivity, n).ok
+                return AppLauncher.openDynamicApp(this@MainActivity, name).ok
             }
+            if (AppLauncher.isPaymentOrBankingPackage(pkg)) return false
             return try {
                 runOnUiThread {
                     val launch = packageManager.getLaunchIntentForPackage(pkg)

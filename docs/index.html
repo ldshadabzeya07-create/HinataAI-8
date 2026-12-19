@@ -5016,9 +5016,49 @@
     ];
     const WORKING_MODEL_CACHE_KEY = 'hinata_working_model_v43';
     const DISCOVERED_MODELS_CACHE_KEY = 'hinata_discovered_models_v43';
+    const FREE_TIER_NO_SEARCH_KEY = 'hinata_free_tier_no_search_v1';
+    const FREE_TIER_NO_SEARCH_TTL_MS = 12 * 3600 * 1000;
+    const NON_TEXT_GEMINI_RE = /(image|tts|audio|live|transcribe|embedding|imagen|veo|lyria|decision|robotics|aqa|nano-banana|2\.0)/i;
     const sessionBadGeminiModels = new Set();
     const modelCooldownUntil = new Map();
     let activeChatRunId = 0;
+
+    function isSupportedTextGeminiModel(id) {
+      const low = String(id || '').trim().toLowerCase();
+      return low.startsWith('gemini') && !NON_TEXT_GEMINI_RE.test(low);
+    }
+
+    function getApiKeyTag(key) {
+      const k = String(key || '').trim();
+      return k ? `${k.length}:${k.slice(-6)}` : '';
+    }
+
+    function isGoogleSearchToolDisabled(apiKey) {
+      try {
+        const raw = localStorage.getItem(FREE_TIER_NO_SEARCH_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.disabled) return false;
+        if (parsed.keyTag && apiKey && parsed.keyTag !== getApiKeyTag(apiKey)) return false;
+        if ((Date.now() - (parsed.ts || 0)) > FREE_TIER_NO_SEARCH_TTL_MS) {
+          localStorage.removeItem(FREE_TIER_NO_SEARCH_KEY);
+          return false;
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function markGoogleSearchToolDisabled(apiKey) {
+      try {
+        localStorage.setItem(FREE_TIER_NO_SEARCH_KEY, JSON.stringify({
+          disabled: true,
+          keyTag: getApiKeyTag(apiKey),
+          ts: Date.now()
+        }));
+      } catch (e) {}
+    }
 
     function isGeminiModelOnCooldown(model) {
       const until = modelCooldownUntil.get(model);
@@ -5039,7 +5079,7 @@
         const parsed = JSON.parse(raw);
         if (!parsed || !Array.isArray(parsed.models)) return [];
         if ((Date.now() - (parsed.ts || 0)) > 24 * 3600 * 1000) return [];
-        return parsed.models.filter(Boolean);
+        return parsed.models.filter(m => isSupportedTextGeminiModel(m));
       } catch (e) {
         return [];
       }
@@ -5047,7 +5087,8 @@
 
     function saveDiscoveredGeminiModelsCache(models) {
       try {
-        localStorage.setItem(DISCOVERED_MODELS_CACHE_KEY, JSON.stringify({ models: (models || []).slice(0, 12), ts: Date.now() }));
+        const cleanList = (models || []).filter(m => isSupportedTextGeminiModel(m)).slice(0, 12);
+        localStorage.setItem(DISCOVERED_MODELS_CACHE_KEY, JSON.stringify({ models: cleanList, ts: Date.now() }));
       } catch (e) {}
     }
 
@@ -5062,14 +5103,15 @@
         const parsed = JSON.parse(raw);
         if (!parsed || !parsed.model) return '';
         if ((Date.now() - (parsed.ts || 0)) > 12 * 3600 * 1000) return '';
-        return String(parsed.model).trim();
+        const m = String(parsed.model).trim();
+        return isSupportedTextGeminiModel(m) ? m : '';
       } catch (e) {
         return '';
       }
     }
 
     function cacheWorkingGeminiModel(model) {
-      if (!model) return;
+      if (!isSupportedTextGeminiModel(model)) return;
       modelCooldownUntil.delete(model);
       sessionBadGeminiModels.delete(model);
       try {
@@ -5080,7 +5122,7 @@
     function getOrderedGeminiModels(chosenOverride = 'auto') {
       const out = [];
       const addIfOk = (m) => {
-        if (!m || m === 'auto' || sessionBadGeminiModels.has(m) || isGeminiModelOnCooldown(m) || out.includes(m)) return;
+        if (!m || m === 'auto' || !isSupportedTextGeminiModel(m) || sessionBadGeminiModels.has(m) || isGeminiModelOnCooldown(m) || out.includes(m)) return;
         out.push(m);
       };
       addIfOk(chosenOverride);
@@ -5135,12 +5177,7 @@
         for (const item of arr) {
           const name = String(item?.name || '').replace(/^models\//, '').trim();
           const methods = Array.isArray(item?.supportedGenerationMethods) ? item.supportedGenerationMethods : [];
-          const low = name.toLowerCase();
-          if (
-            low.startsWith('gemini') &&
-            methods.includes('generateContent') &&
-            !/(tts|embedding|imagen|veo|aqa|robotics|live|native-audio|2\.0)/i.test(low)
-          ) {
+          if (isSupportedTextGeminiModel(name) && methods.includes('generateContent')) {
             cands.push(name);
           }
         }
@@ -5289,8 +5326,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const APP_OPEN_FILLER_TOKENS = new Set([
       'hinata', 'heena', 'hi', 'hey', 'sir', 'please', 'mere', 'meri', 'mera', 'liye', 'for', 'my',
       'app', 'apps', 'application', 'open', 'kholo', 'khol', 'on', 'chalu', 'chalao', 'chala', 'karo', 'kar', 'do', 'de', 'karke',
-      'को', 'में', 'मे', 'पे', 'पर', 'से', 'का', 'की', 'के', 'मेरे', 'मेरी', 'लिए', 'ऐप', 'एप', 'एप्लीकेशन',
-      'ओपन', 'खोलो', 'खोल', 'ऑन', 'चालू', 'चलाओ', 'चला', 'करो', 'कर', 'करके', 'दो', 'दे', 'जरा', 'अभी', 'zara', 'abhi', 'please'
+      'wala', 'wali', 'pe', 'par',
+      'को', 'में', 'मे', 'पे', 'पर', 'से', 'का', 'की', 'के', 'मेरे', 'मेरी', 'लिए', 'ऐप', 'ऐप्स', 'एप', 'एप्स', 'एप्प', 'एप्लीकेशन',
+      'वाला', 'वाली', 'ओपन', 'खोलो', 'खोल', 'ऑन', 'चालू', 'चलाओ', 'चला', 'करो', 'कर', 'करके', 'दो', 'दे', 'जरा', 'अभी', 'zara', 'abhi'
     ]);
 
     function stripAppOpenFillerJs(raw) {
@@ -5306,7 +5344,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         .replace(/^(hinata|heena|hi\s*nata|he\s*nata|हिनाता|हीनता)[,\s]*/i, '')
         .trim();
       const words = noWake.split(/\s+/).filter(Boolean);
-      if (words.length === 0 || words.length > 5) return false;
+      if (words.length === 0 || words.length > 6) return false;
       if (/(access|permission|notif|message|reply|jawab|padho|bolo|batao|bhejo|kar\s*diya|diya\s*hai|diye\s*hain|kiya\s*hai|ho\s*gaya|abhi|aur|lekin|phir|fir|agar|already|because|kaise|kya|why|how|एक्सेस|परमिशन|मैसेज|रिप्लाई|जवाब|पढ़ो|बोलो|बताओ|भेजो|कर\s*दिया|दिया\s*है|दिए\s*हैं|किया\s*है|हो\s*गया|अभी|और|लेकिन|फिर|अगर|कैसे|क्या)/i.test(noWake)) {
         return false;
       }
@@ -5470,9 +5508,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'swipe_down_scroll';
       } else if (/(upar\s*(karo|kar|do)|thoda\s*(sa\s*)?upar|screen\s*(thoda\s*(sa\s*)?)?upar|niche\s*ka\s*dikhao|neeche\s*ka\s*dikhao|agli\s*reel|next\s*reel|scroll\s*up|swipe\s*up|upar\s*scroll|niche\s*se\s*upar|neeche\s*se\s*upar|reel\s*scroll|अगली\s*रील|नीचे\s*से\s*ऊपर|नीचे\s*का\s*दिखाओ|रील\s*स्क्रॉल|ऊपर\s*स्क्रॉल|ऊपर\s*(करो|कर|दो)|थोड़ा\s*(सा\s*)?ऊपर|\bscroll(\s*karo|\s*kar|\s*do)?\b|स्क्रॉल)/i.test(l)) {
         action = 'swipe_up_scroll';
-      } else if (/(\bback\s*(karo|kar|jao)\b|\bgo\s*back\b|\bpichh?e\s*(jao|ja)\b|पीछे\s*जाओ|बैक\s*करो)/i.test(l)) {
+      } else if (/(\bback\s*(karo|kar|jao|aao)\b|\bgo\s*back\b|\bpichh?e\s*(jao|ja|hato|karo)\b|पीछे\s*(जाओ|जा|करो)|वापस\s*जाओ|बैक\s*(करो|जाओ|कर))/i.test(l)) {
         action = 'perform_back';
-      } else if (/(\bhome\s*(jao|screen)\b|\bgo\s*home\b|होम\s*जाओ|होम\s*पे\s*जाओ)/i.test(l)) {
+      } else if (/(recent\s*apps?|recents?\s*(dikhao|kholo|open|karo|show)|रीसेंट\s*ऐप्स?|रीसेंट\s*(दिखाओ|खोलो|करो)|हाली\s*ऐप्स)/i.test(l)) {
+        action = 'perform_recents';
+      } else if (/(\bhome\s*page\s*(?:pe|par|me|mein)?\s*(?:aao|jao|chalo)?\b|\bhome\s*(jao|screen|pe\s*jao|par\s*jao)\b|\bgo\s*(?:to\s*)?home\b|bahar\s*nik[al]*o|direct\s*bahar\s*nik[al]*o|\bcut\s*(karo|kar|do)\b|\bapp\s*(band|close)\s*(karo|kar|do)\b|होम\s*पेज(?:\s*(?:पे|पर|में)?\s*(?:आओ|जाओ))?|होम\s*(जाओ|पे\s*जाओ|स्क्रीन)|बाहर\s*निकलो|डायरेक्ट\s*बाहर\s*निकल\s*जाओ|कट\s*(करो|कर|दो)|ऐप\s*(बंद|क्लोज)\s*(करो|कर|दो))/i.test(l) || (!musicActiveNow && !hasMusicWord && !/(timer|alarm|wake|hands\s*free|flash|torch|dnd|chat|notification|बत्ती|फ्लैश|टाइमर)/i.test(l) && /^(?:hinata\s*,?\s*|हिनाता\s+|हीनता\s+)?(?:close\s*(?:karo|kar|do|this|app|करो)?|band\s*(?:karo|kar|do)|बंद\s*(?:करो|कर|दो)|क्लोज\s*(?:करो)?)$/i.test(l))) {
         action = 'perform_home';
       } else if (/(\bpause\s*(karo|kar|do)?\b|\bresume\s*(karo|kar|do)?\b|video\s*(pause|rok|roko|resume)|वीडियो\s*(रोको|पॉज़|पॉज)|पॉज़\s*करो|रिज्यूम\s*करो)/i.test(l)) {
         action = 'toggle_media_play_pause';
@@ -5923,7 +5963,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         return true;
       }
 
-      if (action === 'perform_back' || action === 'perform_home') {
+      if (action === 'perform_back' || action === 'perform_home' || action === 'perform_recents') {
         if (!window.AndroidBridge || typeof window.AndroidBridge.performBack !== 'function') {
           addBubble('Hinata', `${prefix}Navigation gestures sirf Android APK mein chalte hain.`);
           return true;
@@ -5932,8 +5972,19 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           addBubble('Hinata', `${prefix}Is action ke liye Settings mein Accessibility ON karein.`);
           return true;
         }
-        const ok = action === 'perform_back' ? window.AndroidBridge.performBack() : window.AndroidBridge.performHome();
-        addBubble('Hinata', `${prefix}${ok ? (action === 'perform_back' ? '⬅️ Back kar diya.' : '🏠 Home screen par aa gayi.') : 'Action blocked ya failed.'}`);
+        let ok = false;
+        let msgTxt = 'Action blocked ya failed.';
+        if (action === 'perform_back') {
+          ok = window.AndroidBridge.performBack();
+          msgTxt = ok ? '⬅️ Back kar diya.' : msgTxt;
+        } else if (action === 'perform_recents') {
+          ok = typeof window.AndroidBridge.performRecents === 'function' ? window.AndroidBridge.performRecents() : false;
+          msgTxt = ok ? '🗂️ Recent Apps khol diye.' : msgTxt;
+        } else {
+          ok = window.AndroidBridge.performHome();
+          msgTxt = ok ? '🏠 Home screen par aa gayi.' : msgTxt;
+        }
+        addBubble('Hinata', `${prefix}${msgTxt}`);
         return true;
       }
 
@@ -6062,14 +6113,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         try {
           if (window.AndroidBridge && window.AndroidBridge.isAccessibilityEnabled()) {
             const screenTxt = (window.AndroidBridge.getLastScreenText() || '').trim();
-            if (screenTxt) {
+            const readableChars = screenTxt.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '');
+            if (screenTxt.length >= 8 && readableChars.length >= 4) {
               if (userCmd === '__READ_SCREEN__') {
                 clean = `STRICT FOCUS RULE: Read ONLY the main visible foreground content (main message, article, or price) from this screen in 2 to 3 very short, simple Hindi sentences (max 35 words). Ignore menus, buttons, and sidebars.\n\nVisible Screen Text:\n${screenTxt}`;
               } else {
                 clean = `STRICT FOCUS RULE: The user asked: "${userCmd}". Read and explain ONLY that exact requested part from the visible screen text below in 1 to 3 very short, simple Hindi sentences. Do NOT read anything else on the screen.\n\nVisible Screen Text:\n${screenTxt}`;
               }
             } else {
-              addBubble('Hinata', 'Screen par abhi koi text capture nahi hua hai. Pehle koi app kholein, phir Hinata se bolein!');
+              addBubble('Hinata', 'Abhi screen par padhne layak koi text nahi dikh raha.');
               return;
             }
           } else {
@@ -6156,13 +6208,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         try { updateQuizModeFromMessage(clean); } catch (e) {}
         const _quizCtx = (() => { try { return getQuizModePrompt(); } catch (e) { return ''; } })();
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_quizCtx}`;
-        const needsLiveSearch = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
         const isFinanceExpertQuery = /(finance|market|nifty|sensex|mutual\s*fund|sip|compounding|inflation|mahangai|rbi|repo\s*rate|gold|silver|fd|fixed\s*deposit|debt|equity|stock|share\s*market|tax|itr|gst|crypto|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|फाइनेंस|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
+        const wantsDownloadOrShopping = /(pdf|link|download|product|recommend|shoes|phone|earbuds|watch|laptop|budget|under\s*\d)/i.test(clean);
+        const rawLiveSearchNeed = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
+        const needsLiveSearch = rawLiveSearchNeed && !(isFinanceExpertQuery && !wantsDownloadOrShopping);
+        const canUseSearchTool = needsLiveSearch && !isGoogleSearchToolDisabled(savedApiKey);
         let financeCtx = '';
         let financeExpertRule = '';
         if (isFinanceExpertQuery) {
           financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, practical Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below with source/time—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.';
-          if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|न्यूज|न्यूज़|आज|ताजा)/i.test(clean) &&
+          if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|samachar|update|updates|न्यूज|न्यूज़|आज|ताजा|समाचार|खबर)/i.test(clean) &&
               window.AndroidBridge && typeof window.AndroidBridge.getLiveFinancePromptContext === 'function') {
             try {
               const rawFinCtx = String(window.AndroidBridge.getLiveFinancePromptContext() || '').trim();
@@ -6170,7 +6225,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             } catch (fe) {}
           }
         }
-        const searchAndShoppingRule = needsLiveSearch
+        const searchAndShoppingRule = canUseSearchTool
           ? ' When asked for a PDF download link or study paper, use Google Search and reply with real direct clickable [Short Title](URL) links (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.'
           : ' Never invent URLs or pretend fake actions ran.';
         const systemPrompt = ownerUnlocked
@@ -6416,7 +6471,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         }
 
-        while ((modelQueue.length > 0 || !discoveryDone) && !fatalStop && postAttempts < 4 && timeoutCount < 2 && performance.now() < overallDeadlineMs) {
+        while ((modelQueue.length > 0 || !discoveryDone) && !fatalStop && postAttempts < 5 && timeoutCount < 2 && performance.now() < overallDeadlineMs) {
           if (myRunId !== activeChatRunId || runCtrl.signal.aborted) {
             if (myRunId !== activeChatRunId || runCtrl.__abortReason === 'user_stop' || runCtrl.__abortReason === 'superseded') {
               wasUserCancelled = true;
@@ -6434,7 +6489,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               break;
             }
             for (const dm of discovered) {
-              if (!triedModels.has(dm) && !sessionBadGeminiModels.has(dm) && !isGeminiModelOnCooldown(dm) && !modelQueue.includes(dm)) {
+              if (isSupportedTextGeminiModel(dm) && !triedModels.has(dm) && !sessionBadGeminiModels.has(dm) && !isGeminiModelOnCooldown(dm) && !modelQueue.includes(dm)) {
                 modelQueue.push(dm);
                 if (modelQueue.length >= 2) break;
               }
@@ -6443,12 +6498,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
 
           const model = modelQueue.shift();
-          if (!model || triedModels.has(model)) continue;
+          if (!model || !isSupportedTextGeminiModel(model) || triedModels.has(model)) continue;
           triedModels.add(model);
 
-          let useSearch = needsLiveSearch;
+          let useSearch = needsLiveSearch && !isGoogleSearchToolDisabled(savedApiKey);
           let omitThinking = false;
-          let retriedSameModel = false;
+          let strippedSearchThisModel = false;
+          let omittedThinkingThisModel = false;
 
           while (true) {
             const out = await runChatFetchAttempt(model, useSearch, omitThinking);
@@ -6489,17 +6545,25 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             }
             const lowErr = `${out.errStatus} ${out.errMsg}`.toLowerCase();
 
-            // Retry same model cleanly ONLY when parameter/search caused 400 or search timed out.
-            if (!retriedSameModel && out.status === 400 && performance.now() < overallDeadlineMs - 2000) {
-              retriedSameModel = true;
-              invalidateGeminiModelDiscoveryCache();
-              if (useSearch) useSearch = false;
-              else omitThinking = true;
+            // Free-Tier safe fallback: if google_search caused 429 (limit: 0) / 400 / search-tool 403 or timeout,
+            // strip tools immediately, cache 12h Free-Tier flag, and retry SAME model cleanly before touching other models.
+            if (useSearch && !strippedSearchThisModel && (
+              out.status === 429 ||
+              out.status === 400 ||
+              (out.status === 403 && /(grounding|search|tool|quota)/i.test(lowErr)) ||
+              (out.status === 0 && timeoutCount < 2)
+            ) && performance.now() < overallDeadlineMs - 1500) {
+              strippedSearchThisModel = true;
+              if (out.status === 429 || out.status === 400) {
+                markGoogleSearchToolDisabled(savedApiKey);
+              }
+              useSearch = false;
               continue;
             }
-            if (!retriedSameModel && useSearch && out.status === 0 && timeoutCount < 2 && performance.now() < overallDeadlineMs - 3000) {
-              retriedSameModel = true;
-              useSearch = false;
+            if (!omittedThinkingThisModel && out.status === 400 && performance.now() < overallDeadlineMs - 2000) {
+              omittedThinkingThisModel = true;
+              invalidateGeminiModelDiscoveryCache();
+              omitThinking = true;
               continue;
             }
             if (out.status === 404 || out.status === 410) {
@@ -7048,6 +7112,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           window.AndroidBridge.stopBubbleService();
         }
         refreshBubbleStatus();
+        addBubble('Hinata', 'Floating Bubble aur background mic <strong>OFF</strong> kar diye gaye.');
       } catch (e) {}
     });
 

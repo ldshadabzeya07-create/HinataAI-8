@@ -145,6 +145,27 @@ class HinataAccessibilityService : AccessibilityService() {
             return lastLiveForegroundPackage.ifEmpty { lastActivePackage }
         }
 
+        fun hasReadableScreenText(txt: String): Boolean {
+            val clean = txt.trim()
+            if (clean.length < 8) return false
+            val meaningfulChars = clean.count { it.isLetterOrDigit() || it in '\u0900'..'\u097F' }
+            return meaningfulChars >= 4
+        }
+
+        fun readLiveScreenStrict(): String {
+            val svc = instance ?: return ""
+            val root = svc.rootInActiveWindow ?: return ""
+            val pkg = root.packageName?.toString() ?: ""
+            if (pkg == svc.packageName || svc.isIgnoredPackage(pkg)) {
+                return ""
+            }
+            if (isPaymentOrBankingPackage(pkg) || CommandParser.isGamePackage(pkg)) {
+                return ""
+            }
+            val collected = svc.extractVisibleScreenText(root)
+            return if (hasReadableScreenText(collected)) collected else ""
+        }
+
         fun readCurrentScreenNow(): String {
             val svc = instance ?: return lastExternalScreenText
             val root = svc.rootInActiveWindow ?: return lastExternalScreenText
@@ -404,6 +425,17 @@ class HinataAccessibilityService : AccessibilityService() {
             return runOnMainSync {
                 try {
                     svc.performGlobalAction(GLOBAL_ACTION_HOME)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        fun performRecents(): Boolean {
+            val svc = instance ?: return false
+            return runOnMainSync {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_RECENTS)
                 } catch (_: Exception) {
                     false
                 }

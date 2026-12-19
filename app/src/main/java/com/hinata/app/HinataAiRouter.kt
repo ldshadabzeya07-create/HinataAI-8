@@ -38,6 +38,18 @@ object HinataAiRouter {
         "gemini-3.1-flash-lite"
     )
 
+    private val NON_TEXT_MODEL_RE = Regex(
+        "(image|tts|audio|live|transcribe|embedding|imagen|veo|lyria|decision|robotics|aqa|nano-banana)",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isSupportedTextChatModel(id: String): Boolean {
+        val low = id.trim().lowercase()
+        if (!low.startsWith("gemini")) return false
+        if (low.contains("2.0")) return false
+        return !NON_TEXT_MODEL_RE.containsMatchIn(low)
+    }
+
     private val cooldownUntilMs = ConcurrentHashMap<String, Long>()
     private val permanentBadModels = ConcurrentHashMap.newKeySet<String>()
     @Volatile
@@ -95,7 +107,7 @@ object HinataAiRouter {
     }
 
     fun recordWorkingModel(context: Context?, model: String) {
-        if (model.isBlank()) return
+        if (model.isBlank() || !isSupportedTextChatModel(model)) return
         cooldownUntilMs.remove(model)
         permanentBadModels.remove(model)
         inMemWinner = model
@@ -121,7 +133,7 @@ object HinataAiRouter {
         }
         val winner = (prefs?.getString(KEY_CACHED_WINNER, "")?.trim().orEmpty()).ifEmpty { inMemWinner }
         val winnerTs = prefs?.getLong(KEY_CACHED_WINNER_TS, 0L)?.takeIf { it > 0L } ?: inMemWinnerTs
-        if (winner.isNotEmpty() && (now - winnerTs) <= WINNER_TTL_MS &&
+        if (winner.isNotEmpty() && isSupportedTextChatModel(winner) && (now - winnerTs) <= WINNER_TTL_MS &&
             winner !in permanentBadModels && !isOnCooldown(winner)
         ) {
             out.add(winner)
@@ -129,7 +141,7 @@ object HinataAiRouter {
 
         val cachedList = readCachedDiscoveredModels(context)
         for (m in cachedList) {
-            if (m !in permanentBadModels && !isOnCooldown(m)) out.add(m)
+            if (isSupportedTextChatModel(m) && m !in permanentBadModels && !isOnCooldown(m)) out.add(m)
         }
         for (m in DEFAULT_MODELS) {
             if (m !in permanentBadModels && !isOnCooldown(m)) out.add(m)
@@ -144,7 +156,7 @@ object HinataAiRouter {
     fun readCachedDiscoveredModels(context: Context?): List<String> {
         val now = System.currentTimeMillis()
         if (inMemDiscovered.isNotEmpty() && (now - inMemDiscoveredTs) <= DISCOVERY_TTL_MS) {
-            return inMemDiscovered
+            return inMemDiscovered.filter { isSupportedTextChatModel(it) }
         }
         if (context == null) return emptyList()
         return try {
@@ -156,7 +168,7 @@ object HinataAiRouter {
             val list = mutableListOf<String>()
             for (i in 0 until arr.length()) {
                 val m = arr.optString(i, "").trim()
-                if (m.isNotEmpty()) list.add(m)
+                if (m.isNotEmpty() && isSupportedTextChatModel(m)) list.add(m)
             }
             if (list.isNotEmpty()) {
                 inMemDiscovered = list
@@ -193,19 +205,7 @@ object HinataAiRouter {
                 val m = arr.optJSONObject(i) ?: continue
                 val name = m.optString("name", "").removePrefix("models/").trim()
                 val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
-                val low = name.lowercase()
-                if (low.startsWith("gemini") &&
-                    methods.contains("generateContent") &&
-                    !low.contains("tts") &&
-                    !low.contains("embedding") &&
-                    !low.contains("imagen") &&
-                    !low.contains("veo") &&
-                    !low.contains("aqa") &&
-                    !low.contains("robotics") &&
-                    !low.contains("live") &&
-                    !low.contains("native-audio") &&
-                    !low.contains("2.0")
-                ) {
+                if (isSupportedTextChatModel(name) && methods.contains("generateContent")) {
                     cands.add(name)
                 }
             }
