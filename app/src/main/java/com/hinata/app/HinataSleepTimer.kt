@@ -148,13 +148,23 @@ object HinataSleepTimer {
             }
         } catch (_: Exception) {}
 
+        // Active Game Booyah Guard: Never interrupt or lock screen while user is in a game!
+        if (HinataMusicPlayer.isActiveGameInForeground(context)) {
+            onExpired?.invoke("Game-Safe guard: Media/music rok diya, par game active hone ke kaaran screen lock nahi ki!")
+            return
+        }
+
         // (c) Exit app/website cleanly via Home action
         HinataAccessibilityService.performHome()
 
-        // (d) Lock screen ONLY (never wake or unlock!)
+        // (d) Lock screen ONLY (never wake or unlock, and double-check game guard!)
         handler.postDelayed({
-            HinataAccessibilityService.lockScreenSafely()
-            onExpired?.invoke("Sleep timer poora ho gaya — media pause karke screen lock kar di.")
+            if (!HinataMusicPlayer.isActiveGameInForeground(context)) {
+                HinataAccessibilityService.lockScreenSafely()
+                onExpired?.invoke("Sleep timer poora ho gaya — media pause karke screen lock kar di.")
+            } else {
+                onExpired?.invoke("Game-Safe guard: Match active hai — screen lock skip ki!")
+            }
         }, 380L)
     }
 }

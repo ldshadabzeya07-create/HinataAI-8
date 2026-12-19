@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -38,6 +39,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.ByteArrayInputStream
+import java.io.FileInputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -115,6 +118,25 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    private val vrmPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        HinataAvatarManager.saveCustomVrmFromUriAsync(this@MainActivity, uri) { ok, displayName, msg ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    val safeName = JSONObject.quote(displayName)
+                    val safeMsg = JSONObject.quote(msg)
+                    val urlJson = JSONObject.quote(if (ok) HinataAvatarManager.SERVE_CUSTOM_URL else "")
+                    webView.evaluateJavascript(
+                        "window.onNativeVrmImported && window.onNativeVrmImported($ok, $safeName, $safeMsg, $urlJson);",
+                        null
+                    )
+                }
+            }
+        }
     }
     private val liveUpdateUrl = "https://shadabzeya6-lab.github.io/HinataAI-8/"
     private val localAssetUrl = "file:///android_asset/index.html"
@@ -344,9 +366,38 @@ class MainActivity : AppCompatActivity() {
             val (_, msg) = HinataMusicPlayer.playLocalMusic(
                 this@MainActivity,
                 query,
-                sleepMinutes
+                sleepMinutes,
+                lockScreenOnEnd = false
             ) { stopMsg ->
-                HinataTaskNotifier.notifyTaskCompleted(this@MainActivity, "Local Music Sleep Timer", stopMsg)
+                HinataTaskNotifier.notifyTaskCompleted(this@MainActivity, "Local Music Timer", stopMsg)
+            }
+            return msg
+        }
+
+        @JavascriptInterface
+        fun playLocalMusicWithOptions(query: String, sleepMinutes: Int, lockScreenOnEnd: Boolean): String {
+            val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(audioPerm), 103)
+                }
+                return "Local music chalane ke liye Audio/Storage permission allow karein — permission popup bhej diya hai, Allow karke dobara bolein."
+            }
+            val (_, msg) = HinataMusicPlayer.playLocalMusic(
+                this@MainActivity,
+                query,
+                sleepMinutes,
+                lockScreenOnEnd = lockScreenOnEnd
+            ) { stopMsg ->
+                HinataTaskNotifier.notifyTaskCompleted(
+                    this@MainActivity,
+                    if (lockScreenOnEnd) "Local Music Sleep Timer" else "Local Music Timer",
+                    stopMsg
+                )
             }
             return msg
         }
@@ -1146,6 +1197,12 @@ class MainActivity : AppCompatActivity() {
             status.put("voiceMatchEnabled", vm.optBoolean("enabled", false))
             status.put("voiceEnrolled", vm.optBoolean("enrolled", false))
             status.put("sensitivity", vm.optString("sensitivity", "balanced"))
+            status.put("thresholdPct", vm.optInt("thresholdPct", 55))
+            status.put("lastHeard", vm.optString("lastHeard", ""))
+            status.put("lastScorePct", vm.optInt("lastScorePct", -1))
+            status.put("lastVoiceMatchUsed", vm.optBoolean("lastVoiceMatchUsed", false))
+            status.put("lastPassed", vm.optBoolean("lastPassed", false))
+            status.put("lastTestAtMs", vm.optLong("lastTestAtMs", 0L))
             status.put("wakeEnabled", isWakeWordEnabled())
             status.put("wakeName", getWakeWordName())
             return status.toString()
@@ -1311,17 +1368,18 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) { false }
             }
             val pkg = resolvePackageForName(n)
+            if (pkg == null) {
+                return AppLauncher.openDynamicApp(this@MainActivity, n).ok
+            }
             return try {
                 runOnUiThread {
-                    if (pkg != null) {
-                        val launch = packageManager.getLaunchIntentForPackage(pkg)
-                        if (launch != null) {
-                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(launch)
-                        }
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
                     }
                 }
-                pkg != null
+                true
             } catch (_: Exception) {
                 false
             }
@@ -1591,6 +1649,58 @@ class MainActivity : AppCompatActivity() {
             return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .getLong("last_api_latency_ms", 0L)
         }
+
+        @JavascriptInterface
+        fun getAvatar3dStatus(): String {
+            return HinataAvatarManager.getStatusJson(this@MainActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun setAvatar3dEnabled(enabled: Boolean): Boolean {
+            return HinataAvatarManager.setModeEnabled(this@MainActivity, enabled)
+        }
+
+        @JavascriptInterface
+        fun downloadDefaultAvatar(): Boolean {
+            HinataAvatarManager.downloadDefaultAvatarAsync(this@MainActivity) { pct, ready, err ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val safeErr = JSONObject.quote(err)
+                        val urlJson = JSONObject.quote(if (ready) HinataAvatarManager.SERVE_DEFAULT_URL else "")
+                        webView.evaluateJavascript(
+                            "window.onAvatar3dDownloadProgress && window.onAvatar3dDownloadProgress($pct, $ready, $safeErr, $urlJson);",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun importCustomVrm(): Boolean {
+            return try {
+                runOnUiThread {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(
+                            Intent.EXTRA_MIME_TYPES,
+                            arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream", "*/*")
+                        )
+                    }
+                    vrmPickerLauncher.launch(Intent.createChooser(intent, "3D VRM Avatar chunein (.vrm, max 50MB)"))
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun clearCustomVrm(): String {
+            return HinataAvatarManager.clearCustomVrm(this@MainActivity).toString()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1646,6 +1756,44 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 return false
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val url = request?.url?.toString().orEmpty()
+                if (url.startsWith(HinataAvatarManager.SERVE_ORIGIN)) {
+                    val corsHeaders = mapOf(
+                        "Access-Control-Allow-Origin" to "*",
+                        "Access-Control-Allow-Methods" to "GET, OPTIONS",
+                        "Access-Control-Allow-Headers" to "*",
+                        "Cache-Control" to "no-store"
+                    )
+                    if (request?.method.equals("OPTIONS", ignoreCase = true)) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            204,
+                            "No Content",
+                            corsHeaders,
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                    val file = HinataAvatarManager.resolveLocalAvatarFile(this@MainActivity, url)
+                    if (file != null && file.exists()) {
+                        return try {
+                            WebResourceResponse(
+                                "model/gltf-binary",
+                                null,
+                                200,
+                                "OK",
+                                corsHeaders,
+                                FileInputStream(file)
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                return super.shouldInterceptRequest(view, request)
             }
 
             override fun onReceivedError(
@@ -1719,6 +1867,7 @@ class MainActivity : AppCompatActivity() {
             HinataTaskNotifier.isMainForeground = false
         }
         try {
+            HinataVoicePrintEngine.onWakeTestListener = null
             filePathCallback?.onReceiveValue(null)
         } catch (_: Exception) {}
         filePathCallback = null
@@ -1815,10 +1964,18 @@ class MainActivity : AppCompatActivity() {
             isResumedForNotifier = true
             HinataTaskNotifier.onActivityResumed("MainActivity")
         }
+        HinataVoicePrintEngine.onWakeTestListener = {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript("window.onWakeTestUpdate && window.onWakeTestUpdate();", null)
+                }
+            }
+        }
     }
 
     override fun onPause() {
         isAppInForeground = false
+        HinataVoicePrintEngine.onWakeTestListener = null
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")

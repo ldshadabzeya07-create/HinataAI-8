@@ -362,27 +362,139 @@ object AppLauncher {
         }
     }
 
-    fun openDynamicApp(context: Context, queryName: String): LaunchOutcome {
-        val needle = queryName.lowercase().trim()
-        if (needle.length < 2) return LaunchOutcome(ok = false)
-        if (needle.contains("note") || needle.contains("keep") || needle.contains("नोट")) {
-            val noteRes = openNotesApp(context)
-            if (noteRes.ok) return noteRes
-        }
-        return try {
-            val pm = context.packageManager
-            val pmIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-            val resolved = pm.queryIntentActivities(pmIntent, 0)
-            val match = resolved.firstOrNull {
-                it.loadLabel(pm).toString().lowercase().contains(needle)
-            }
-            if (match != null) {
-                val pkg = match.activityInfo.packageName
+    private val GALLERY_PACKAGES = listOf(
+        "com.coloros.gallery3d",
+        "com.oneplus.gallery",
+        "com.google.android.apps.photos",
+        "com.miui.gallery",
+        "com.sec.android.gallery3d"
+    )
+
+    private val CALCULATOR_PACKAGES = listOf(
+        "com.coloros.calculator",
+        "com.oneplus.calculator",
+        "com.google.android.calculator",
+        "com.android.calculator2",
+        "com.miui.calculator",
+        "com.sec.android.app.popupcalculator"
+    )
+
+    private val CAMERA_PACKAGES = listOf(
+        "com.oplus.camera",
+        "com.oneplus.camera",
+        "com.android.camera",
+        "com.android.camera2",
+        "com.sec.android.app.camera",
+        "com.google.android.GoogleCamera"
+    )
+
+    private fun tryLaunchFirstAvailable(context: Context, pkgs: List<String>, label: String): LaunchOutcome? {
+        val pm = context.packageManager
+        for (pkg in pkgs) {
+            try {
                 val launch = pm.getLaunchIntentForPackage(pkg)
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     context.startActivity(launch)
-                    val label = match.loadLabel(pm).toString()
+                    return LaunchOutcome(
+                        ok = true,
+                        packageName = pkg,
+                        label = label,
+                        popupText = "$label khol rahi hoon.",
+                        speakText = "$label khol rahi hoon."
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        val prev = IntArray(b.length + 1) { it }
+        val cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            System.arraycopy(cur, 0, prev, 0, prev.size)
+        }
+        return prev[b.length]
+    }
+
+    fun openDynamicApp(context: Context, queryName: String): LaunchOutcome {
+        val needle = queryName.lowercase().trim()
+        if (needle.length < 2) return LaunchOutcome(ok = false)
+
+        when {
+            needle.contains("note") || needle.contains("keep") || needle.contains("colornote") || needle.contains("नोट") -> {
+                val noteRes = openNotesApp(context)
+                if (noteRes.ok) return noteRes
+            }
+            needle.contains("setting") || needle.contains("सेटिंग") -> {
+                return openSettings(context)
+            }
+            needle.contains("youtube") || needle == "yt" || needle.contains("यूट्यूब") -> {
+                return openPackage(context, "com.google.android.youtube", "YouTube")
+            }
+            needle.contains("whatsapp") || needle == "wa" || needle.contains("व्हाट्सएप") || needle.contains("वॉट्सएप") -> {
+                tryLaunchFirstAvailable(context, listOf("com.whatsapp", "com.whatsapp.w4b"), "WhatsApp")?.let { return it }
+            }
+            needle.contains("instagram") || needle == "insta" || needle.contains("इंस्टाग्राम") -> {
+                return openPackage(context, "com.instagram.android", "Instagram")
+            }
+            needle.contains("chrome") || needle.contains("browser") || needle.contains("क्रोम") -> {
+                return openPackage(context, "com.android.chrome", "Chrome")
+            }
+            needle.contains("gallery") || needle.contains("photos") || needle.contains("गैलरी") -> {
+                tryLaunchFirstAvailable(context, GALLERY_PACKAGES, "Gallery")?.let { return it }
+            }
+            needle.contains("calc") || needle.contains("कैलकुलेटर") -> {
+                tryLaunchFirstAvailable(context, CALCULATOR_PACKAGES, "Calculator")?.let { return it }
+            }
+            needle.contains("camera") || needle.contains("कैमरा") -> {
+                tryLaunchFirstAvailable(context, CAMERA_PACKAGES, "Camera")?.let { return it }
+            }
+        }
+
+        return try {
+            val pm = context.packageManager
+            val pmIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
+            val resolved = pm.queryIntentActivities(pmIntent, 0)
+            val normNeedle = needle.replace(Regex("[^a-z0-9]"), "")
+            var bestScore = 0
+            var bestMatch: android.content.pm.ResolveInfo? = null
+
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName ?: continue
+                if (pkg == context.packageName) continue
+                val rawLabel = ri.loadLabel(pm).toString().lowercase().trim()
+                val normLabel = rawLabel.replace(Regex("[^a-z0-9]"), "")
+                val score = when {
+                    rawLabel == needle || (normNeedle.isNotEmpty() && normLabel == normNeedle) -> 100
+                    rawLabel.startsWith(needle) || (normNeedle.length >= 2 && normLabel.startsWith(normNeedle)) -> 85
+                    rawLabel.contains(needle) || (normNeedle.length >= 3 && normLabel.contains(normNeedle)) -> 75
+                    normNeedle.length >= 3 && pkg.lowercase().contains(normNeedle) -> 60
+                    normNeedle.length >= 5 && normLabel.isNotEmpty() && levenshtein(normNeedle, normLabel) <= 2 -> 55
+                    else -> 0
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestMatch = ri
+                }
+            }
+
+            if (bestMatch != null) {
+                val pkg = bestMatch.activityInfo.packageName
+                val launch = pm.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launch)
+                    val label = bestMatch.loadLabel(pm).toString()
                     return LaunchOutcome(
                         ok = true,
                         packageName = pkg,
@@ -398,7 +510,11 @@ object AppLauncher {
                 speakText = "Sir, $queryName app phone par nahi mila."
             )
         } catch (_: Exception) {
-            LaunchOutcome(ok = false, popupText = "'$queryName' app nahi khula.")
+            LaunchOutcome(
+                ok = false,
+                popupText = "'$queryName' app nahi khula.",
+                speakText = "Sir, $queryName app khul nahi saka."
+            )
         }
     }
 

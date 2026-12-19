@@ -185,12 +185,13 @@ object HinataRoutines {
             val journalText = db.buildTodayJournalText()
             db.rememberWithStatus("daily_journal", journalText)
 
-            // 3. Start random local music with sleep timer (auto screen-lock on finish)
+            // 3. Start random local music with explicit Good Night sleep timer (protected by Game Booyah Guard)
             val mins = sleepMinutes.coerceIn(1, 240)
             val (musicOk, musicMsg) = HinataMusicPlayer.playLocalMusic(
                 appCtx,
                 query = "",
                 sleepMinutes = mins,
+                lockScreenOnEnd = true,
                 onFinishedCallback = onMusicAutoStopped
             )
 

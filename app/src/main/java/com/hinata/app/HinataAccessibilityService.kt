@@ -103,12 +103,20 @@ class HinataAccessibilityService : AccessibilityService() {
             return null
         }
 
-        fun swipeUpScroll(): Boolean {
-            return dispatchVerticalSwipe(startPctY = 0.78f, endPctY = 0.22f, durationMs = 300L)
+        fun swipeUpScroll(gentle: Boolean = false): Boolean {
+            return if (gentle) {
+                dispatchVerticalSwipe(startPctY = 0.65f, endPctY = 0.38f, durationMs = 300L)
+            } else {
+                dispatchVerticalSwipe(startPctY = 0.78f, endPctY = 0.24f, durationMs = 320L)
+            }
         }
 
-        fun swipeDownScroll(): Boolean {
-            return dispatchVerticalSwipe(startPctY = 0.24f, endPctY = 0.78f, durationMs = 300L)
+        fun swipeDownScroll(gentle: Boolean = false): Boolean {
+            return if (gentle) {
+                dispatchVerticalSwipe(startPctY = 0.38f, endPctY = 0.65f, durationMs = 300L)
+            } else {
+                dispatchVerticalSwipe(startPctY = 0.28f, endPctY = 0.78f, durationMs = 320L)
+            }
         }
 
         private fun dispatchVerticalSwipe(startPctY: Float, endPctY: Float, durationMs: Long): Boolean {

@@ -63,6 +63,41 @@ object HinataVoicePrintEngine {
     @Volatile
     private var isRecordingSample = false
 
+    @Volatile
+    var lastHeardPhrase: String = ""
+        private set
+
+    @Volatile
+    var lastMatchScore: Float = -1f
+        private set
+
+    @Volatile
+    var lastVoiceMatchUsed: Boolean = false
+        private set
+
+    @Volatile
+    var lastMatchPassed: Boolean = false
+        private set
+
+    @Volatile
+    var lastWakeTestAtMs: Long = 0L
+        private set
+
+    @Volatile
+    var onWakeTestListener: (() -> Unit)? = null
+
+    fun recordWakeTest(heard: String, score: Float, voiceMatchUsed: Boolean, passed: Boolean) {
+        lastHeardPhrase = heard.trim().take(64)
+        lastMatchScore = score
+        lastVoiceMatchUsed = voiceMatchUsed
+        lastMatchPassed = passed
+        lastWakeTestAtMs = System.currentTimeMillis()
+        val listener = onWakeTestListener
+        if (listener != null) {
+            mainHandler.post { try { listener() } catch (_: Exception) {} }
+        }
+    }
+
     private val HAMMING_WINDOW: FloatArray by lazy {
         FloatArray(FRAME_LEN) { i ->
             (0.54 - 0.46 * cos(2.0 * PI * i / (FRAME_LEN - 1))).toFloat()
@@ -90,9 +125,9 @@ object HinataVoicePrintEngine {
 
     fun thresholdForSensitivity(sensitivity: String): Float {
         return when (sensitivity.lowercase().trim()) {
-            "relaxed" -> 0.72f
-            "strict" -> 0.87f
-            else -> 0.80f // balanced default
+            "relaxed" -> 0.42f
+            "strict" -> 0.68f
+            else -> 0.55f // balanced default
         }
     }
 
@@ -131,13 +166,21 @@ object HinataVoicePrintEngine {
 
     fun getStatusJson(context: Context): JSONObject {
         val sens = getSensitivity(context)
+        val thresh = thresholdForSensitivity(sens)
         val readySamples = pendingSamples.count { it != null }
+        val scorePct = if (lastMatchScore >= 0f) (lastMatchScore * 100f).toInt().coerceIn(0, 100) else -1
         return JSONObject().apply {
             put("enabled", isEnabled(context))
             put("enrolled", isEnrolled(context))
             put("sensitivity", sens)
-            put("threshold", thresholdForSensitivity(sens).toDouble())
+            put("threshold", thresh.toDouble())
+            put("thresholdPct", (thresh * 100f).toInt())
             put("pendingSamples", readySamples)
+            put("lastHeard", lastHeardPhrase)
+            put("lastScorePct", scorePct)
+            put("lastVoiceMatchUsed", lastVoiceMatchUsed)
+            put("lastPassed", lastMatchPassed)
+            put("lastTestAtMs", lastWakeTestAtMs)
         }
     }
 
@@ -255,7 +298,7 @@ object HinataVoicePrintEngine {
         val c12 = cosineSimilarity(s1, s2)
         val c02 = cosineSimilarity(s0, s2)
         val avgConsistency = (c01 + c12 + c02) / 3f
-        if (avgConsistency < 0.62f) {
+        if (avgConsistency < 0.42f) {
             return SaveResult(false, "Samples match nahi hue (shor zyada tha) — ek baar phir teeno samples bolein.")
         }
 
@@ -268,13 +311,13 @@ object HinataVoicePrintEngine {
         val arr = JSONArray()
         for (v in averaged) arr.put(v.toDouble())
 
+        // Keep Only My Voice OFF by default until user tests Live Wake score and enables it explicitly
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_VOICE_PRINT, arr.toString())
-            .putBoolean(KEY_VOICE_MATCH_ENABLED, true)
             .apply()
 
-        return SaveResult(true, "Voice Match Ready ✓")
+        return SaveResult(true, "Voiceprint saved ✓ — Live Wake Test karke 'Only My Voice' ON karein.")
     }
 
     fun loadEnrolledEmbedding(context: Context): FloatArray? {

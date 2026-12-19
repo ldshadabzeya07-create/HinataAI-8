@@ -3,6 +3,7 @@ package com.hinata.app
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -50,12 +51,53 @@ object HinataMusicPlayer {
     @Volatile
     private var appContext: Context? = null
     @Volatile
+    private var shouldLockScreenOnEnd: Boolean = false
+    @Volatile
     private var onAutoStopped: ((String) -> Unit)? = null
     @Volatile
     private var activeFadeRunnable: Runnable? = null
 
     private val sleepStopRunnable = Runnable {
-        fadeOutAndStop(reason = "Sleep timer poora ho gaya — gaana band aur screen lock kar di.")
+        handlePlaybackEnded(isTimerExpiry = true)
+    }
+
+    fun isActiveGameInForeground(context: Context? = appContext): Boolean {
+        val svc = HinataAccessibilityService.instance
+        val rootPkg = try { svc?.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+        val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
+        for (pkg in listOf(rootPkg, fgPkg)) {
+            if (pkg.isBlank()) continue
+            if (CommandParser.isGamePackage(pkg)) return true
+            if (context != null) {
+                try {
+                    val ai = context.packageManager.getApplicationInfo(pkg, 0)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && ai.category == ApplicationInfo.CATEGORY_GAME) {
+                        return true
+                    }
+                    @Suppress("DEPRECATION")
+                    if ((ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0) {
+                        return true
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        return false
+    }
+
+    private fun handlePlaybackEnded(isTimerExpiry: Boolean) {
+        val gameActive = isActiveGameInForeground(appContext)
+        val allowLock = shouldLockScreenOnEnd && !gameActive
+        val reason = when {
+            shouldLockScreenOnEnd && gameActive ->
+                "Game-Safe guard: Gaana band kar diya — game active hai isliye screen lock nahi ki!"
+            allowLock ->
+                if (isTimerExpiry) "Sleep timer poora ho gaya — gaana band aur screen lock kar di."
+                else "Saare gaane khatam ho gaye — music band aur screen lock kar di."
+            else ->
+                if (isTimerExpiry) "Music timer poora ho gaya — gaana band kar diya."
+                else "Saare gaane khatam ho gaye — music band kar diya."
+        }
+        fadeOutAndStop(reason = reason, lockScreen = allowLock)
     }
 
     fun hasAudioPermission(context: Context): Boolean {
@@ -107,12 +149,13 @@ object HinataMusicPlayer {
         context: Context,
         query: String = "",
         sleepMinutes: Int = 0,
+        lockScreenOnEnd: Boolean = false,
         onStarted: (Boolean, String) -> Unit,
         onFinishedCallback: ((String) -> Unit)? = null
     ) {
         val appCtx = context.applicationContext
         bgExecutor.execute {
-            val (ok, msg) = playLocalMusic(appCtx, query, sleepMinutes, onFinishedCallback)
+            val (ok, msg) = playLocalMusic(appCtx, query, sleepMinutes, lockScreenOnEnd, onFinishedCallback)
             handler.post { onStarted(ok, msg) }
         }
     }
@@ -121,6 +164,7 @@ object HinataMusicPlayer {
         context: Context,
         query: String = "",
         sleepMinutes: Int = 0,
+        lockScreenOnEnd: Boolean = false,
         onFinishedCallback: ((String) -> Unit)? = null
     ): Pair<Boolean, String> {
         val appCtx = context.applicationContext
@@ -152,6 +196,7 @@ object HinataMusicPlayer {
         }
 
         stopInternal(lockScreen = false)
+        shouldLockScreenOnEnd = lockScreenOnEnd
         onAutoStopped = onFinishedCallback
         playlist = chosen
         currentIndex = 0
@@ -174,7 +219,9 @@ object HinataMusicPlayer {
         }
 
         val firstTitle = playlist.getOrNull(currentIndex)?.title ?: playlist[0].title
-        val timerText = if (clampedMins > 0) " ($clampedMins min sleep timer set)" else ""
+        val timerText = if (clampedMins > 0) {
+            if (lockScreenOnEnd) " ($clampedMins min sleep lock timer)" else " ($clampedMins min timer)"
+        } else ""
         return true to "Chalu: $firstTitle$timerText"
     }
 
@@ -205,7 +252,7 @@ object HinataMusicPlayer {
                     setOnCompletionListener {
                         if (!isPlayingState || playSessionGen.get() != gen) return@setOnCompletionListener
                         if (sleepDeadlineMs > 0L && System.currentTimeMillis() >= sleepDeadlineMs) {
-                            fadeOutAndStop(reason = "Sleep timer poora ho gaya — gaana band aur screen lock kar di.")
+                            handlePlaybackEnded(isTimerExpiry = true)
                         } else {
                             currentIndex = curIdx + 1
                             bgExecutor.execute {
@@ -240,10 +287,18 @@ object HinataMusicPlayer {
         }
 
         if (allowFinishLock && isPlayingState && playSessionGen.get() == gen) {
-            // Playlist finished BEFORE sleep timer -> stop immediately & lock screen (never stay ON!)
+            val gameActive = isActiveGameInForeground(appContext)
+            val allowLock = shouldLockScreenOnEnd && !gameActive
             val cb = onAutoStopped
-            stopInternal(lockScreen = true)
-            val reason = "Saare gaane khatam ho gaye — music band aur screen lock kar di."
+            stopInternal(lockScreen = allowLock)
+            val reason = when {
+                shouldLockScreenOnEnd && gameActive ->
+                    "Game-Safe guard: Saare gaane khatam — match active hai isliye screen lock nahi ki!"
+                allowLock ->
+                    "Saare gaane khatam ho gaye — music band aur screen lock kar di."
+                else ->
+                    "Saare gaane khatam ho gaye — music band kar diya."
+            }
             handler.post { cb?.invoke(reason) }
         }
         return false
@@ -251,7 +306,7 @@ object HinataMusicPlayer {
 
     fun fadeOutAndStop(
         reason: String = "Music band kar diya.",
-        lockScreen: Boolean = true,
+        lockScreen: Boolean = false,
         onFadeDone: (() -> Unit)? = null
     ) {
         handler.removeCallbacks(sleepStopRunnable)
@@ -299,6 +354,8 @@ object HinataMusicPlayer {
         activeFadeRunnable?.let { handler.removeCallbacks(it) }
         activeFadeRunnable = null
         isPlayingState = false
+        val wasLockAllowed = lockScreen && !isActiveGameInForeground(appContext)
+        shouldLockScreenOnEnd = false
         sleepDeadlineMs = 0L
         onAutoStopped = null
         mediaPlayer?.let { mp ->
@@ -306,8 +363,8 @@ object HinataMusicPlayer {
             try { mp.release() } catch (_: Exception) {}
         }
         mediaPlayer = null
-        if (lockScreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            // ONLY lock/turn off screen — NEVER wake or unlock!
+        if (wasLockAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // ONLY lock/turn off screen when explicitly requested & NEVER mid-game!
             HinataAccessibilityService.lockScreenSafely()
         }
     }

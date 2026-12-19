@@ -507,6 +507,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 marginEnd = dp(8)
             }
             setOnClickListener {
+                voiceHelper?.stop()
                 hideKeyboard()
                 launchCameraCapture()
             }
@@ -543,6 +544,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         actionBtn = actBtn
 
         fun submitOrListen() {
+            voiceHelper?.stop()
             val q = input.text?.toString()?.trim().orEmpty()
             if (q.isNotEmpty()) {
                 if (lastPhotoBase64.isEmpty()) {
@@ -600,6 +602,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     }
 
     private fun launchCameraCapture() {
+        voiceHelper?.stop()
         try {
             val dir = File(cacheDir, "camera_scans").apply { mkdirs() }
             val photoFile = File(dir, "scan_${System.currentTimeMillis()}.jpg")
@@ -616,10 +619,11 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     }
 
     private fun analyzeWithThirdEye(question: String) {
+        voiceHelper?.stop()
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
         if (apiKey.isEmpty()) {
-            val msg = "Gemini API key settings mein save karein taaki Hinata Camera kaam kar sake."
+            val msg = "सेटिंग्स में अपनी जेमिनी API key सेव करें ताकि हिनाता कैमरा काम कर सके।"
             setStatusState("API Key Missing", "#F43F5E")
             resultText?.text = msg
             voiceHelper?.speak(msg)
@@ -634,24 +638,26 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             setColor(Color.parseColor("#16181D"))
             setStroke(dp(1), Color.parseColor("#262932"))
         }
-        resultText?.text = if (question.isNotBlank()) "Sawaal dekh rahi hoon: $question..." else "Photo analyze kar rahi hoon..."
+        resultText?.text = if (question.isNotBlank()) "सवाल देख रही हूँ: $question..." else "फ़ोटो समझ रही हूँ..."
 
         visionExecutor.execute {
             if (isActivityDestroyed) return@execute
             val userLine = if (question.isNotBlank()) {
                 "The user specifically asked: '$question'. Answer that directly and accurately using everything visible in the image, including small text on screens, paper, or labels."
             } else {
-                "Give a clear, crisp breakdown of everything important visible in this photo, reading any prominent screen/laptop/printed text accurately."
+                "Give a clear, crisp explanation of everything important visible in this photo, reading any prominent screen, laptop, book, or printed text accurately."
             }
 
-            val prompt = "You are Hinata AI's Third-Eye Visual Assistant (Google Lens-level general vision) on Android. " +
+            val prompt = "You are Hinata AI, a warm, intelligent female visual assistant on Android. " +
                 "$userLine " +
                 "ONLY ONE HARD SECURITY BLOCK: If there is ANY QR code anywhere in the photo (payment QR, UPI QR, website QR, reward/KYC/lottery QR, or unknown QR), " +
                 "DO NOT decode, read, or output the QR contents or any link inside it. Immediately start your reply with: " +
-                "'QR ALERT: Sir, security ke liye main QR code scan nahi karti — yeh scam ya payment risk ho sakta hai!' " +
-                "For EVERYTHING ELSE (no restrictions — laptop/phone screens, printed text, handwriting, ANY language like English/Hindi/Nepali/Marathi/etc. with accurate translation, math/science/code, brands, labels, objects, gadgets, scenes, etc.), " +
-                "answer accurately, honestly, and helpfully in clear Roman Hinglish starting with 'Ji Sir!' (NO markdown stars or bullet symbols). " +
-                "If something tiny is unreadable even on zoom, honestly say only which part is unclear."
+                "'QR ALERT: सर, सुरक्षा के लिए मैं QR कोड स्कैन नहीं करती — यह स्कैम या पेमेंट रिस्क हो सकता है!' " +
+                "VOICE & LANGUAGE RULE FOR EVERYTHING ELSE: " +
+                "Always reply in warm, natural spoken Hindi written in clean Devanagari script for Hindi words (keep brand names, product labels, book titles, or app names in clear English like Zillion, High School Jeev Vigyan, Android). " +
+                "Start warmly with 'जी सर!' and STRICTLY use feminine first-person Hindi grammar for yourself (e.g., 'देख पा रही हूँ', 'पढ़ पा रही हूँ', 'बता रही हूँ' — NEVER masculine 'पढ़ पा रहा हूँ' or 'रहा हूँ'). " +
+                "Keep your answer crisp, natural, and conversational in 2 to 4 sentences unless the user explicitly asks to read the full detailed text. NO markdown stars, asterisks, or bullet symbols. " +
+                "If a tiny corner is genuinely blurry, mention honestly which part isn't clear."
 
             var answer = ""
             var lastHttpCode = 0
@@ -768,7 +774,10 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 }
             }
 
-            val isQrBlocked = answer.uppercase().startsWith("QR ALERT") || answer.lowercase().contains("qr code scan nahi karti")
+            val lowAns = answer.lowercase()
+            val isQrBlocked = answer.uppercase().startsWith("QR ALERT") ||
+                lowAns.contains("qr code scan nahi karti") ||
+                lowAns.contains("qr कोड स्कैन नहीं करती")
             lastAnswer = answer
             memoryDb?.logDailyInteraction("Camera: " + answer.take(180))
 
@@ -808,6 +817,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        voiceHelper?.stop()
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("HinataCameraVisionActivity")

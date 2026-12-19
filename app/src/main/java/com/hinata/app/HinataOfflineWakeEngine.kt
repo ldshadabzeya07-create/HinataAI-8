@@ -10,22 +10,22 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
-import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Continuous Zero-Disturbance Offline Wake Engine (v37.0).
+ * Continuous Zero-Disturbance Offline Wake Engine (v39.0).
  * - Uses passive AudioRecord (VOICE_RECOGNITION) WITHOUT requestAudioFocus() so YouTube, Reels, and music stay untouched.
- * - Maintains a 1.5s rolling circular PCM ring buffer (24,000 samples @ 16kHz) for instant speaker verification.
- * - Gates Vosk inference with RMS Energy + Zero-Crossing VAD to preserve battery when quiet.
- * - Uses restricted dynamic Vosk JSON grammar for <300ms wake trigger and ignores "[unk]".
+ * - Initializes Vosk Recognizer in open/unrestricted mode (ZERO OOV drop for "hinata").
+ * - Matches partial & final transcripts against phonetic fuzzy wake variants + captures inline commands in the same breath.
+ * - Reports Live Wake Test phrases & MFCC similarity scores cleanly to Settings UI.
  */
 class HinataOfflineWakeEngine(
     private val context: Context,
-    private val onWakeTriggered: (detectedText: String, matchScore: Float) -> Unit,
+    private val onWakeTriggered: (detectedText: String, matchScore: Float, inlineCommand: String) -> Unit,
     private val onEngineError: (message: String) -> Unit = {}
 ) {
     companion object {
@@ -33,9 +33,25 @@ class HinataOfflineWakeEngine(
         private const val CHUNK_SAMPLES = 1600 // 100ms
         private const val RING_CAPACITY = 24000 // 1.5s @ 16kHz
         private const val VERIFY_SLICE_SAMPLES = 19200 // 1.2s
-        private const val TRIGGER_COOLDOWN_MS = 1500L
-        private const val VAD_HANGOVER_CHUNKS = 8
+        private const val TRIGGER_COOLDOWN_MS = 1400L
+        private const val VAD_HANGOVER_CHUNKS = 7
+        private const val INLINE_SETTLE_MAX_MS = 750L
+
+        private val WHITESPACE_RX = Regex("\\s+")
+        private val PREFIX_WAKE_RX = Regex("^(hey|ok|hello)\\s+")
+        private val DEFAULT_HINATA_VARIANTS = listOf(
+            "hinataa", "hinata", "hinative", "hi native", "he nata", "hi nata",
+            "he not a", "in data", "in a ta", "in at a", "henata", "hinatha",
+            "heena", "inata", "anata", "hinta", "hina", "he not", "nata",
+            "हिनाता", "हिनाटा", "हिना"
+        )
     }
+
+    data class WakeMatchResult(
+        val matched: Boolean,
+        val wakePhrase: String = "",
+        val inlineCommand: String = ""
+    )
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -108,22 +124,79 @@ class HinataOfflineWakeEngine(
         loadedModel = null
     }
 
-    private fun buildGrammarConfig(wakeName: String): Pair<String, Set<String>> {
-        val raw = wakeName.trim().lowercase().ifEmpty { "hinata" }
-        val core = raw.replace(Regex("^(hey|ok|hello)\\s+"), "").trim().ifEmpty { raw }
-        val phrases = linkedSetOf<String>()
+    private fun buildPhoneticVariants(wakeName: String): List<String> {
+        val raw = wakeName.trim().lowercase().replace(WHITESPACE_RX, " ").ifEmpty { "hinata" }
+        val core = raw.replace(PREFIX_WAKE_RX, "").trim().ifEmpty { raw }
+        val list = linkedSetOf<String>()
         if (core == "hinata" || raw == "hinata") {
-            phrases.addAll(listOf("hinata", "hey hinata", "hi hinata", "he nata", "hinatha", "hinta"))
+            list.add("hey hinata")
+            list.add("hi hinata")
+            list.add("ok hinata")
+            list.addAll(DEFAULT_HINATA_VARIANTS)
         } else {
-            phrases.add(raw)
-            phrases.add(core)
-            phrases.add("hey $core")
-            phrases.add("hi $core")
+            list.add(raw)
+            list.add("hey $core")
+            list.add("hi $core")
+            list.add(core)
+            val compact = core.replace(" ", "")
+            if (compact.length >= 3) list.add(compact)
         }
-        val arr = JSONArray()
-        for (p in phrases) arr.put(p)
-        arr.put("[unk]")
-        return arr.toString() to phrases.toSet()
+        return list.sortedByDescending { it.length }
+    }
+
+    private fun editDistanceAtMostOne(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (abs(a.length - b.length) > 1) return false
+        var i = 0
+        var j = 0
+        var diffs = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] == b[j]) {
+                i++
+                j++
+            } else {
+                if (++diffs > 1) return false
+                when {
+                    a.length > b.length -> i++
+                    b.length > a.length -> j++
+                    else -> { i++; j++ }
+                }
+            }
+        }
+        if (i < a.length || j < b.length) diffs++
+        return diffs <= 1
+    }
+
+    fun extractWakeMatch(rawText: String, wakeName: String = currentWakeName): WakeMatchResult {
+        if (rawText.isBlank()) return WakeMatchResult(false)
+        val cleaned = rawText.trim().lowercase()
+            .replace("[unk]", " ")
+            .replace(WHITESPACE_RX, " ")
+            .trim()
+        if (cleaned.isEmpty()) return WakeMatchResult(false)
+
+        val variants = buildPhoneticVariants(wakeName)
+        for (variant in variants) {
+            val rx = Regex("(?:^|\\s)(${Regex.escape(variant)})(?:\\s+(.*))?$")
+            val m = rx.find(cleaned)
+            if (m != null) {
+                val trailing = m.groupValues.getOrNull(2)?.trim().orEmpty()
+                return WakeMatchResult(true, variant, trailing)
+            }
+        }
+
+        // Fuzzy single-token tolerance for custom wake words (or Vosk minor phonetic drift >= 5 chars)
+        val rawCore = wakeName.trim().lowercase().replace(PREFIX_WAKE_RX, "").trim().replace(" ", "")
+        if (rawCore.length >= 5) {
+            val tokens = cleaned.split(" ")
+            for (idx in tokens.indices) {
+                if (editDistanceAtMostOne(tokens[idx], rawCore)) {
+                    val trailing = tokens.drop(idx + 1).joinToString(" ").trim()
+                    return WakeMatchResult(true, tokens[idx], trailing)
+                }
+            }
+        }
+        return WakeMatchResult(false)
     }
 
     private fun appendRing(samples: ShortArray, count: Int) {
@@ -184,17 +257,6 @@ class HinataOfflineWakeEngine(
         }
     }
 
-    private fun matchesWakeGrammar(text: String, validPhrases: Set<String>): Boolean {
-        if (text.isBlank()) return false
-        val tokens = text.split(Regex("\\s+")).filter { it.isNotBlank() && it != "[unk]" }
-        if (tokens.isEmpty()) return false
-        val cleaned = tokens.joinToString(" ")
-        for (phrase in validPhrases) {
-            if (cleaned == phrase || cleaned.contains(phrase)) return true
-        }
-        return false
-    }
-
     @SuppressLint("MissingPermission")
     private fun runWakeLoop() {
         var audioRecord: AudioRecord? = null
@@ -202,8 +264,8 @@ class HinataOfflineWakeEngine(
         try {
             val modelDir = HinataWakeModelManager.getModelDir(appContext)
             val model = loadedModel ?: Model(modelDir.absolutePath).also { loadedModel = it }
-            val (grammarJson, validPhrases) = buildGrammarConfig(currentWakeName)
-            recognizer = Recognizer(model, SAMPLE_RATE.toFloat(), grammarJson)
+            // Unrestricted open Recognizer so Vosk never silently drops OOV "hinata"
+            recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
 
             val minBufBytes = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
@@ -234,6 +296,10 @@ class HinataOfflineWakeEngine(
             var hangover = 0
             var fedSinceReset = false
 
+            var pendingWakeDetectedMs = 0L
+            var pendingMatch: WakeMatchResult? = null
+            var quietAfterWakeChunks = 0
+
             while (running) {
                 val read = ar.read(chunk, 0, CHUNK_SAMPLES)
                 if (read <= 0) {
@@ -243,57 +309,118 @@ class HinataOfflineWakeEngine(
                 appendRing(chunk, read)
 
                 val (rms, zcr) = computeChunkStats(chunk, read)
-                val gateOpen = rms > maxOf(noiseFloorRms * 1.45f, 155f) && zcr in 0.012f..0.52f
+                val gateOpen = rms > maxOf(noiseFloorRms * 1.40f, 135f) && zcr in 0.01f..0.55f
 
                 if (gateOpen) {
                     hangover = VAD_HANGOVER_CHUNKS
+                    quietAfterWakeChunks = 0
                 } else if (hangover > 0) {
                     hangover--
+                    if (pendingMatch != null) quietAfterWakeChunks++
                 } else {
-                    noiseFloorRms = (noiseFloorRms * 0.94f + rms * 0.06f).coerceIn(60f, 650f)
-                    if (fedSinceReset) {
-                        try { recognizer.finalResult } catch (_: Exception) {}
+                    noiseFloorRms = (noiseFloorRms * 0.94f + rms * 0.06f).coerceIn(55f, 650f)
+                    if (pendingMatch != null) {
+                        quietAfterWakeChunks += 2
+                    } else if (fedSinceReset) {
+                        val tailFinal = extractRecognizedText(try { recognizer.finalResult } catch (_: Exception) { "" }, "text")
                         fedSinceReset = false
+                        val tailMatch = extractWakeMatch(tailFinal, currentWakeName)
+                        if (tailMatch.matched) {
+                            pendingMatch = tailMatch
+                            pendingWakeDetectedMs = System.currentTimeMillis()
+                            quietAfterWakeChunks = 3
+                        } else {
+                            continue
+                        }
+                    } else {
+                        continue
                     }
-                    continue
                 }
 
-                fedSinceReset = true
-                val isFinal = recognizer.acceptWaveForm(chunk, read)
-                val spoken = if (isFinal) {
-                    extractRecognizedText(recognizer.result, "text")
-                } else {
-                    extractRecognizedText(recognizer.partialResult, "partial")
-                }
-
-                if (matchesWakeGrammar(spoken, validPhrases)) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastTriggerMs >= TRIGGER_COOLDOWN_MS) {
-                        lastTriggerMs = now
-                        // Flush recognizer state cleanly so old word doesn't re-trigger
-                        try { recognizer.finalResult } catch (_: Exception) {}
-                        fedSinceReset = false
-
-                        var matchedScore = 1.0f
-                        if (HinataVoicePrintEngine.isEnabled(appContext) && HinataVoicePrintEngine.isEnrolled(appContext)) {
-                            val slice = snapshotRecentSlice(VERIFY_SLICE_SAMPLES)
-                            val vr = HinataVoicePrintEngine.verifySlice(appContext, slice)
-                            matchedScore = vr.score
-                            if (!vr.matched) {
-                                // Silently ignore non-owner voices and YouTube audio
+                if (gateOpen || hangover > 0) {
+                    fedSinceReset = true
+                    val isFinal = recognizer.acceptWaveForm(chunk, read)
+                    val spoken = if (isFinal) {
+                        extractRecognizedText(recognizer.result, "text")
+                    } else {
+                        extractRecognizedText(recognizer.partialResult, "partial")
+                    }
+                    val curMatch = extractWakeMatch(spoken, currentWakeName)
+                    if (curMatch.matched) {
+                        if (pendingMatch == null) {
+                            pendingWakeDetectedMs = System.currentTimeMillis()
+                            quietAfterWakeChunks = 0
+                        }
+                        pendingMatch = curMatch
+                        if (!isFinal) {
+                            val elapsed = System.currentTimeMillis() - pendingWakeDetectedMs
+                            if (elapsed < INLINE_SETTLE_MAX_MS && quietAfterWakeChunks < 2) {
                                 continue
                             }
                         }
-
-                        // Stop AudioRecord cleanly BEFORE launching one-shot command mic
-                        running = false
-                        try { ar.stop() } catch (_: Exception) {}
-                        try { ar.release() } catch (_: Exception) {}
-                        audioRecord = null
-                        mainHandler.post { onWakeTriggered(spoken, matchedScore) }
-                        break
+                    } else if (pendingMatch != null) {
+                        val elapsed = System.currentTimeMillis() - pendingWakeDetectedMs
+                        if (elapsed < INLINE_SETTLE_MAX_MS && !isFinal && quietAfterWakeChunks < 2) {
+                            continue
+                        }
                     }
                 }
+
+                val readyMatch = pendingMatch ?: continue
+                pendingMatch = null
+                pendingWakeDetectedMs = 0L
+                quietAfterWakeChunks = 0
+
+                val now = System.currentTimeMillis()
+                if (now - lastTriggerMs < TRIGGER_COOLDOWN_MS) continue
+                lastTriggerMs = now
+
+                val finalTail = extractRecognizedText(try { recognizer.finalResult } catch (_: Exception) { "" }, "text")
+                fedSinceReset = false
+                val finalMatch = if (finalTail.isNotEmpty()) extractWakeMatch(finalTail, currentWakeName) else readyMatch
+                val effectiveMatch = if (finalMatch.matched && finalMatch.inlineCommand.length >= readyMatch.inlineCommand.length) {
+                    finalMatch
+                } else {
+                    readyMatch
+                }
+
+                val vmEnabled = HinataVoicePrintEngine.isEnabled(appContext)
+                val vmEnrolled = HinataVoicePrintEngine.isEnrolled(appContext)
+                var measuredScore = 1.0f
+                var passed = true
+                if (vmEnrolled) {
+                    val slice = snapshotRecentSlice(VERIFY_SLICE_SAMPLES)
+                    val vr = HinataVoicePrintEngine.verifySlice(appContext, slice)
+                    measuredScore = vr.score
+                    if (vmEnabled) {
+                        passed = vr.matched
+                    }
+                }
+                val heardDisplay = if (effectiveMatch.inlineCommand.isNotBlank()) {
+                    "${effectiveMatch.wakePhrase} ${effectiveMatch.inlineCommand}"
+                } else {
+                    effectiveMatch.wakePhrase
+                }
+                HinataVoicePrintEngine.recordWakeTest(
+                    heard = heardDisplay,
+                    score = if (vmEnrolled) measuredScore else -1f,
+                    voiceMatchUsed = vmEnabled && vmEnrolled,
+                    passed = passed
+                )
+
+                if (!passed) {
+                    continue
+                }
+
+                // Stop AudioRecord cleanly BEFORE launching one-shot command capture or executing command
+                running = false
+                try { ar.stop() } catch (_: Exception) {}
+                try { ar.release() } catch (_: Exception) {}
+                audioRecord = null
+                val wakeOut = effectiveMatch.wakePhrase
+                val cmdOut = effectiveMatch.inlineCommand
+                mainHandler.post { onWakeTriggered(wakeOut, measuredScore, cmdOut) }
+                break
             }
         } catch (ex: Exception) {
             if (running) {
@@ -305,5 +432,85 @@ class HinataOfflineWakeEngine(
             try { audioRecord?.release() } catch (_: Exception) {}
             try { recognizer?.close() } catch (_: Exception) {}
         }
+    }
+
+    /**
+     * Zero-Activity one-shot command capture via offline Vosk (used only as in-service fallback
+     * if system SpeechRecognizer is unavailable or blocked in background on OEM ROMs).
+     */
+    @SuppressLint("MissingPermission")
+    fun captureOneShotViaVoskAsync(
+        timeoutMs: Long = 3800L,
+        onPartial: (String) -> Unit,
+        onComplete: (String) -> Unit
+    ) {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+            !HinataWakeModelManager.isModelReady(appContext)
+        ) {
+            mainHandler.post { onComplete("") }
+            return
+        }
+        stop()
+        Thread({
+            var ar: AudioRecord? = null
+            var rec: Recognizer? = null
+            var bestText = ""
+            try {
+                val model = loadedModel ?: Model(HinataWakeModelManager.getModelDir(appContext).absolutePath).also { loadedModel = it }
+                rec = Recognizer(model, SAMPLE_RATE.toFloat())
+                val minBuf = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(CHUNK_SAMPLES * 2)
+                ar = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf * 2, CHUNK_SAMPLES * 4)
+                )
+                if (ar.state != AudioRecord.STATE_INITIALIZED) {
+                    mainHandler.post { onComplete("") }
+                    return@Thread
+                }
+                ar.startRecording()
+                val buf = ShortArray(CHUNK_SAMPLES)
+                val startMs = System.currentTimeMillis()
+                var heardSpeech = false
+                var lastSpeechMs = startMs
+                while (System.currentTimeMillis() - startMs < timeoutMs) {
+                    val read = ar.read(buf, 0, CHUNK_SAMPLES)
+                    if (read <= 0) break
+                    val (rms, _) = computeChunkStats(buf, read)
+                    if (rms > 180f) {
+                        heardSpeech = true
+                        lastSpeechMs = System.currentTimeMillis()
+                    }
+                    val isFinal = rec.acceptWaveForm(buf, read)
+                    val cur = if (isFinal) {
+                        extractRecognizedText(rec.result, "text")
+                    } else {
+                        extractRecognizedText(rec.partialResult, "partial")
+                    }
+                    if (cur.isNotBlank() && cur != bestText) {
+                        bestText = cur
+                        mainHandler.post { onPartial(cur) }
+                    }
+                    if (heardSpeech && System.currentTimeMillis() - lastSpeechMs > 1100L && bestText.isNotBlank()) {
+                        break
+                    }
+                }
+                val finalTxt = extractRecognizedText(rec.finalResult, "text")
+                if (finalTxt.isNotBlank()) bestText = finalTxt
+            } catch (_: Exception) {
+            } finally {
+                try { ar?.stop() } catch (_: Exception) {}
+                try { ar?.release() } catch (_: Exception) {}
+                try { rec?.close() } catch (_: Exception) {}
+            }
+            val clean = bestText.trim()
+            mainHandler.post { onComplete(clean) }
+        }, "HinataVoskOneShot").start()
     }
 }

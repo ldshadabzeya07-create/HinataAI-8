@@ -43,6 +43,13 @@ class HinataVoiceHelper(
 ) : TextToSpeech.OnInitListener {
 
     companion object {
+        private const val PREFS_NAME = "hinata_prefs"
+        private const val KEY_VOICE_MODE = "voice_mode"
+        private const val KEY_TTS_PITCH = "tts_pitch"
+        private const val KEY_TTS_RATE = "tts_rate"
+        private const val DEFAULT_PITCH = 1.03f
+        private const val DEFAULT_RATE = 0.94f
+
         private val SENTENCE_SPLIT_RX = Regex("(?<=[।.?!])\\s+")
         private val SAMPLE_RATE_RX = Regex("rate=(\\d+)")
         private val SANITIZE_PRODUCTS_RX = Regex("```products-json[\\s\\S]*?```", RegexOption.IGNORE_CASE)
@@ -114,9 +121,12 @@ class HinataVoiceHelper(
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts?.setLanguage(Locale("en", "IN"))
             }
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.75f, 1.35f)
+            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
             selectBestFemaleVoice()
-            tts?.setSpeechRate(0.98f)
-            tts?.setPitch(1.02f)
+            tts?.setSpeechRate(savedRate)
+            tts?.setPitch(savedPitch)
             ttsReady = true
         } catch (_: Exception) {
             ttsReady = false
@@ -138,14 +148,16 @@ class HinataVoiceHelper(
                 if (v.locale.country.equals("IN", true)) score += 40
                 val isFemale = name.contains("hia") || name.contains("hie") ||
                     name.contains("ena") || name.contains("enc") ||
-                    name.contains("female") || name.contains("woman")
+                    name.contains("female") || name.contains("woman") ||
+                    name.contains("swara") || name.contains("heera") || name.contains("sangeeta")
                 val isMale = name.contains("hib") || name.contains("hic") ||
                     name.contains("hid") || name.contains("enb") || name.contains("male")
-                if (isFemale) score += 300
+                if (isFemale) score += 320
                 if (isMale && !isFemale) score -= 500
                 if (name.contains("hia") || name.contains("hie")) score += 120
-                if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 100
-                else if (v.quality >= Voice.QUALITY_HIGH) score += 60
+                if (v.isNetworkConnectionRequired || name.contains("network") || name.contains("neural") || name.contains("wavenet")) score += 180
+                if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 120
+                else if (v.quality >= Voice.QUALITY_HIGH) score += 70
                 score
             }
         ranked.firstOrNull()?.let { best ->
@@ -156,11 +168,29 @@ class HinataVoiceHelper(
     fun getAvailableVoicesJson(): String = "[]"
 
     fun setCustomVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
-        // Locked to Hinata's studio Aoede / best Hindi female voice.
+        val cleanMode = if (voiceName.trim().equals("device", ignoreCase = true)) "device" else "aoede"
+        val safePitch = pitch.coerceIn(0.75f, 1.35f)
+        val safeRate = rate.coerceIn(0.75f, 1.45f)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VOICE_MODE, cleanMode)
+            .putFloat(KEY_TTS_PITCH, safePitch)
+            .putFloat(KEY_TTS_RATE, safeRate)
+            .apply()
+        mainHandler.post {
+            try {
+                tts?.setPitch(safePitch)
+                tts?.setSpeechRate(safeRate)
+            } catch (_: Exception) {}
+        }
     }
 
     fun setGeminiVoice(voiceName: String) {
-        // Locked to Aoede.
+        val cleanMode = if (voiceName.trim().equals("device", ignoreCase = true)) "device" else "aoede"
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VOICE_MODE, cleanMode)
+            .apply()
     }
 
     private fun reportStatus(msg: String) {
@@ -171,7 +201,8 @@ class HinataVoiceHelper(
         val clean = sanitizeForSpeech(rawText)
         if (clean.isEmpty()) return
 
-        val prefs = context.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val voiceMode = prefs.getString(KEY_VOICE_MODE, "aoede")?.trim()?.lowercase().orEmpty()
         val geminiKey = prefs.getString("gemini_api_key", "")?.trim() ?: ""
         val elevenKey = prefs.getString("elevenlabs_api_key", "")?.trim() ?: ""
         val elevenVoiceId = prefs.getString("elevenlabs_voice_id", "21m00Tcm4TlvDq8ikWAM")?.trim()
@@ -180,6 +211,10 @@ class HinataVoiceHelper(
         val sid = sessionCounter.incrementAndGet()
         // Supports long 8-10 minute explanations without cutting off!
         val fullText = clean.take(6500)
+        if (voiceMode == "device") {
+            speakViaAndroidTts(fullText, sid)
+            return
+        }
         val chunks = splitIntoSpeechChunks(fullText, 340)
         if (chunks.isEmpty()) return
 
@@ -384,6 +419,9 @@ class HinataVoiceHelper(
 
     private fun speakViaAndroidTts(text: String, sid: Int) {
         if (!ttsReady) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.75f, 1.35f)
+        val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
@@ -391,8 +429,8 @@ class HinataVoiceHelper(
                 mediaPlayer?.release()
                 mediaPlayer = null
                 selectBestFemaleVoice()
-                tts?.setSpeechRate(0.98f)
-                tts?.setPitch(1.02f)
+                tts?.setSpeechRate(savedRate)
+                tts?.setPitch(savedPitch)
                 tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
                 reportStatus("Speaking...")
             } catch (_: Exception) {}
@@ -659,6 +697,12 @@ class HinataVoiceHelper(
                             return@setOnPreparedListener
                         }
                         try {
+                            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
+                            val relSpeed = (savedRate / DEFAULT_RATE).coerceIn(0.82f, 1.25f)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && kotlin.math.abs(relSpeed - 1.0f) >= 0.04f) {
+                                mp.playbackParams = mp.playbackParams.setSpeed(relSpeed)
+                            }
                             mp.start()
                             reportStatus(label)
                         } catch (_: Exception) {
