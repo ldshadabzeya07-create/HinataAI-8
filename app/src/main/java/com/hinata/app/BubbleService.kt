@@ -51,6 +51,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
@@ -1619,16 +1621,18 @@ class BubbleService : Service() {
                 return@execute
             }
             var weatherPart = "Mausam data abhi nahi mila."
+            var conn: HttpURLConnection? = null
             try {
                 val url = URL("https://wttr.in/" + Uri.encode(city) + "?format=j1")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                val activeConn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("User-Agent", "HinataAI/30.0")
                     connectTimeout = 5000
                     readTimeout = 6000
                 }
-                if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.bufferedReader().readText()
+                conn = activeConn
+                if (activeConn.responseCode in 200..299) {
+                    val body: String = activeConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val cur = JSONObject(body).optJSONArray("current_condition")?.optJSONObject(0)
                     if (cur != null) {
                         val tempC = cur.optString("temp_C", "").trim()
@@ -1638,7 +1642,10 @@ class BubbleService : Service() {
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+            }
             val combined = listOf(weatherPart, moodLine).filter { it.isNotBlank() }.joinToString(" ")
             mainHandler.post {
                 if (isServiceDestroyed) return@post

@@ -662,6 +662,8 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             val visionStartedMs = System.currentTimeMillis()
             val overallDeadlineMs = visionStartedMs + 18500L
 
+            var discoveryAttempted = false
+            var fatalKeyOrQuota = false
             val triedModels = linkedSetOf<String>()
             val initialQueue = ArrayDeque<String>(HinataAiRouter.getOrderedModels(this@HinataCameraVisionActivity).take(3))
 
