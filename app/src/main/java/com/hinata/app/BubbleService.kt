@@ -659,7 +659,7 @@ class BubbleService : Service() {
         } catch (_: Exception) {
             destroyOneShotCommandRecognizer()
             if (HinataWakeModelManager.isModelReady(this)) {
-                fallbackCaptureViaVosk()
+                fallbackCaptureViaOfflineVosk()
             } else {
                 finishOneShotCommandCapture("")
             }
