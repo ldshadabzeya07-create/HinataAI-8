@@ -11,11 +11,6 @@ import org.json.JSONObject
  */
 object HinataVoicePrintEngine {
 
-    data class EnrollSaveResult(
-        val ok: Boolean,
-        val message: String
-    )
-
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -129,25 +124,5 @@ object HinataVoicePrintEngine {
             put("wakeEngineState", wakeEngineState)
             put("wakeEngineError", wakeEngineError)
         }
-    }
-
-    fun isEnabled(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
-    fun setEnabled(@Suppress("UNUSED_PARAMETER") context: Context, @Suppress("UNUSED_PARAMETER") enabled: Boolean) {}
-    fun isEnrolled(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
-    fun getSensitivity(@Suppress("UNUSED_PARAMETER") context: Context): String = "balanced"
-    fun setSensitivity(@Suppress("UNUSED_PARAMETER") context: Context, level: String): String = level.ifBlank { "balanced" }
-    fun clearVoicePrint(@Suppress("UNUSED_PARAMETER") context: Context) {}
-    fun saveEnrolledVoicePrint(@Suppress("UNUSED_PARAMETER") context: Context): EnrollSaveResult =
-        EnrollSaveResult(false, "SpeechRecognizer wake mode active")
-
-    @Suppress("UNUSED_PARAMETER")
-    fun startEnrollmentSample(
-        context: Context,
-        sampleIndex: Int,
-        onLevel: (Int, Int) -> Unit,
-        onComplete: (Int, Boolean, String) -> Unit
-    ): Boolean {
-        onComplete(sampleIndex, false, "SpeechRecognizer wake mode mein voice training ki zaroorat nahi hai.")
-        return false
     }
 }

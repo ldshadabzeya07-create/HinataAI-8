@@ -56,6 +56,7 @@ object HinataDeviceControls {
 
     fun takeScreenshot(
         hideUiBefore: (() -> Unit)? = null,
+        context: Context? = null,
         onResult: (Boolean, String) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -63,7 +64,12 @@ object HinataDeviceControls {
             return
         }
         if (HinataAccessibilityService.instance == null) {
-            onResult(false, "Screenshot lene ke liye Settings mein Accessibility ON karein.")
+            val msg = if (context != null) {
+                HinataAccessibilityService.getAccessibilityProblemMessage(context, "Screenshot lene")
+            } else {
+                "Screenshot lene ke liye Settings mein Accessibility ON karein."
+            }
+            onResult(false, msg)
             return
         }
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()

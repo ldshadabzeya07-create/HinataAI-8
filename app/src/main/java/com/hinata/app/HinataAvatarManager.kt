@@ -9,23 +9,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 
 /**
- * Manages auto-download of the default lightweight 3D VRM avatar and streaming import of
- * user-selected custom .vrm files up to 50 MB without WebView base64 OOM crashes (v40.0).
+ * Manages streaming import of user-selected custom .vrm files up to 50 MB without WebView base64 OOM crashes.
+ * Default avatar remains the 2K Mythic X-Suit HD portrait unless custom .vrm is imported.
  */
 object HinataAvatarManager {
 
-    const val DEFAULT_VRM_URL =
-        "https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm"
     const val MAX_CUSTOM_VRM_BYTES = 50L * 1024L * 1024L
     const val SERVE_ORIGIN = "https://hinata.local"
     const val SERVE_DEFAULT_PATH = "/avatar.vrm"
@@ -33,12 +27,10 @@ object HinataAvatarManager {
     const val LEGACY_SERVE_ORIGIN = "https://appassets.hinata.local"
     const val LEGACY_DEFAULT_PATH = "/avatars/default_hinata.vrm"
     const val LEGACY_CUSTOM_PATH = "/avatars/custom_hinata.vrm"
-    const val SERVE_DEFAULT_URL = SERVE_ORIGIN + SERVE_DEFAULT_PATH
     const val SERVE_CUSTOM_URL = SERVE_ORIGIN + SERVE_CUSTOM_PATH
 
     private const val AVATARS_DIR = "avatars"
     private const val DEFAULT_FILE_NAME = "default_hinata.vrm"
-    private const val DEFAULT_PART_NAME = "default_hinata.vrm.part"
     private const val CUSTOM_FILE_NAME = "custom_hinata.vrm"
     private const val CUSTOM_PART_NAME = "custom_hinata.vrm.part"
     private const val PREF_NAME = "hinata_prefs"
@@ -47,33 +39,10 @@ object HinataAvatarManager {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .build()
-
-    @Volatile
-    var isDownloading: Boolean = false
-        private set
-
-    @Volatile
-    var downloadPercent: Int = 0
-        private set
-
-    @Volatile
-    var lastError: String = ""
-        private set
-
-    private val listeners = CopyOnWriteArrayList<(Int, Boolean, String) -> Unit>()
 
     private fun getAvatarsDir(context: Context): File = File(context.applicationContext.filesDir, AVATARS_DIR)
     fun getDefaultVrmFile(context: Context): File = File(getAvatarsDir(context), DEFAULT_FILE_NAME)
     fun getCustomVrmFile(context: Context): File = File(getAvatarsDir(context), CUSTOM_FILE_NAME)
-
-    fun hasDefaultVrm(context: Context): Boolean {
-        // v41.0: White-shirt sample VRM auto-download is disabled; 2K X-Suit PNG is default.
-        return false
-    }
 
     fun hasCustomVrm(context: Context): Boolean {
         val f = getCustomVrmFile(context)
@@ -115,29 +84,6 @@ object HinataAvatarManager {
             put("activeUrl", activeUrl)
             put("activeLabel", activeLabel)
         }
-    }
-
-    private fun notifyListeners(percent: Int, ready: Boolean, error: String) {
-        mainHandler.post {
-            for (cb in listeners) {
-                try { cb(percent, ready, error) } catch (_: Exception) {}
-            }
-            if (ready || error.isNotEmpty()) {
-                listeners.clear()
-            }
-        }
-    }
-
-    fun downloadDefaultAvatarAsync(
-        context: Context,
-        onProgress: ((percent: Int, ready: Boolean, error: String) -> Unit)? = null
-    ) {
-        val appCtx = context.applicationContext
-        try { getDefaultVrmFile(appCtx).delete() } catch (_: Exception) {}
-        isDownloading = false
-        downloadPercent = 0
-        lastError = ""
-        onProgress?.let { mainHandler.post { it(0, false, "Custom .vrm import Settings mein optional hai (2K X-Suit active)") } }
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String {

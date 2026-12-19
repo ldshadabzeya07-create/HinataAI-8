@@ -29,10 +29,11 @@ object HinataDocReader {
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val MODELS = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
-        "gemini-2.0-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-2.0-flash"
+        "gemini-2.5-flash"
     )
 
     fun translateOrSummarizeScreenAsync(
@@ -206,15 +207,23 @@ object HinataDocReader {
                         )
                     }
                 }
-                val body = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                    put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.2)
-                        if (model.contains("2.5")) {
-                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                        }
-                    })
-                }
+                    val body = JSONObject().apply {
+                        put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                        put("generationConfig", JSONObject().apply {
+                            when {
+                                model.contains("gemini-3") || model.contains("gemini-4") -> {
+                                    put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
+                                }
+                                model.contains("2.5") -> {
+                                    put("temperature", 0.2)
+                                    put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                                }
+                                else -> {
+                                    put("temperature", 0.2)
+                                }
+                            }
+                        })
+                    }
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
                 val code = conn.responseCode
                 if (code in 200..299) {
@@ -255,9 +264,17 @@ object HinataDocReader {
                         }))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.25)
-                        if (model.contains("2.5")) {
-                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                        when {
+                            model.contains("gemini-3") || model.contains("gemini-4") -> {
+                                put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
+                            }
+                            model.contains("2.5") -> {
+                                put("temperature", 0.25)
+                                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                            }
+                            else -> {
+                                put("temperature", 0.25)
+                            }
                         }
                     })
                 }

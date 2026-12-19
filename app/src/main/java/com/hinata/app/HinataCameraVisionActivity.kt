@@ -63,11 +63,14 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         const val EXTRA_USER_QUESTION = "extra_user_question"
         private const val MAX_VISION_DIM = 1024
         private const val VISION_JPEG_QUALITY = 78
+        private const val KEY_CAMERA_WORKING_MODEL = "camera_working_model_v42"
+        private const val KEY_CAMERA_WORKING_TS = "camera_working_model_ts_v42"
         private val VISION_MODELS = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-3.1-flash-lite",
             "gemini-2.5-flash-lite",
-            "gemini-2.0-flash-lite",
-            "gemini-2.5-flash",
-            "gemini-2.0-flash"
+            "gemini-2.5-flash"
         )
     }
 
@@ -659,44 +662,73 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 "If a tiny corner is genuinely blurry, mention honestly which part isn't clear."
 
             var answer = ""
+            var usedModel = ""
             var lastHttpCode = 0
             var lastApiErrorMsg = ""
+            var lastApiStatus = ""
             var blockReason = ""
             var sawNetworkError = false
+            val visionStartedMs = System.currentTimeMillis()
+            val overallDeadlineMs = visionStartedMs + 18500L
 
-            for (model in VISION_MODELS) {
+            val cachedModel = prefs.getString(KEY_CAMERA_WORKING_MODEL, "")?.trim().orEmpty()
+            val cachedTs = prefs.getLong(KEY_CAMERA_WORKING_TS, 0L)
+            val useCached = cachedModel.isNotEmpty() && (visionStartedMs - cachedTs) < 12L * 3600L * 1000L
+
+            val triedModels = linkedSetOf<String>()
+            val initialQueue = ArrayDeque<String>().apply {
+                if (useCached) add(cachedModel)
+                for (m in VISION_MODELS) {
+                    if (m != cachedModel) add(m)
+                }
+            }
+
+            fun executeVisionAttempt(model: String, omitThinkingConfig: Boolean): Int {
                 var conn: HttpURLConnection? = null
                 try {
-                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${Uri.encode(apiKey)}")
                     conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
-                        setRequestProperty("Content-Type", "application/json")
-                        connectTimeout = 5000
-                        readTimeout = 8000
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        setRequestProperty("Accept", "application/json")
+                        connectTimeout = 4500
+                        readTimeout = 7500
                         doOutput = true
                     }
                     val parts = JSONArray().apply {
                         put(JSONObject().put("text", prompt))
                         put(
                             JSONObject().put(
-                                "inline_data",
+                                "inlineData",
                                 JSONObject().apply {
-                                    put("mime_type", "image/jpeg")
+                                    put("mimeType", "image/jpeg")
                                     put("data", b64)
                                 }
                             )
                         )
                     }
+                    val genCfg = JSONObject()
+                    if (!omitThinkingConfig) {
+                        when {
+                            model.contains("gemini-3") || model.contains("gemini-4") -> {
+                                genCfg.put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
+                            }
+                            model.contains("2.5") -> {
+                                genCfg.put("temperature", 0.2)
+                                genCfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                            }
+                            else -> {
+                                genCfg.put("temperature", 0.2)
+                            }
+                        }
+                    }
                     val body = JSONObject().apply {
                         put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                        put("generationConfig", JSONObject().apply {
-                            put("temperature", 0.2)
-                            if (model.contains("2.5")) {
-                                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                            }
-                        })
+                        if (genCfg.length() > 0) {
+                            put("generationConfig", genCfg)
+                        }
                     }
-                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
                     val code = conn.responseCode
                     if (code in 200..299) {
                         val resp = conn.inputStream.bufferedReader().use { it.readText() }
@@ -720,8 +752,9 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                         val txt = sb.toString().trim()
                         if (txt.isNotEmpty()) {
                             answer = txt
-                            break
+                            usedModel = model
                         }
+                        return code
                     } else {
                         lastHttpCode = code
                         val errText = try {
@@ -730,28 +763,142 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                             ""
                         }
                         if (errText.isNotEmpty()) {
-                            val parsedMsg = try {
-                                JSONObject(errText).optJSONObject("error")?.optString("message", "")?.trim().orEmpty()
-                            } catch (_: Exception) {
-                                ""
-                            }
-                            if (parsedMsg.isNotEmpty()) lastApiErrorMsg = parsedMsg
+                            try {
+                                val errObj = JSONObject(errText).optJSONObject("error")
+                                val parsedMsg = errObj?.optString("message", "")?.trim().orEmpty()
+                                val parsedSt = errObj?.optString("status", "")?.trim().orEmpty()
+                                if (parsedMsg.isNotEmpty()) lastApiErrorMsg = parsedMsg
+                                if (parsedSt.isNotEmpty()) lastApiStatus = parsedSt
+                            } catch (_: Exception) {}
                         }
-                        if (code == 401 || code == 403 || code == 429) {
-                            break
-                        }
+                        return code
                     }
                 } catch (_: SocketTimeoutException) {
                     sawNetworkError = true
+                    return -2
                 } catch (_: IOException) {
                     sawNetworkError = true
+                    return -1
                 } catch (ex: Exception) {
                     if (lastApiErrorMsg.isEmpty()) {
                         lastApiErrorMsg = ex.message?.trim().orEmpty()
                     }
+                    return -1
                 } finally {
                     try { conn?.disconnect() } catch (_: Exception) {}
                 }
+            }
+
+            fun discoverActiveModels(): List<String> {
+                var conn: HttpURLConnection? = null
+                return try {
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models?key=${Uri.encode(apiKey)}")
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        setRequestProperty("Accept", "application/json")
+                        connectTimeout = 4000
+                        readTimeout = 4500
+                    }
+                    if (conn.responseCode !in 200..299) return emptyList()
+                    val respStr = conn.inputStream.bufferedReader().use { it.readText() }
+                    val arr = JSONObject(respStr).optJSONArray("models") ?: return emptyList()
+                    val cands = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        val name = m.optString("name", "").removePrefix("models/").trim()
+                        val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                        val low = name.lowercase()
+                        if (low.startsWith("gemini") &&
+                            methods.contains("generateContent") &&
+                            !low.contains("tts") &&
+                            !low.contains("embedding") &&
+                            !low.contains("imagen") &&
+                            !low.contains("veo") &&
+                            !low.contains("aqa") &&
+                            !low.contains("robotics") &&
+                            !low.contains("live") &&
+                            !low.contains("native-audio") &&
+                            !low.contains("2.0")
+                        ) {
+                            cands.add(name)
+                        }
+                    }
+                    cands.sortedByDescending { id ->
+                        val low = id.lowercase()
+                        when {
+                            low.contains("3.5-flash-lite") -> 100
+                            low.contains("3.8-flash") -> 95
+                            low.contains("3.") && low.contains("flash-lite") -> 90
+                            low.contains("3.") && low.contains("flash") -> 85
+                            low.contains("4.") && low.contains("flash") -> 82
+                            low.contains("2.5-flash-lite") -> 75
+                            low.contains("2.5-flash") -> 65
+                            low.contains("flash") -> 50
+                            else -> 10
+                        }
+                    }
+                } catch (_: Exception) {
+                    emptyList()
+                } finally {
+                    try { conn?.disconnect() } catch (_: Exception) {}
+                }
+            }
+
+            var discoveryAttempted = false
+            var fatalKeyOrQuota = false
+
+            while ((initialQueue.isNotEmpty() || !discoveryAttempted) &&
+                answer.isEmpty() &&
+                !fatalKeyOrQuota &&
+                !isActivityDestroyed &&
+                System.currentTimeMillis() < overallDeadlineMs &&
+                triedModels.size < 6
+            ) {
+                if (initialQueue.isEmpty()) {
+                    discoveryAttempted = true
+                    val discovered = discoverActiveModels()
+                    for (dm in discovered) {
+                        if (dm !in triedModels && dm !in initialQueue) {
+                            initialQueue.add(dm)
+                        }
+                    }
+                    if (initialQueue.isEmpty()) break
+                }
+                val model = initialQueue.removeFirst()
+                if (!triedModels.add(model)) continue
+
+                runOnUiThread {
+                    if (!isActivityDestroyed) {
+                        setStatusState("Analyzing ($model)...", "#8AB4F8")
+                    }
+                }
+
+                var code = executeVisionAttempt(model, omitThinkingConfig = false)
+                if (code == 400 && answer.isEmpty()) {
+                    code = executeVisionAttempt(model, omitThinkingConfig = true)
+                }
+                if (answer.isNotEmpty()) break
+
+                val lowErr = "$lastApiStatus $lastApiErrorMsg".lowercase()
+                when (code) {
+                    401 -> fatalKeyOrQuota = true
+                    403 -> {
+                        if (lowErr.contains("api_key_invalid") || lowErr.contains("api key not valid") || lowErr.contains("suspended")) {
+                            fatalKeyOrQuota = true
+                        }
+                    }
+                    429 -> fatalKeyOrQuota = true
+                    503 -> {
+                        try { Thread.sleep(320L) } catch (_: InterruptedException) { break }
+                    }
+                }
+            }
+
+            if (answer.isNotEmpty() && usedModel.isNotEmpty()) {
+                prefs.edit()
+                    .putString(KEY_CAMERA_WORKING_MODEL, usedModel)
+                    .putLong(KEY_CAMERA_WORKING_TS, System.currentTimeMillis())
+                    .apply()
             }
 
             var isErrorState = false
@@ -759,9 +906,13 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 isErrorState = true
                 answer = when {
                     lastHttpCode == 401 || lastHttpCode == 403 ->
-                        "Ji Sir! Gemini API key invalid ya blocked hai (HTTP $lastHttpCode) — Settings mein apni API key check karein."
+                        "Ji Sir! Gemini API key invalid ya blocked hai (HTTP $lastHttpCode)${if (lastApiErrorMsg.isNotEmpty()) ": ${lastApiErrorMsg.take(80)}" else ""} — Settings mein apni API key aur Gemini API access check karein."
                     lastHttpCode == 429 ->
                         "Ji Sir! API quota limit ho gayi hai (HTTP 429) — thodi der baad try karein ya API quota check karein."
+                    lastHttpCode == 503 ->
+                        "Ji Sir! Gemini server par abhi heavy load hai (HTTP 503) — kuch seconds baad dobara try karein."
+                    lastHttpCode == 404 ->
+                        "Ji Sir! Camera Vision model API key par available nahi mila (HTTP 404) — API key ya AI Studio access check karein."
                     lastHttpCode > 0 -> {
                         val hint = lastApiErrorMsg.take(90)
                         if (hint.isNotEmpty()) {
@@ -779,6 +930,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 }
             }
 
+            val elapsedSec = ((System.currentTimeMillis() - visionStartedMs).coerceAtLeast(100L) / 1000.0)
             val lowAns = answer.lowercase()
             val isQrBlocked = answer.uppercase().startsWith("QR ALERT") ||
                 lowAns.contains("qr code scan nahi karti") ||
@@ -804,11 +956,17 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                         )
                     }
                     else -> {
-                        setStatusState("Ready — Naya sawaal poochhein", "#34A853")
+                        val secStr = String.format(java.util.Locale.US, "%.1fs", elapsedSec)
+                        val modelLabel = usedModel.ifEmpty { "Camera AI" }
+                        setStatusState("Ready • $modelLabel ($secStr)", "#34A853")
                     }
                 }
                 resultText?.text = answer
-                voiceHelper?.speak(answer)
+                resultText?.post {
+                    if (!isActivityDestroyed) {
+                        voiceHelper?.speak(answer)
+                    }
+                }
             }
         }
     }

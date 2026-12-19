@@ -1,8 +1,11 @@
 package com.hinata.app
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.media.AudioManager
@@ -11,9 +14,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class HinataAccessibilityService : AccessibilityService() {
 
@@ -28,7 +37,12 @@ class HinataAccessibilityService : AccessibilityService() {
         var lastActivePackage: String = ""
 
         @Volatile
+        var lastLiveForegroundPackage: String = ""
+
+        @Volatile
         var onForegroundPackageChanged: ((String) -> Unit)? = null
+
+        private val mainHandler = Handler(Looper.getMainLooper())
 
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val STATUS_NOISE_REGEX = Regex(
@@ -42,6 +56,95 @@ class HinataAccessibilityService : AccessibilityService() {
             "ask meta ai", "inbox filters", "radio group", "analyzed app", "thought for ", "thinking..."
         )
 
+        fun isServiceBound(): Boolean = instance != null
+
+        fun isAccessibilitySettingsEnabled(context: Context): Boolean {
+            try {
+                val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+                val enabledList = am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                if (enabledList != null) {
+                    for (info in enabledList) {
+                        val svcPkg = info.resolveInfo?.serviceInfo?.packageName
+                        val svcName = info.resolveInfo?.serviceInfo?.name.orEmpty()
+                        if (svcPkg == context.packageName && svcName.contains("HinataAccessibilityService")) {
+                            return true
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            return try {
+                val enabledServices = Settings.Secure.getString(
+                    context.contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                ).orEmpty()
+                val flat = ComponentName(context, HinataAccessibilityService::class.java).flattenToString()
+                val shortFlat = "${context.packageName}/.${HinataAccessibilityService::class.java.simpleName}"
+                enabledServices.split(':').any { entry ->
+                    entry.equals(flat, ignoreCase = true) ||
+                        entry.equals(shortFlat, ignoreCase = true) ||
+                        (entry.contains(context.packageName, ignoreCase = true) &&
+                            entry.contains("HinataAccessibilityService", ignoreCase = true))
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun getAccessibilityProblemMessage(context: Context, featureLabel: String = "Gesture aur scroll"): String {
+            if (isServiceBound()) return ""
+            return if (isAccessibilitySettingsEnabled(context)) {
+                "Android ne Hinata Accessibility ko disconnect ya restrict kiya hai — Settings -> Accessibility -> Hinata AI ko OFF karke fir ON karein (ya App Info mein Allow Restricted Settings karein)."
+            } else {
+                "$featureLabel ke liye Android Settings -> Accessibility -> Hinata AI ON karein."
+            }
+        }
+
+        private fun isLauncherOrHomePackage(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return p.contains("launcher") ||
+                p.contains("trebuchet") ||
+                p.contains("miui.home") ||
+                p.contains("oppo.launcher") ||
+                p.contains("realme.launcher") ||
+                p.contains("oneplus.launcher") ||
+                p.endsWith(".home")
+        }
+
+        private fun isTransientOverlayOrImePackage(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return p.isEmpty() ||
+                p.contains("inputmethod") ||
+                p.contains("gboard") ||
+                p.contains("swiftkey") ||
+                p == "com.android.systemui"
+        }
+
+        private fun resolveLiveApplicationPackage(svc: HinataAccessibilityService): String {
+            try {
+                val wins = svc.windows
+                if (!wins.isNullOrEmpty()) {
+                    val appWins = wins.filter { w ->
+                        w.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                    }.sortedByDescending { w ->
+                        (if (w.isFocused) 100000 else 0) + (if (w.isActive) 50000 else 0) + w.layer
+                    }
+                    for (w in appWins) {
+                        val root = try { w.root } catch (_: Exception) { null }
+                        val pkg = try { root?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                        try { root?.recycle() } catch (_: Exception) {}
+                        if (pkg.isNotEmpty() && !isTransientOverlayOrImePackage(pkg)) {
+                            return pkg
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            val rootPkg = try { svc.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (rootPkg.isNotEmpty() && !isTransientOverlayOrImePackage(rootPkg)) {
+                return rootPkg
+            }
+            return lastLiveForegroundPackage.ifEmpty { lastActivePackage }
+        }
+
         fun readCurrentScreenNow(): String {
             val svc = instance ?: return lastExternalScreenText
             val root = svc.rootInActiveWindow ?: return lastExternalScreenText
@@ -50,6 +153,7 @@ class HinataAccessibilityService : AccessibilityService() {
                 return lastExternalScreenText
             }
             lastActivePackage = pkg
+            lastLiveForegroundPackage = pkg
             val collected = svc.extractVisibleScreenText(root)
             if (collected.length > 5) {
                 lastExternalScreenText = collected
@@ -58,15 +162,15 @@ class HinataAccessibilityService : AccessibilityService() {
         }
 
         fun getCurrentForegroundPackage(): String {
-            val svc = instance ?: return lastActivePackage
-            val root = svc.rootInActiveWindow ?: return lastActivePackage
-            val pkg = root.packageName?.toString() ?: ""
-            return if (pkg.isNotEmpty() && pkg != svc.packageName && !svc.isIgnoredPackage(pkg)) {
-                lastActivePackage = pkg
-                pkg
-            } else {
-                lastActivePackage
+            val svc = instance ?: return lastLiveForegroundPackage.ifEmpty { lastActivePackage }
+            val resolved = resolveLiveApplicationPackage(svc)
+            if (resolved.isNotEmpty()) {
+                lastLiveForegroundPackage = resolved
+                if (resolved != svc.packageName && !isTransientOverlayOrImePackage(resolved)) {
+                    lastActivePackage = resolved
+                }
             }
+            return lastLiveForegroundPackage.ifEmpty { lastActivePackage }
         }
 
         /**
@@ -92,30 +196,150 @@ class HinataAccessibilityService : AccessibilityService() {
 
         fun getGestureSafetyBlockReason(): String? {
             val svc = instance
-            val rootPkg = svc?.rootInActiveWindow?.packageName?.toString().orEmpty()
+            val rootPkg = try { svc?.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
             val fgPkg = getCurrentForegroundPackage()
-            if (isPaymentOrBankingPackage(rootPkg) || isPaymentOrBankingPackage(fgPkg)) {
-                return "Safety rule: Payment ya banking apps mein gestures/automation allowed nahi hai."
-            }
-            if (CommandParser.isGamePackage(rootPkg) || CommandParser.isGamePackage(fgPkg)) {
-                return "Game-Safe guard: Free Fire/games mein anti-cheat safety ke liye swipe disabled hai."
+            for (pkg in listOf(rootPkg, fgPkg)) {
+                if (pkg.isBlank()) continue
+                if (isPaymentOrBankingPackage(pkg)) {
+                    return "Safety rule: Payment ya banking apps mein gestures/automation allowed nahi hai."
+                }
+                if (CommandParser.isGamePackage(pkg)) {
+                    return "Game-Safe guard: Free Fire/games mein anti-cheat safety ke liye swipe disabled hai."
+                }
             }
             return null
         }
 
+        private fun runOnMainSync(timeoutMs: Long = 350L, block: () -> Boolean): Boolean {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return try { block() } catch (_: Exception) { false }
+            }
+            var result = false
+            val latch = CountDownLatch(1)
+            mainHandler.post {
+                try {
+                    result = block()
+                } catch (_: Exception) {
+                    result = false
+                } finally {
+                    latch.countDown()
+                }
+            }
+            try {
+                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {}
+            return result
+        }
+
+        private fun getRealScreenBounds(svc: HinataAccessibilityService): Pair<Int, Int> {
+            try {
+                val wm = svc.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                if (wm != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val b = wm.currentWindowMetrics.bounds
+                        if (b.width() > 0 && b.height() > 0) return b.width() to b.height()
+                    } else {
+                        val dm = android.util.DisplayMetrics()
+                        @Suppress("DEPRECATION")
+                        wm.defaultDisplay?.getRealMetrics(dm)
+                        if (dm.widthPixels > 0 && dm.heightPixels > 0) return dm.widthPixels to dm.heightPixels
+                    }
+                }
+            } catch (_: Exception) {}
+            val dm = svc.resources.displayMetrics
+            return dm.widthPixels to dm.heightPixels
+        }
+
+        private fun scrollNodeFallback(svc: HinataAccessibilityService, isUp: Boolean): Boolean {
+            if (getGestureSafetyBlockReason() != null) return false
+            val candidates = mutableListOf<Pair<AccessibilityNodeInfo, Boolean>>()
+            try {
+                val wins = svc.windows
+                if (!wins.isNullOrEmpty()) {
+                    val appWins = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                        .sortedByDescending { (if (it.isFocused) 100000 else 0) + (if (it.isActive) 50000 else 0) + it.layer }
+                    for (w in appWins) {
+                        val r = try { w.root } catch (_: Exception) { null } ?: continue
+                        val p = r.packageName?.toString().orEmpty()
+                        if (p.isNotEmpty() && p != svc.packageName && !isTransientOverlayOrImePackage(p)) {
+                            candidates.add(r to true)
+                        } else {
+                            try { r.recycle() } catch (_: Exception) {}
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            val activeRoot = try { svc.rootInActiveWindow } catch (_: Exception) { null }
+            if (activeRoot != null) {
+                val p = activeRoot.packageName?.toString().orEmpty()
+                if (p != svc.packageName && !isTransientOverlayOrImePackage(p)) {
+                    candidates.add(activeRoot to false)
+                }
+            }
+
+            val scrollableNodes = mutableListOf<Pair<Long, AccessibilityNodeInfo>>()
+            val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            val rect = Rect()
+
+            for ((root, owned) in candidates) {
+                queue.add(root)
+                if (owned) toRecycle.add(root)
+            }
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 180) {
+                val node = queue.removeFirst()
+                visited++
+                val supportsScroll = try {
+                    val targetAction = if (isUp) {
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD
+                    } else {
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD
+                    }
+                    node.isVisibleToUser && (node.isScrollable || node.actionList.contains(targetAction))
+                } catch (_: Exception) {
+                    false
+                }
+                if (supportsScroll) {
+                    try {
+                        node.getBoundsInScreen(rect)
+                        val area = rect.width().coerceAtLeast(1).toLong() * rect.height().coerceAtLeast(1).toLong()
+                        scrollableNodes.add(area to node)
+                    } catch (_: Exception) {}
+                }
+                val childCount = try { node.childCount } catch (_: Exception) { 0 }
+                for (i in 0 until childCount) {
+                    val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                    toRecycle.add(ch)
+                    queue.add(ch)
+                }
+            }
+
+            var scrolled = false
+            val actionId = if (isUp) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            for ((_, target) in scrollableNodes.sortedByDescending { it.first }) {
+                scrolled = try { target.performAction(actionId) } catch (_: Exception) { false }
+                if (scrolled) break
+            }
+            for (n in toRecycle) {
+                try { n.recycle() } catch (_: Exception) {}
+            }
+            return scrolled
+        }
+
         fun swipeUpScroll(gentle: Boolean = false): Boolean {
             return if (gentle) {
-                dispatchVerticalSwipe(startPctY = 0.65f, endPctY = 0.38f, durationMs = 300L)
+                dispatchVerticalSwipe(startPctY = 0.66f, endPctY = 0.40f, durationMs = 290L)
             } else {
-                dispatchVerticalSwipe(startPctY = 0.78f, endPctY = 0.24f, durationMs = 320L)
+                dispatchVerticalSwipe(startPctY = 0.76f, endPctY = 0.25f, durationMs = 320L)
             }
         }
 
         fun swipeDownScroll(gentle: Boolean = false): Boolean {
             return if (gentle) {
-                dispatchVerticalSwipe(startPctY = 0.38f, endPctY = 0.65f, durationMs = 300L)
+                dispatchVerticalSwipe(startPctY = 0.36f, endPctY = 0.64f, durationMs = 290L)
             } else {
-                dispatchVerticalSwipe(startPctY = 0.28f, endPctY = 0.78f, durationMs = 320L)
+                dispatchVerticalSwipe(startPctY = 0.28f, endPctY = 0.76f, durationMs = 320L)
             }
         }
 
@@ -126,58 +350,80 @@ class HinataAccessibilityService : AccessibilityService() {
         private fun dispatchVerticalSwipe(startPctY: Float, endPctY: Float, durationMs: Long): Boolean {
             val svc = instance ?: return false
             if (getGestureSafetyBlockReason() != null) return false
-            return try {
-                val dm = svc.resources.displayMetrics
-                val cx = dm.widthPixels * 0.5f
-                val startY = (dm.heightPixels * startPctY).coerceIn(10f, dm.heightPixels - 10f)
-                val endY = (dm.heightPixels * endPctY).coerceIn(10f, dm.heightPixels - 10f)
-                val path = Path().apply {
-                    moveTo(cx, startY)
-                    lineTo(cx, endY)
+            val isUp = endPctY < startPctY
+            return runOnMainSync {
+                try {
+                    val (screenW, screenH) = getRealScreenBounds(svc)
+                    if (screenW <= 0 || screenH <= 0) return@runOnMainSync scrollNodeFallback(svc, isUp)
+                    val cx = screenW * 0.5f
+                    val startY = (screenH * startPctY).coerceIn(24f, (screenH - 24).toFloat())
+                    val endY = (screenH * endPctY).coerceIn(24f, (screenH - 24).toFloat())
+                    val path = Path().apply {
+                        moveTo(cx, startY)
+                        lineTo(cx, endY)
+                    }
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+                    val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                    val cb = object : GestureResultCallback() {
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (getGestureSafetyBlockReason() == null) {
+                                scrollNodeFallback(svc, isUp)
+                            }
+                        }
+                    }
+                    val ok = svc.dispatchGesture(gesture, cb, mainHandler)
+                    if (!ok) {
+                        scrollNodeFallback(svc, isUp)
+                    } else {
+                        true
+                    }
+                } catch (_: Exception) {
+                    scrollNodeFallback(svc, isUp)
                 }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
-                val gesture = GestureDescription.Builder().addStroke(stroke).build()
-                svc.dispatchGesture(gesture, null, null)
-            } catch (_: Exception) {
-                false
             }
         }
 
         fun performBack(): Boolean {
             val svc = instance ?: return false
-            val rootPkg = svc.rootInActiveWindow?.packageName?.toString().orEmpty()
+            val rootPkg = try { svc.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
             val fgPkg = getCurrentForegroundPackage()
             if (isPaymentOrBankingPackage(rootPkg) || isPaymentOrBankingPackage(fgPkg)) {
                 return false
             }
-            return try {
-                svc.performGlobalAction(GLOBAL_ACTION_BACK)
-            } catch (_: Exception) {
-                false
+            return runOnMainSync {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_BACK)
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
 
         fun performHome(): Boolean {
             val svc = instance ?: return false
-            return try {
-                svc.performGlobalAction(GLOBAL_ACTION_HOME)
-            } catch (_: Exception) {
-                false
+            return runOnMainSync {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_HOME)
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
 
         fun performScreenshot(): Boolean {
             val svc = instance ?: return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-            val rootPkg = svc.rootInActiveWindow?.packageName?.toString().orEmpty()
+            val rootPkg = try { svc.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
             val fgPkg = getCurrentForegroundPackage()
             if (isPaymentOrBankingPackage(rootPkg) || isPaymentOrBankingPackage(fgPkg)) {
                 return false
             }
-            return try {
-                svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
-            } catch (_: Exception) {
-                false
+            return runOnMainSync {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
 
@@ -191,47 +437,6 @@ class HinataAccessibilityService : AccessibilityService() {
                 true
             } catch (_: Exception) {
                 false
-            }
-        }
-
-        fun pasteTextIntoEditor(textToPaste: String, onResult: ((Boolean) -> Unit)? = null) {
-            val svc = instance
-            if (svc == null) {
-                onResult?.invoke(false)
-                return
-            }
-            val root = svc.rootInActiveWindow
-            if (root == null) {
-                onResult?.invoke(false)
-                return
-            }
-            val pkg = root.packageName?.toString() ?: ""
-            if (isPaymentOrBankingPackage(pkg)) {
-                onResult?.invoke(false)
-                return
-            }
-            var target: AccessibilityNodeInfo? = null
-            fun walk(node: AccessibilityNodeInfo?) {
-                if (node == null || target != null) return
-                if (node.isVisibleToUser && node.isEditable) {
-                    target = node
-                    return
-                }
-                for (i in 0 until node.childCount) walk(node.getChild(i))
-            }
-            walk(root)
-            val edit = target
-            if (edit != null) {
-                val ok = try {
-                    edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                    val args = Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToPaste)
-                    }
-                    edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                } catch (_: Exception) { false }
-                onResult?.invoke(ok)
-            } else {
-                onResult?.invoke(false)
             }
         }
 
@@ -289,30 +494,48 @@ class HinataAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        val current = resolveLiveApplicationPackage(this)
+        if (current.isNotEmpty()) {
+            lastLiveForegroundPackage = current
+            onForegroundPackageChanged?.invoke(current)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
-        val isWindowChange = event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        if (!isWindowChange && now - lastEventMs < 500L) return
+        val isWindowChange = event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        if (!isWindowChange && now - lastEventMs < 400L) return
         lastEventMs = now
 
-        val pkg = event?.packageName?.toString() ?: return
-        if (pkg == packageName || isIgnoredPackage(pkg)) return
-
-        val root = rootInActiveWindow ?: run {
-            if (isWindowChange && pkg != lastActivePackage) {
-                lastActivePackage = pkg
-                onForegroundPackageChanged?.invoke(pkg)
-            }
-            return
+        val rawPkg = event?.packageName?.toString().orEmpty()
+        val livePkg = if (isWindowChange && rawPkg.isNotEmpty() && !isTransientOverlayOrImePackage(rawPkg)) {
+            rawPkg
+        } else {
+            resolveLiveApplicationPackage(this)
         }
-        val rootPkg = root.packageName?.toString() ?: ""
+        if (livePkg.isNotEmpty() && !isTransientOverlayOrImePackage(livePkg)) {
+            val fgChanged = livePkg != lastLiveForegroundPackage
+            lastLiveForegroundPackage = livePkg
+            if (isLauncherOrHomePackage(livePkg) && lastActivePackage != livePkg) {
+                // Reset stale app state when returning Home so game/payment blocks clear immediately.
+                lastActivePackage = livePkg
+            }
+            if (fgChanged) {
+                onForegroundPackageChanged?.invoke(livePkg)
+            }
+        }
+
+        if (rawPkg == packageName || isIgnoredPackage(rawPkg)) return
+
+        val root = rootInActiveWindow ?: return
+        val rootPkg = root.packageName?.toString().orEmpty()
         if (rootPkg == packageName || isIgnoredPackage(rootPkg)) return
 
         val pkgChanged = rootPkg != lastActivePackage
         lastActivePackage = rootPkg
-        if (pkgChanged) {
+        if (pkgChanged && rootPkg != lastLiveForegroundPackage) {
+            lastLiveForegroundPackage = rootPkg
             onForegroundPackageChanged?.invoke(rootPkg)
         }
 
@@ -327,12 +550,7 @@ class HinataAccessibilityService : AccessibilityService() {
     }
 
     private fun isIgnoredPackage(pkg: String): Boolean {
-        val p = pkg.lowercase()
-        return p.contains("systemui") ||
-            p.contains("inputmethod") ||
-            p.contains("gboard") ||
-            p.contains("swiftkey") ||
-            p.contains("launcher")
+        return isTransientOverlayOrImePackage(pkg) || isLauncherOrHomePackage(pkg)
     }
 
     private fun extractVisibleScreenText(root: AccessibilityNodeInfo): String {
@@ -483,6 +701,11 @@ class HinataAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
+    }
 
     override fun onDestroy() {
         super.onDestroy()

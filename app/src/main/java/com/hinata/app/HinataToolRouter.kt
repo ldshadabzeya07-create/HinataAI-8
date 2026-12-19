@@ -25,10 +25,11 @@ data class AgentPlan(
 object HinataToolRouter {
 
     private val MODELS = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
-        "gemini-2.0-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-2.0-flash"
+        "gemini-2.5-flash"
     )
     private const val MAX_STEPS = 5
     private val routerExecutor = Executors.newFixedThreadPool(2)
@@ -49,18 +50,6 @@ object HinataToolRouter {
         routerExecutor.execute {
             val plan = routePlanBlocking(key, userCommand, foregroundPkg, memorySummary, inGame)
             onResult(plan)
-        }
-    }
-
-    fun routeAsync(
-        apiKey: String,
-        userCommand: String,
-        foregroundPkg: String,
-        memorySummary: String,
-        onResult: (ToolDecision?) -> Unit
-    ) {
-        routePlanAsync(apiKey, userCommand, foregroundPkg, memorySummary, false) { plan ->
-            onResult(plan?.steps?.firstOrNull())
         }
     }
 
@@ -143,10 +132,18 @@ object HinataToolRouter {
                         put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.1)
                         put("responseMimeType", "application/json")
-                        if (model.contains("2.5")) {
-                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                        when {
+                            model.contains("gemini-3") || model.contains("gemini-4") -> {
+                                put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
+                            }
+                            model.contains("2.5") -> {
+                                put("temperature", 0.1)
+                                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                            }
+                            else -> {
+                                put("temperature", 0.1)
+                            }
                         }
                     })
                 }

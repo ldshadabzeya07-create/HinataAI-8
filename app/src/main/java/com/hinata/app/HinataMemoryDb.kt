@@ -237,13 +237,6 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context.applicationCon
         }
     }
 
-    fun analyzeRecentMoodAsync(onDone: (String) -> Unit) {
-        dbExecutor.execute {
-            val mood = analyzeRecentMood()
-            mainHandler.post { onDone(mood) }
-        }
-    }
-
     fun clearAllMemoriesAsync(onDone: (Int) -> Unit) {
         dbExecutor.execute {
             val cnt = clearAllMemories()

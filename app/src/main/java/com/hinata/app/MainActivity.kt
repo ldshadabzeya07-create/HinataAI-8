@@ -143,11 +143,37 @@ class MainActivity : AppCompatActivity() {
 
     inner class HinataBridge {
         @JavascriptInterface
-        fun isAccessibilityEnabled(): Boolean = HinataAccessibilityService.instance != null
+        fun isAccessibilityEnabled(): Boolean = HinataAccessibilityService.isServiceBound()
+
+        @JavascriptInterface
+        fun isAccessibilitySettingsEnabled(): Boolean =
+            HinataAccessibilityService.isAccessibilitySettingsEnabled(this@MainActivity)
+
+        @JavascriptInterface
+        fun getAccessibilityProblemMessage(): String =
+            HinataAccessibilityService.getAccessibilityProblemMessage(this@MainActivity, "Scroll aur screen read")
 
         @JavascriptInterface
         fun openAccessibilitySettings() {
-            runOnUiThread { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppDetailsSettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                } catch (_: Exception) {}
+            }
         }
 
         @JavascriptInterface
@@ -550,8 +576,9 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
                 return "Screenshot voice command Android 9+ par chalta hai."
             }
-            if (HinataAccessibilityService.instance == null) {
-                return "Screenshot lene ke liye Settings mein Accessibility ON karein."
+            val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this@MainActivity, "Screenshot lene")
+            if (accErr.isNotEmpty()) {
+                return accErr
             }
             HinataDeviceControls.takeScreenshot(hideUiBefore = null) { _, msg ->
                 runOnUiThread {
@@ -603,8 +630,9 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun translateCurrentScreen(): String {
-            if (HinataAccessibilityService.instance == null) {
-                return "Screen translate karne ke liye Settings mein Accessibility ON karein."
+            val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this@MainActivity, "Screen translate karne")
+            if (accErr.isNotEmpty()) {
+                return accErr
             }
             val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
             if (HinataAccessibilityService.isPaymentOrBankingPackage(fgPkg)) {
@@ -1244,7 +1272,8 @@ class MainActivity : AppCompatActivity() {
             status.put("lastTestAtMs", vm.optLong("lastTestAtMs", 0L))
             status.put("hasMicPermission", ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
             status.put("speechAvailable", SpeechRecognizer.isRecognitionAvailable(this@MainActivity))
-            status.put("accessibilityEnabled", HinataAccessibilityService.instance != null)
+            status.put("accessibilityEnabled", HinataAccessibilityService.isServiceBound())
+            status.put("accessibilitySettingsEnabled", HinataAccessibilityService.isAccessibilitySettingsEnabled(this@MainActivity))
             status.put("liveMicLevel", vm.optInt("liveMicLevel", 0))
             status.put("liveHeardText", vm.optString("liveHeardText", vm.optString("lastHeard", "")))
             status.put("wakeEngineState", vm.optString("wakeEngineState", "Idle"))
@@ -1275,146 +1304,6 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 false
             }
-        }
-
-        @JavascriptInterface
-        fun downloadWakeModel(): Boolean {
-            HinataWakeModelManager.ensureModelDownloadedAsync(this@MainActivity) { pct, ready, err ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        val safeErr = JSONObject.quote(err)
-                        webView.evaluateJavascript(
-                            "window.onWakeModelProgress && window.onWakeModelProgress($pct, $ready, $safeErr);",
-                            null
-                        )
-                    }
-                }
-                if (ready && BubbleService.isServiceRunning && isWakeWordEnabled()) {
-                    try {
-                        startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                            action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
-                        })
-                    } catch (_: Exception) {}
-                }
-            }
-            return true
-        }
-
-        @JavascriptInterface
-        fun startVoiceEnrollmentSample(sampleIndex: Int): Boolean {
-            val hasMic = ContextCompat.checkSelfPermission(
-                this@MainActivity, Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!hasMic) {
-                runOnUiThread {
-                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-                }
-                return false
-            }
-            if (BubbleService.isServiceRunning) {
-                try {
-                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = BubbleService.ACTION_PAUSE_WAKE_FOR_ENROLL
-                    })
-                } catch (_: Exception) {}
-            }
-            return HinataVoicePrintEngine.startEnrollmentSample(
-                context = this@MainActivity,
-                sampleIndex = sampleIndex,
-                onLevel = { idx, lv ->
-                    if (!isFinishing && !isDestroyed) {
-                        webView.evaluateJavascript(
-                            "window.onVoiceEnrollLevel && window.onVoiceEnrollLevel($idx, $lv);",
-                            null
-                        )
-                    }
-                },
-                onComplete = { idx, ok, msg ->
-                    if (!isFinishing && !isDestroyed) {
-                        val safeMsg = JSONObject.quote(msg)
-                        webView.evaluateJavascript(
-                            "window.onVoiceEnrollSampleDone && window.onVoiceEnrollSampleDone($idx, $ok, $safeMsg);",
-                            null
-                        )
-                    }
-                    if (BubbleService.isServiceRunning) {
-                        try {
-                            startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                                action = BubbleService.ACTION_RESUME_WAKE_AFTER_ENROLL
-                            })
-                        } catch (_: Exception) {}
-                    }
-                }
-            )
-        }
-
-        @JavascriptInterface
-        fun saveEnrolledVoicePrint(): String {
-            val res = HinataVoicePrintEngine.saveEnrolledVoicePrint(this@MainActivity)
-            if (res.ok && BubbleService.isServiceRunning) {
-                try {
-                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
-                    })
-                } catch (_: Exception) {}
-            }
-            return JSONObject().apply {
-                put("ok", res.ok)
-                put("message", res.message)
-            }.toString()
-        }
-
-        @JavascriptInterface
-        fun clearVoicePrint(): String {
-            HinataVoicePrintEngine.clearVoicePrint(this@MainActivity)
-            if (BubbleService.isServiceRunning) {
-                try {
-                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
-                    })
-                } catch (_: Exception) {}
-            }
-            return HinataVoicePrintEngine.getStatusJson(this@MainActivity).toString()
-        }
-
-        @JavascriptInterface
-        fun getVoiceMatchStatus(): String {
-            val st = HinataVoicePrintEngine.getStatusJson(this@MainActivity)
-            val m = HinataWakeModelManager.getStatusJson(this@MainActivity)
-            st.put("modelReady", m.optBoolean("ready", false))
-            st.put("downloading", m.optBoolean("downloading", false))
-            st.put("percent", m.optInt("percent", 0))
-            return st.toString()
-        }
-
-        @JavascriptInterface
-        fun setVoiceMatchEnabled(enabled: Boolean): Boolean {
-            if (enabled && !HinataVoicePrintEngine.isEnrolled(this@MainActivity)) {
-                HinataVoicePrintEngine.setEnabled(this@MainActivity, false)
-                return false
-            }
-            HinataVoicePrintEngine.setEnabled(this@MainActivity, enabled)
-            if (BubbleService.isServiceRunning) {
-                try {
-                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
-                    })
-                } catch (_: Exception) {}
-            }
-            return enabled
-        }
-
-        @JavascriptInterface
-        fun setVoiceMatchSensitivity(level: String): String {
-            val clean = HinataVoicePrintEngine.setSensitivity(this@MainActivity, level)
-            if (BubbleService.isServiceRunning) {
-                try {
-                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = BubbleService.ACTION_RELOAD_WAKE_ENGINE
-                    })
-                } catch (_: Exception) {}
-            }
-            return clean
         }
 
         @JavascriptInterface
@@ -1688,10 +1577,11 @@ class MainActivity : AppCompatActivity() {
             if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) return "auto"
             val allowed = setOf(
                 "auto",
+                "gemini-3.5-flash-lite",
+                "gemini-3.8-flash",
+                "gemini-3.1-flash-lite",
                 "gemini-2.5-flash-lite",
-                "gemini-2.0-flash-lite",
-                "gemini-2.5-flash",
-                "gemini-2.0-flash"
+                "gemini-2.5-flash"
             )
             val clean = model.trim().takeIf { it in allowed } ?: "auto"
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -1730,23 +1620,6 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setAvatar3dEnabled(enabled: Boolean): Boolean {
             return HinataAvatarManager.setModeEnabled(this@MainActivity, enabled)
-        }
-
-        @JavascriptInterface
-        fun downloadDefaultAvatar(): Boolean {
-            HinataAvatarManager.downloadDefaultAvatarAsync(this@MainActivity) { pct, ready, err ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        val safeErr = JSONObject.quote(err)
-                        val urlJson = JSONObject.quote(if (ready) HinataAvatarManager.SERVE_DEFAULT_URL else "")
-                        webView.evaluateJavascript(
-                            "window.onAvatar3dDownloadProgress && window.onAvatar3dDownloadProgress($pct, $ready, $safeErr, $urlJson);",
-                            null
-                        )
-                    }
-                }
-            }
-            return true
         }
 
         @JavascriptInterface

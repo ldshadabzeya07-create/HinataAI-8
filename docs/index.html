@@ -690,17 +690,8 @@
               </div>
               <div class="flex items-center justify-between gap-2">
                 <span id="wakeNameSavedMsg" class="hidden text-[11px] text-[#34A853]"></span>
-                <button id="downloadWakeModelBtn" type="button" class="hidden">Speech Service</button>
               </div>
             </div>
-          </div>
-
-          <!-- Legacy Voice Match Container (Hidden in v41.0; pure SpeechRecognizer wake mode active) -->
-          <div class="hidden">
-            <div id="voiceMatchStatusText"></div>
-            <button id="voiceMatchSwitch" type="button"></button>
-            <button id="trainVoiceBtn" type="button"></button>
-            <button id="resetVoicePrintBtn" type="button"></button>
           </div>
 
           <!-- Live 5-Point Diagnostic Panel -->
@@ -733,11 +724,13 @@
               <div id="diagWakeErrorText" class="hidden px-2.5 py-1.5 rounded-lg bg-[#D94B4B]/12 border border-[#D94B4B]/35 text-[11px] text-[#FCA5A5] break-words"></div>
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[var(--text-secondary)]">4. Accessibility (Scroll):</span>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5">
                   <span id="diagAccBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF ✗</span>
                   <button id="diagAccOpenBtn" type="button" class="px-2.5 py-0.5 rounded-full bg-[#1C1F26] border border-[#262932] text-[#8AB4F8] text-[10px] font-semibold cursor-pointer">Open</button>
+                  <button id="diagAccAppInfoBtn" type="button" class="hidden px-2.5 py-0.5 rounded-full bg-[#FBBF24]/15 border border-[#FBBF24]/40 text-[#FCD34D] text-[10px] font-semibold cursor-pointer">App Info</button>
                 </div>
               </div>
+              <div id="diagAccHelpText" class="hidden px-2.5 py-1.5 rounded-lg bg-[#FBBF24]/10 border border-[#FBBF24]/30 text-[11px] text-[#FDE68A] leading-relaxed break-words"></div>
               <div class="pt-1">
                 <div class="text-[var(--text-secondary)] mb-1">5. Live Heard Text:</div>
                 <div id="liveWakeResultText" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[var(--text-secondary)] break-words">Tap Bubble or turn on Hands-Free Wake Word to test...</div>
@@ -747,7 +740,7 @@
           </div>
 
           <p class="px-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-            Floating Bubble aur Hands-Free Wake Word Android hi-IN SpeechRecognizer par bina Activity launch kiye chalte hain (App Lock-safe), aur Hinata app, games, ya calls ke waqt auto-pause ho jaate hain.
+            Floating Bubble aur Hands-Free Wake Word bina Activity launch kiye chalte hain (App Lock-safe), zero silent mic cut-cut loop ke saath, aur Hinata app, games, ya calls ke waqt auto-pause ho jaate hain.
           </p>
           <div class="oled-card p-3 flex gap-2">
             <button id="startBubbleBtn" type="button" class="oled-btn-primary flex-1 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Turn ON</button>
@@ -908,10 +901,11 @@
               <label for="creatorModelSelect" class="block text-[11px] text-[var(--text-secondary)] font-medium">AI Model Override</label>
               <select id="creatorModelSelect" class="oled-input w-full px-3 py-2 text-xs bg-[#0B0C0E]">
                 <option value="auto">Auto Fastest (Flash-Lite)</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
                 <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-                <option value="gemini-2.0-flash-lite">gemini-2.0-flash-lite</option>
                 <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
               </select>
             </div>
 
@@ -1061,40 +1055,6 @@
           <button id="cancelDeleteBtn" type="button" class="oled-btn-muted px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">Cancel</button>
           <button id="confirmDeleteBtn" type="button" class="px-4 py-2 rounded-xl bg-[#D94B4B] hover:bg-[#E05C5C] text-white text-xs font-semibold cursor-pointer">Delete</button>
         </div>
-      </div>
-    </div>
-
-    <!-- Owner Voice Match 3-Sample Enrollment Modal -->
-    <div id="voiceMatchModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="oled-card w-full max-w-[330px] p-5 shadow-2xl space-y-4 text-center">
-        <div class="flex items-center justify-between">
-          <div class="text-sm font-semibold text-[var(--text-primary)]">Train My Voice</div>
-          <button id="closeVoiceModalBtn" type="button" aria-label="Close" class="w-7 h-7 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] hover:text-white text-xs flex items-center justify-center cursor-pointer">✕</button>
-        </div>
-
-        <div class="flex items-center justify-center gap-2">
-          <span id="vmStep1" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#4285F4]/20 text-[#8AB4F8] border border-[#4285F4]/40">1/3</span>
-          <span id="vmStep2" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1C1F26] text-[var(--text-secondary)] border border-[var(--border-subtle)]">2/3</span>
-          <span id="vmStep3" class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1C1F26] text-[var(--text-secondary)] border border-[var(--border-subtle)]">3/3</span>
-        </div>
-
-        <div class="flex flex-col items-center py-2">
-          <div id="vmLevelRing" class="w-20 h-20 rounded-full bg-[#13151A] border-2 border-[#4285F4]/45 flex items-center justify-center transition-transform duration-100">
-            <svg class="w-8 h-8 text-[#8AB4F8]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8"/></svg>
-          </div>
-          <div class="w-full h-1.5 bg-[#1C1F26] rounded-full overflow-hidden mt-3">
-            <div id="vmLevelBar" class="h-full w-0 bg-gradient-to-r from-[#4285F4] to-[#22D3EE] transition-all duration-75"></div>
-          </div>
-        </div>
-
-        <div id="vmPromptText" class="text-xs text-[var(--text-primary)] leading-relaxed">
-          Tap Record &amp; say <strong id="vmWakeWordLabel" class="text-[#8AB4F8]">"Hinata"</strong> clearly (Sample 1/3)
-        </div>
-        <div id="vmFeedbackText" class="text-[11px] text-[var(--text-secondary)] min-h-[16px]"></div>
-
-        <button id="vmRecordSampleBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
-          Record Sample 1/3
-        </button>
       </div>
     </div>
 
@@ -2216,7 +2176,6 @@
 
     const Hinata3DAnimator = (function() {
       const MODE_KEY = 'hinata_3d_mode_v1';
-      const DEFAULT_VRM_CDN_URL = 'https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm';
       const MAX_VRM_BYTES = 50 * 1024 * 1024;
       let modeEnabled = false;
       try { modeEnabled = localStorage.getItem(MODE_KEY) === '1'; } catch (e) {}
@@ -2689,41 +2648,6 @@
         return true;
       }
 
-      async function downloadDefaultVrmWebFallback() {
-        updateStatusUI('Downloading 3D Avatar... 0%', false);
-        const resp = await fetch(DEFAULT_VRM_CDN_URL);
-        if (!resp || !resp.ok) throw new Error('Download HTTP ' + (resp ? resp.status : 'err'));
-        const total = Number(resp.headers.get('content-length') || 10780000);
-        if (resp.body && resp.body.getReader) {
-          const reader = resp.body.getReader();
-          const chunks = [];
-          let received = 0;
-          let lastPct = -1;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            received += value.byteLength;
-            const pct = Math.max(1, Math.min(99, Math.round((received * 100) / Math.max(total, received))));
-            if (pct - lastPct >= 2 || pct === 99) {
-              lastPct = pct;
-              updateStatusUI(`Downloading 3D Avatar... ${pct}%`, false);
-            }
-          }
-          const combined = new Uint8Array(received);
-          let pos = 0;
-          for (const c of chunks) { combined.set(c, pos); pos += c.byteLength; }
-          const ab = combined.buffer;
-          try { await HinataAvatarDB.save('Hinata 3D', ab.slice(0)); } catch (e) {}
-          await parseVrmBuffer(ab, 'Hinata 3D');
-          return true;
-        }
-        const buf = await resp.arrayBuffer();
-        try { await HinataAvatarDB.save('Hinata 3D', buf.slice(0)); } catch (e) {}
-        await parseVrmBuffer(buf, 'Hinata 3D');
-        return true;
-      }
-
       async function activateMode(shouldEnable) {
         modeEnabled = !!shouldEnable;
         try { localStorage.setItem(MODE_KEY, modeEnabled ? '1' : '0'); } catch (e) {}
@@ -2784,24 +2708,6 @@
           return false;
         }
       }
-
-      window.onAvatar3dDownloadProgress = async function(pct, ready, errMsg, localUrl) {
-        if (!modeEnabled) return;
-        if (ready && localUrl) {
-          try {
-            await loadVrmFromUrl(localUrl, 'Hinata 3D');
-          } catch (e) {
-            const msg = (e && e.message) ? e.message : 'load failed';
-            updateStatusUI('3D load error (' + msg + ') — showing 2K HD', false);
-            clearSlotClass();
-          }
-        } else if (errMsg) {
-          updateStatusUI('3D Download failed: ' + errMsg, false);
-          clearSlotClass();
-        } else {
-          updateStatusUI(`Downloading 3D Avatar... ${pct}% (showing 2K HD)`, false);
-        }
-      };
 
       window.onNativeVrmImported = async function(ok, displayName, msg, localUrl) {
         if (!ok) {
@@ -3391,10 +3297,13 @@
         wrapper.appendChild(content);
 
         const tsLabel = formatBubbleTime(m.ts);
-        if (tsLabel) {
+        const metaLabel = (m.sender === 'Hinata' && (m.model || m.latencyMs))
+          ? `⚡ ${escapeHtml(m.model || 'AI')}${m.latencyMs ? ` • ${(m.latencyMs / 1000).toFixed(1)}s` : ''}`
+          : '';
+        if (tsLabel || metaLabel) {
           const tsRow = document.createElement('div');
-          tsRow.className = 'mt-1.5 flex items-center justify-end';
-          tsRow.innerHTML = `<span class="text-[10px] text-[#7C8492]/80 leading-none select-none">${tsLabel}</span>`;
+          tsRow.className = `mt-1.5 flex items-center ${metaLabel ? 'justify-between gap-2' : 'justify-end'}`;
+          tsRow.innerHTML = `${metaLabel ? `<span class="text-[10px] text-[#7C8492]/90 leading-none select-none truncate">${metaLabel}</span>` : ''}${tsLabel ? `<span class="text-[10px] text-[#7C8492]/80 leading-none select-none shrink-0">${tsLabel}</span>` : ''}`;
           wrapper.appendChild(tsRow);
         }
 
@@ -3694,7 +3603,7 @@
       }
     }
 
-    function addBubble(sender, html) {
+    function addBubble(sender, html, meta = null) {
       const active = getActiveSession();
       const safeHtml = sender === 'Hinata' && typeof stripHiddenMemoryTags === 'function'
         ? stripHiddenMemoryTags(html)
@@ -3703,21 +3612,47 @@
         const plain = String(safeHtml || '').replace(/<[^>]+>/g, '').trim();
         active.title = plain.length > 30 ? plain.slice(0, 30) + '...' : plain;
       }
-      active.messages.push({ id: makeId(), sender, html: safeHtml, ts: Date.now() });
+      const msgObj = { id: makeId(), sender, html: safeHtml, ts: Date.now() };
+      if (meta && meta.model) msgObj.model = String(meta.model);
+      if (meta && typeof meta.latencyMs === 'number' && meta.latencyMs > 0) msgObj.latencyMs = Math.round(meta.latencyMs);
+      active.messages.push(msgObj);
       saveSessions();
       renderChat();
     }
 
-    function showTypingBubble() {
+    let typingTimerId = null;
+    let typingStartedAtMs = 0;
+    let typingModelLabel = '';
+
+    function updateTypingBubble(modelLabel) {
+      if (modelLabel) typingModelLabel = modelLabel;
+      const statusEl = document.getElementById('typingBubbleStatus');
+      if (!statusEl) return;
+      const sec = ((performance.now() - typingStartedAtMs) / 1000).toFixed(1);
+      const mdlTxt = typingModelLabel ? ` (${typingModelLabel})` : '';
+      statusEl.textContent = `Thinking${mdlTxt}... ${sec}s`;
+    }
+
+    function showTypingBubble(initialModel = '') {
+      removeTypingBubble();
+      typingStartedAtMs = performance.now();
+      typingModelLabel = initialModel || '';
       const div = document.createElement('div');
       div.id = 'typingBubble';
-      div.className = 'bg-[#16181D] border border-[#262932] rounded-2xl rounded-tl-sm px-4 py-3 text-xs mr-6 text-[#9AA0A6] animate-pulse';
-      div.innerHTML = '<span class="text-[#8AB4F8] font-semibold">Hinata:</span> Thinking...';
+      div.className = 'bg-[#16181D] border border-[#262932] rounded-2xl rounded-tl-sm px-4 py-3 text-xs mr-6 text-[#9AA0A6]';
+      div.innerHTML = '<span class="text-[#8AB4F8] font-semibold">Hinata:</span> <span id="typingBubbleStatus">Thinking... 0.0s</span>';
       chatFeed.appendChild(div);
       chatFeed.scrollTop = chatFeed.scrollHeight;
+      updateTypingBubble(initialModel);
+      typingTimerId = setInterval(() => updateTypingBubble(), 250);
     }
 
     function removeTypingBubble() {
+      if (typingTimerId) {
+        clearInterval(typingTimerId);
+        typingTimerId = null;
+      }
+      typingModelLabel = '';
       const el = document.getElementById('typingBubble');
       if (el) el.remove();
     }
@@ -4829,6 +4764,109 @@
         .trim();
     }
 
+    const DEFAULT_FAST_GEMINI_MODELS = [
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash'
+    ];
+    const WORKING_MODEL_CACHE_KEY = 'hinata_working_model_v42';
+    const sessionBadGeminiModels = new Set();
+
+    function getCachedWorkingGeminiModel() {
+      try {
+        const raw = localStorage.getItem(WORKING_MODEL_CACHE_KEY);
+        if (!raw) return '';
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.model) return '';
+        if ((Date.now() - (parsed.ts || 0)) > 12 * 3600 * 1000) return '';
+        return String(parsed.model).trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function cacheWorkingGeminiModel(model) {
+      if (!model) return;
+      try {
+        localStorage.setItem(WORKING_MODEL_CACHE_KEY, JSON.stringify({ model, ts: Date.now() }));
+      } catch (e) {}
+    }
+
+    function getOrderedGeminiModels(chosenOverride = 'auto') {
+      const out = [];
+      const addIfOk = (m) => {
+        if (!m || m === 'auto' || sessionBadGeminiModels.has(m) || out.includes(m)) return;
+        out.push(m);
+      };
+      addIfOk(chosenOverride);
+      addIfOk(getCachedWorkingGeminiModel());
+      for (const m of DEFAULT_FAST_GEMINI_MODELS) addIfOk(m);
+      if (out.length === 0) return DEFAULT_FAST_GEMINI_MODELS.slice(0, 3);
+      return out;
+    }
+
+    function buildModelGenerationConfig(model, omitThinking = false) {
+      if (omitThinking) return undefined;
+      const low = String(model || '').toLowerCase();
+      if (low.includes('gemini-3') || low.includes('gemini-4')) {
+        return { thinkingConfig: { thinkingLevel: 'MINIMAL' } };
+      }
+      if (low.includes('2.5')) {
+        return { thinkingConfig: { thinkingBudget: 0 } };
+      }
+      return undefined;
+    }
+
+    async function discoverActiveGeminiModels(apiKey, parentSignal) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort('timeout'), 3000);
+      const onAbort = () => ctrl.abort('user_stop');
+      if (parentSignal) parentSignal.addEventListener('abort', onAbort, { once: true });
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, {
+          method: 'GET',
+          signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        if (parentSignal) parentSignal.removeEventListener('abort', onAbort);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const arr = Array.isArray(data?.models) ? data.models : [];
+        const cands = [];
+        for (const item of arr) {
+          const name = String(item?.name || '').replace(/^models\//, '').trim();
+          const methods = Array.isArray(item?.supportedGenerationMethods) ? item.supportedGenerationMethods : [];
+          const low = name.toLowerCase();
+          if (
+            low.startsWith('gemini') &&
+            methods.includes('generateContent') &&
+            !/(tts|embedding|imagen|veo|aqa|robotics|live|native-audio|2\.0)/i.test(low)
+          ) {
+            cands.push(name);
+          }
+        }
+        const rank = (id) => {
+          const low = id.toLowerCase();
+          if (low.includes('3.5-flash-lite')) return 100;
+          if (low.includes('3.8-flash')) return 95;
+          if (low.includes('3.') && low.includes('flash-lite')) return 90;
+          if (low.includes('3.') && low.includes('flash')) return 85;
+          if (low.includes('4.') && low.includes('flash')) return 82;
+          if (low.includes('2.5-flash-lite')) return 75;
+          if (low.includes('2.5-flash')) return 65;
+          if (low.includes('flash')) return 50;
+          return 10;
+        };
+        return cands.sort((a, b) => rank(b) - rank(a));
+      } catch (e) {
+        clearTimeout(timer);
+        if (parentSignal) parentSignal.removeEventListener('abort', onAbort);
+        return [];
+      }
+    }
+
     async function extractCleanActionWithAI(raw) {
       if (!savedApiKey || !navigator.onLine) return null;
       const prompt = `User command: "${raw}"
@@ -4845,27 +4883,26 @@ IMPORTANT FOR WHATSAPP: Always write the WhatsApp "query" message in Roman Hingl
 - "JioCinema open karo aur Bigg Boss play karo" -> {"action":"open_app_search","app":"jiocinema","query":"Bigg Boss","fullVolume":false}
 - "Hotstar pe cricket chalao" -> {"action":"open_app_search","app":"hotstar","query":"cricket","fullVolume":false}
 Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|timer|open_app_search|open_app|none","app":"optional app name","hour":0,"minute":0,"seconds":0,"query":"clean text","fullVolume":false}`;
-      for (const m of ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite']) {
-        try {
-          const ctrl = new AbortController();
-          const tId = setTimeout(() => ctrl.abort(), 2500);
-          const bodyObj = { contents: [{ parts: [{ text: prompt }] }] };
-          if (m.includes('2.5')) bodyObj.generationConfig = { thinkingConfig: { thinkingBudget: 0 } };
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(bodyObj),
-            signal: ctrl.signal
-          });
-          clearTimeout(tId);
-          if (res.status === 401 || res.status === 403 || res.status === 429) break;
-          if (!res.ok) continue;
-          const data = await res.json();
-          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          const jsonMatch = txt.match(/\{[\s\S]*\}/);
-          if (jsonMatch) return JSON.parse(jsonMatch[0]);
-        } catch (e) {}
-      }
+      const fastModel = getOrderedGeminiModels('auto')[0] || 'gemini-3.5-flash-lite';
+      try {
+        const ctrl = new AbortController();
+        const tId = setTimeout(() => ctrl.abort('timeout'), 1800);
+        const bodyObj = { contents: [{ parts: [{ text: prompt }] }] };
+        const genCfg = buildModelGenerationConfig(fastModel, false);
+        if (genCfg) bodyObj.generationConfig = genCfg;
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${fastModel}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj),
+          signal: ctrl.signal
+        });
+        clearTimeout(tId);
+        if (!res.ok) return null;
+        const data = await res.json();
+        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const jsonMatch = txt.match(/\{[\s\S]*\}/);
+        if (jsonMatch) return JSON.parse(jsonMatch[0]);
+      } catch (e) {}
       return null;
     }
 
@@ -5078,6 +5115,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
       if (/(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l)) {
         action = 'return_hinata_home';
+      } else if (replyMatch && replyMatch[1] && !/^(karo|kar|do|bhejo|bhej\s*do|करो|कर|दो|भेजो|कि|की)$/i.test(replyMatch[1].trim())) {
+        action = 'reply_notification';
+        cleanQuery = replyMatch[1].trim();
       } else if (isCancelUniversalSleep) {
         action = 'cancel_universal_sleep_timer';
       } else if (isStopLocalMusic) {
@@ -5107,9 +5147,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'toggle_media_play_pause';
       } else if (/(hindi\s*mein\s*samjhao|हिंदी\s*में\s*समझाओ|हिंदी\s*मे\s*समझाओ|screen\s*translate|स्क्रीन\s*ट्रांसलेट|(is\s*)?page\s*k[aei]\s*summary|पेज\s*का\s*समरी|summarize\s*(this\s*)?(screen|page))/i.test(l)) {
         action = 'translate_screen';
-      } else if (replyMatch && replyMatch[1]) {
-        action = 'reply_notification';
-        cleanQuery = replyMatch[1].trim();
       } else if (/((upar\s*(?:wala|ka)|sabse\s*upar|status\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\s*(?:वाला|का)|सबसे\s*ऊपर|व्हाट्सएप|नया|किसका)\s*(?:ka\s*|ke\s*|par\s*|pe\s*|का\s*|के\s*|पर\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|padh\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\s*के\s*सुनाओ|सुनाओ|आया)|read\s*notifications?)/i.test(l) && !/(whatsapp\s*(open|kholo)|व्हाट्सएप\s*(ओपन|खोलो)|message\s*(bhejo|likho|karo|mein\s*(bolo|likho|batao))|मैसेज\s*(में|मे)\s*(बोलो|लिखो|बताओ))/i.test(l)) {
         action = 'read_notifications';
       } else if (/(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) && !/(google|गूगल|browser|ब्राउज़र|search\s*karo|सर्च\s*करो)/i.test(l)) {
@@ -5181,9 +5218,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         }
       }
 
-      // Only ask AI if local fast parser couldn't identify the action (with 2.5s cap + cancellation guard)
+      // Only ask AI if local fast parser couldn't identify an explicit device-action verb (never stall normal chat queries!)
       const isDirectAppText = isShortDirectAppLaunchJs(l, stripAppOpenFillerJs(normRaw));
-      if (action === 'none' && (isDirectAppText || /(alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime video|amazon prime)/i.test(l) === false && !/(access|permission|कर\s*दिया|दिया\s*है|बोलो|मैसेज|रिप्लाई|पढ़ो)/i.test(l))) {
+      const hasActionVerb = /(open|kholo|khol|play|chalao|chala|bajao|baja|send|bhejo|likho|set|lagao|laga|band|stop|करो|खोलो|चलाओ|बजाओ|भेजो|लगाओ|बंद)/i.test(l);
+      const isConversationalQuestion = /(kaise|kyu|kyon|what\s+is|difference|\bvs\b|explain|samjhao|tips|history|meaning|review|कैसे|क्या\s+है|मतलब|क्यों)/i.test(l);
+      if (action === 'none' && (isDirectAppText || (!isConversationalQuestion && hasActionVerb && !/(access|permission|कर\s*दिया|दिया\s*है|बोलो|मैसेज|रिप्लाई|पढ़ो)/i.test(l)))) {
         if (/(youtube|spotify|whatsapp|alarm|timer|pdf|jiocinema|hotstar|netflix|prime|music|song|gaana)/i.test(l)) {
           aiParsed = await extractCleanActionWithAI(raw);
           if (myCmdId !== activeCommandId) return true; // user moved to a new topic — DO NOT interrupt!
@@ -5710,8 +5749,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         activeAbortController = runCtrl;
         isAiGenerating = true;
         syncSendStopButton();
-        voiceStatus.textContent = 'Hinata is researching...';
-        showTypingBubble();
+        // Fastest active Flash-Lite models FIRST with cached winner + self-healing /models discovery & 14s hard budget!
+        const chosenOverride = ownerUnlocked ? HinataMemoryClient.getModelOverride() : 'auto';
+        const initialModels = getOrderedGeminiModels(chosenOverride);
+        const firstTryModel = initialModels[0] || 'gemini-3.5-flash-lite';
+        voiceStatus.textContent = `Asking ${firstTryModel}...`;
+        showTypingBubble(firstTryModel);
         setAvatarState('thinking');
         if (/(^(hi|hello|hey|namaste|good morning|good night|good evening)\b|cute|pyari|sweet|beautiful|awesome|amazing|shukriya|thanks|thank you|love you|best friend)/i.test(clean)) {
           Hinata3DAnimator.triggerGesture('shy');
@@ -5766,100 +5809,181 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const systemPrompt = ownerUnlocked
           ? `You are Hinata, Creator Mode companion and Personal Assistant. ${personaStyle} ${paBehavior} Address LD Sir warmly and naturally when helpful, without repeating stiff greetings every message. NEVER mention business, pouches, or nuts unless asked about business.${bizCtx} Also help with studies when asked.\n${memCtxStr}\nNEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links in clean [Short Title](URL) format (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code. VOICE-TYPO FORGIVENESS RULE: The user speaks via Hindi voice-to-text, so words often arrive misspelled (e.g., कनाडा/हिंटा/इनता/हीनता means हिनाता, युटुब means YouTube, अमेजॉन means Amazon). Silently understand their REAL intent without lecturing or correcting spelling. Write replies in natural, crisp conversational Hindi/Hinglish so voice playback sounds smooth and expressive.${_adaptiveCtx}`
           : `You are Hinata AI, a polite, helpful, and intelligent Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, natural pacing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with direct clickable [Short Title](URL) links (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products, use Google Search and output a short intro plus a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words from context without lecturing or correcting spelling. Write replies in natural, respectful Hindi/Hinglish so voice playback sounds clear.\n${memCtxStr}${_adaptiveCtx}`;
-        // Fastest Flash-Lite models FIRST; NEVER send a 2nd background /models API call per turn!
-        let models = ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
-        const chosenOverride = ownerUnlocked ? HinataMemoryClient.getModelOverride() : 'auto';
-        if (chosenOverride && chosenOverride !== 'auto') {
-          models = [chosenOverride, ...models.filter(m => m !== chosenOverride)];
-        }
+
         const needsLiveSearch = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
-        const searchModes = needsLiveSearch ? [true, false] : [false];
         if (runCtrl.signal.aborted) return;
         const currentAtt = window.__currentAttachmentForHinata || null;
         window.__currentAttachmentForHinata = null;
+
+        const recentCtx = (getActiveSession().messages || [])
+          .slice(-17, -1)
+          .map(m => {
+            const withUrls = String(m.html || '').replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([^<]*)<\/a>/gi, '$2 ($1)');
+            const cleanLine = withUrls.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600);
+            return `${m.sender === 'Boss' ? 'User' : 'Hinata'}: ${cleanLine}`;
+          })
+          .filter(Boolean)
+          .join('\n');
+        const ctxBlock = recentCtx
+          ? `\n\nACTIVE CONVERSATION HISTORY (CRITICAL: Remember every topic, item, and link discussed above. If the user says "ye link nahi hai", "doosra do", "link do", "aur batao", or "isko samjhao", ALWAYS stay on the EXACT same topic from the previous turn and provide a NEW/DIFFERENT working option instead of asking what they mean!):\n${recentCtx}`
+          : '';
+        const userParts = !currentAtt
+          ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}` }]
+          : currentAtt.kind === 'text'
+            ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}\n\n[Attached File: ${currentAtt.name}]\n${currentAtt.text}` }]
+            : [
+                { text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}\n\n[Attached File: ${currentAtt.name}]` },
+                { inlineData: { mimeType: currentAtt.mimeType, data: currentAtt.base64 } }
+              ];
+
+        const chatStartedMs = performance.now();
+        const overallDeadlineMs = chatStartedMs + 14500;
+        const modelQueue = initialModels.slice(0, 3);
+        const triedModels = new Set();
+        let discoveryDone = false;
+        let postAttempts = 0;
         let lastErr = '';
-        outerLoop:
-        for (const model of models) {
+        let lastHttpStatus = 0;
+        let fatalStop = false;
+
+        async function runChatFetchAttempt(model, useSearch, omitThinking) {
+          postAttempts++;
+          updateTypingBubble(model);
+          voiceStatus.textContent = `Asking ${model}...`;
+          const ctrl = new AbortController();
+          const timeoutMs = useSearch ? 6200 : 4800;
+          const remainingMs = Math.max(1500, Math.round(overallDeadlineMs - performance.now()));
+          const timer = setTimeout(() => ctrl.abort('timeout'), Math.min(timeoutMs, remainingMs));
+          const onRunAbort = () => ctrl.abort('user_stop');
+          runCtrl.signal.addEventListener('abort', onRunAbort, { once: true });
+          const reqStartedMs = performance.now();
+          try {
+            const payload = { contents: [{ parts: userParts }] };
+            const genCfg = buildModelGenerationConfig(model, omitThinking);
+            if (genCfg) payload.generationConfig = genCfg;
+            if (useSearch) payload.tools = [{ google_search: {} }];
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify(payload)
+            });
+            clearTimeout(timer);
+            runCtrl.signal.removeEventListener('abort', onRunAbort);
+            if (runCtrl.signal.aborted) return { aborted: true };
+            let data = null;
+            try { data = await res.json(); } catch (je) { data = null; }
+            if (runCtrl.signal.aborted) return { aborted: true };
+            const text = data?.candidates?.[0]?.content?.parts?.map(pt => pt.text || '').join('')?.trim() || '';
+            const groundingChunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+            const errMsg = data?.error?.message || `HTTP ${res.status}`;
+            const errStatus = String(data?.error?.status || '');
+            return {
+              ok: res.ok && !!text,
+              status: res.status,
+              errMsg,
+              errStatus,
+              text,
+              groundingChunks,
+              latencyMs: Math.round(performance.now() - reqStartedMs)
+            };
+          } catch (e) {
+            clearTimeout(timer);
+            runCtrl.signal.removeEventListener('abort', onRunAbort);
+            if (runCtrl.signal.aborted) return { aborted: true };
+            const isTimeout = e?.name === 'AbortError' || String(e) === 'timeout';
+            return {
+              ok: false,
+              status: 0,
+              errMsg: isTimeout ? 'Request timed out' : (e?.message || 'Network blocked'),
+              errStatus: isTimeout ? 'TIMEOUT' : 'NETWORK'
+            };
+          }
+        }
+
+        while ((modelQueue.length > 0 || !discoveryDone) && !fatalStop && postAttempts < 5 && performance.now() < overallDeadlineMs) {
           if (runCtrl.signal.aborted) return;
-          for (const useSearch of searchModes) {
+          if (modelQueue.length === 0) {
+            discoveryDone = true;
+            updateTypingBubble('Finding active model');
+            const discovered = await discoverActiveGeminiModels(savedApiKey, runCtrl.signal);
             if (runCtrl.signal.aborted) return;
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort('timeout'), 8000);
-            const onRunAbort = () => ctrl.abort('user_stop');
-            runCtrl.signal.addEventListener('abort', onRunAbort, { once: true });
-            try {
-              const reqStartedMs = performance.now();
-              const recentCtx = (getActiveSession().messages || [])
-                .slice(-17, -1)
-                .map(m => {
-                  const withUrls = String(m.html || '').replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([^<]*)<\/a>/gi, '$2 ($1)');
-                  const cleanLine = withUrls.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600);
-                  return `${m.sender === 'Boss' ? 'User' : 'Hinata'}: ${cleanLine}`;
-                })
-                .filter(Boolean)
-                .join('\n');
-              const ctxBlock = recentCtx
-                ? `\n\nACTIVE CONVERSATION HISTORY (CRITICAL: Remember every topic, item, and link discussed above. If the user says "ye link nahi hai", "doosra do", "link do", "aur batao", or "isko samjhao", ALWAYS stay on the EXACT same topic from the previous turn and provide a NEW/DIFFERENT working option instead of asking what they mean!):\n${recentCtx}`
-                : '';
-              const userParts = !currentAtt
-                ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}` }]
-                : currentAtt.kind === 'text'
-                  ? [{ text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}\n\n[Attached File: ${currentAtt.name}]\n${currentAtt.text}` }]
-                  : [
-                      { text: `${systemPrompt}${ctxBlock}\n\nUser says: ${clean}\n\n[Attached File: ${currentAtt.name}]` },
-                      { inlineData: { mimeType: currentAtt.mimeType, data: currentAtt.base64 } }
-                    ];
-              const payload = {
-                contents: [{ parts: userParts }]
-              };
-              if (model.includes('2.5')) {
-                payload.generationConfig = { thinkingConfig: { thinkingBudget: 0 } };
+            for (const dm of discovered) {
+              if (!triedModels.has(dm) && !sessionBadGeminiModels.has(dm) && !modelQueue.includes(dm)) {
+                modelQueue.push(dm);
+                if (modelQueue.length >= 2) break;
               }
-              if (useSearch) payload.tools = [{ google_search: {} }];
-              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: ctrl.signal,
-                body: JSON.stringify(payload)
-              });
-              clearTimeout(timer);
-              runCtrl.signal.removeEventListener('abort', onRunAbort);
-              if (runCtrl.signal.aborted) return;
-              const data = await res.json();
-              if (runCtrl.signal.aborted) return;
-              const text = data?.candidates?.[0]?.content?.parts?.map(pt => pt.text || '').join('')?.trim();
-              const groundingChunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-              if (res.ok && text) {
-                HinataMemoryClient.setLastLatencyMs(Math.round(performance.now() - reqStartedMs));
-                const cleanReplyText = extractAndStripHiddenMemories(text, userCmd);
-                if (activeAbortController === runCtrl) activeAbortController = null;
-                isAiGenerating = false;
-                removeTypingBubble();
-                addBubble('Hinata', formatRichReplyHtml(cleanReplyText, groundingChunks));
-                setAvatarState('idle');
-                speak(cleanReplyText);
-                voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
-                return;
-              }
-              lastErr = data?.error?.message || `HTTP ${res.status}`;
-              if (res.status === 401 || res.status === 403) break outerLoop;
-              if (res.status === 429 || !useSearch) break;
-            } catch (e) {
-              clearTimeout(timer);
-              runCtrl.signal.removeEventListener('abort', onRunAbort);
-              if (runCtrl.signal.aborted) return;
-              lastErr = e.name === 'AbortError' ? 'Request timed out' : (e.message || 'Network blocked');
-              break;
             }
+            if (modelQueue.length === 0) break;
+          }
+
+          const model = modelQueue.shift();
+          if (!model || triedModels.has(model)) continue;
+          triedModels.add(model);
+
+          let useSearch = needsLiveSearch;
+          let omitThinking = false;
+          let retriedSameModel = false;
+
+          while (true) {
+            const out = await runChatFetchAttempt(model, useSearch, omitThinking);
+            if (out.aborted || runCtrl.signal.aborted) return;
+
+            if (out.ok) {
+              cacheWorkingGeminiModel(model);
+              HinataMemoryClient.setLastLatencyMs(out.latencyMs);
+              const cleanReplyText = extractAndStripHiddenMemories(out.text, userCmd);
+              if (activeAbortController === runCtrl) activeAbortController = null;
+              isAiGenerating = false;
+              removeTypingBubble();
+              syncSendStopButton();
+              addBubble('Hinata', formatRichReplyHtml(cleanReplyText, out.groundingChunks), {
+                model,
+                latencyMs: out.latencyMs
+              });
+              setAvatarState('idle');
+              voiceStatus.textContent = `${model} • ${(out.latencyMs / 1000).toFixed(1)}s`;
+              setTimeout(() => {
+                if (typeof speak === 'function') speak(cleanReplyText);
+              }, 0);
+              return;
+            }
+
+            lastHttpStatus = out.status || lastHttpStatus;
+            lastErr = out.errMsg || lastErr || 'Request failed';
+            const lowErr = `${out.errStatus} ${out.errMsg}`.toLowerCase();
+
+            // Retry same model cleanly ONLY when parameter/search caused 400 or search timed out.
+            if (!retriedSameModel && out.status === 400) {
+              retriedSameModel = true;
+              if (useSearch) useSearch = false;
+              else omitThinking = true;
+              continue;
+            }
+            if (!retriedSameModel && useSearch && out.status === 0) {
+              retriedSameModel = true;
+              useSearch = false;
+              continue;
+            }
+            if (out.status === 404) {
+              sessionBadGeminiModels.add(model);
+            } else if (out.status === 401 || out.status === 429) {
+              fatalStop = true;
+            } else if (out.status === 403 && (lowErr.includes('api_key_invalid') || lowErr.includes('api key not valid') || lowErr.includes('suspended'))) {
+              fatalStop = true;
+            }
+            break;
           }
         }
         if (runCtrl.signal.aborted) return;
         if (activeAbortController === runCtrl) activeAbortController = null;
         isAiGenerating = false;
         removeTypingBubble();
+        syncSendStopButton();
         setAvatarState('idle');
-        addBubble('Hinata', `<span class="text-[#F87171] font-medium">Live AI Error:</span> ${lastErr}<br><span class="text-[#9AA0A6] text-xs">Settings → API Key & AI Engine mein apni Gemini key check karein.</span>`);
-        voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
+        const statusTag = lastHttpStatus > 0 ? `HTTP ${lastHttpStatus}: ` : '';
+        addBubble('Hinata', `<span class="text-[#F87171] font-medium">Live AI Error:</span> ${escapeHtml(statusTag + (lastErr || 'Network/Model error'))}<br><span class="text-[#9AA0A6] text-xs">Settings → API Key &amp; AI Engine mein apni Gemini key check karein.</span>`);
+        voiceStatus.textContent = lastHttpStatus > 0 ? `Error • HTTP ${lastHttpStatus}` : 'Error • Tap to retry';
         return;
       }
 
@@ -5884,11 +6008,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     function refreshAccessibilityStatus() {
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.isAccessibilityEnabled === 'function') {
-          const on = window.AndroidBridge.isAccessibilityEnabled();
-          accBadge.textContent = on ? 'ON' : 'OFF';
-          accBadge.className = on
-            ? 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold'
-            : 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[#9AA0A6] text-[10px] font-semibold';
+          const on = !!window.AndroidBridge.isAccessibilityEnabled();
+          const settingsOn = !on && typeof window.AndroidBridge.isAccessibilitySettingsEnabled === 'function'
+            ? !!window.AndroidBridge.isAccessibilitySettingsEnabled()
+            : false;
+          if (on) {
+            accBadge.textContent = 'ON ✓';
+            accBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold';
+          } else if (settingsOn) {
+            accBadge.textContent = 'Rebinding ⚠';
+            accBadge.className = 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FCD34D] text-[10px] font-semibold';
+          } else {
+            accBadge.textContent = 'OFF';
+            accBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[#9AA0A6] text-[10px] font-semibold';
+          }
         } else {
           accBadge.textContent = 'APK Only';
         }
@@ -6012,28 +6145,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const saveWakeNameBtn = document.getElementById('saveWakeNameBtn');
     const wakeNameSavedMsg = document.getElementById('wakeNameSavedMsg');
     const offlineEngineBadge = document.getElementById('offlineEngineBadge');
-    const downloadWakeModelBtn = document.getElementById('downloadWakeModelBtn');
-    const voiceMatchSwitch = document.getElementById('voiceMatchSwitch');
-    const voiceMatchStatusText = document.getElementById('voiceMatchStatusText');
-    const trainVoiceBtn = document.getElementById('trainVoiceBtn');
-    const resetVoicePrintBtn = document.getElementById('resetVoicePrintBtn');
-    const voiceMatchModal = document.getElementById('voiceMatchModal');
-    const closeVoiceModalBtn = document.getElementById('closeVoiceModalBtn');
-    const vmLevelRing = document.getElementById('vmLevelRing');
-    const vmLevelBar = document.getElementById('vmLevelBar');
-    const vmPromptText = document.getElementById('vmPromptText');
-    const vmWakeWordLabel = document.getElementById('vmWakeWordLabel');
-    const vmFeedbackText = document.getElementById('vmFeedbackText');
-    const vmRecordSampleBtn = document.getElementById('vmRecordSampleBtn');
     const permOverlayBtn = document.getElementById('permOverlayBtn');
     const permNotifBtn = document.getElementById('permNotifBtn');
     const permCallAudioBtn = document.getElementById('permCallAudioBtn');
     let bubbleEnabledUi = false;
     try { bubbleEnabledUi = localStorage.getItem('hinata_bubble_ui_v1') === '1'; } catch (e) {}
     let savedWakeName = 'Hinata';
-    let vmCurrentSens = 'balanced';
-    let vmSampleStep = 0;
-    let vmRecordingActive = false;
     try {
       savedWakeName = (window.AndroidBridge && typeof window.AndroidBridge.getWakeWordName === 'function')
         ? (window.AndroidBridge.getWakeWordName() || 'Hinata')
@@ -6043,25 +6160,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     function syncVoiceMatchUI(st) {
       if (!st) return;
-      vmCurrentSens = st.sensitivity || vmCurrentSens || 'balanced';
-      const vmOn = Boolean((st.voiceMatchEnabled ?? st.enabled) && (st.voiceEnrolled ?? st.enrolled));
-      const vmEnrolled = Boolean(st.voiceEnrolled ?? st.enrolled);
-      if (voiceMatchSwitch) voiceMatchSwitch.setAttribute('aria-checked', vmOn ? 'true' : 'false');
-      if (resetVoicePrintBtn) resetVoicePrintBtn.classList.toggle('hidden', !vmEnrolled);
-      if (trainVoiceBtn) trainVoiceBtn.textContent = vmEnrolled ? 'Retrain Voice (3x)' : 'Train My Voice (3x)';
-      if (voiceMatchStatusText) {
-        voiceMatchStatusText.textContent = vmEnrolled
-          ? (vmOn ? `Voice Match Ready ✓ (${vmCurrentSens})` : 'Voiceprint saved (OFF until you turn ON)')
-          : 'OFF by default — test Live Wake first or Train (3x)';
-        voiceMatchStatusText.className = vmOn
-          ? 'text-[11px] text-[#34A853] mt-0.5 truncate'
-          : 'text-[11px] text-[var(--text-secondary)] mt-0.5 truncate';
-      }
-      document.querySelectorAll('.vm-sens-btn').forEach((b) => {
-        const active = b.getAttribute('data-vm-sens') === vmCurrentSens;
-        b.classList.toggle('oled-btn-primary', active);
-        b.classList.toggle('oled-btn-muted', !active);
-      });
       if (offlineEngineBadge) {
         const speechOk = (st.speechAvailable ?? st.ready ?? true);
         if (speechOk) {
@@ -6095,10 +6193,30 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const accOk = typeof st.accessibilityEnabled === 'boolean'
           ? st.accessibilityEnabled
           : !!(window.AndroidBridge?.isAccessibilityEnabled && window.AndroidBridge.isAccessibilityEnabled());
-        accBadge.textContent = accOk ? 'ON ✓' : 'OFF ✗';
-        accBadge.className = accOk
-          ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium'
-          : 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
+        const accSettingsOn = !accOk && (typeof st.accessibilitySettingsEnabled === 'boolean'
+          ? st.accessibilitySettingsEnabled
+          : !!(window.AndroidBridge?.isAccessibilitySettingsEnabled && window.AndroidBridge.isAccessibilitySettingsEnabled()));
+        const accHelpEl = document.getElementById('diagAccHelpText');
+        const accAppInfoBtn = document.getElementById('diagAccAppInfoBtn');
+        if (accOk) {
+          accBadge.textContent = 'ON ✓';
+          accBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+          if (accHelpEl) accHelpEl.classList.add('hidden');
+          if (accAppInfoBtn) accAppInfoBtn.classList.add('hidden');
+        } else if (accSettingsOn) {
+          accBadge.textContent = 'Rebinding ⚠';
+          accBadge.className = 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FCD34D] text-[10px] font-medium';
+          if (accHelpEl) {
+            accHelpEl.textContent = 'Settings ON hai par Android connect nahi kar raha — Accessibility -> Hinata AI ko OFF karke fir ON karein (ya App Info -> Allow Restricted Settings allow karein).';
+            accHelpEl.classList.remove('hidden');
+          }
+          if (accAppInfoBtn) accAppInfoBtn.classList.remove('hidden');
+        } else {
+          accBadge.textContent = 'OFF ✗';
+          accBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
+          if (accHelpEl) accHelpEl.classList.add('hidden');
+          if (accAppInfoBtn) accAppInfoBtn.classList.add('hidden');
+        }
       }
       const curLevel = Math.max(0, Math.min(100, Number(st.liveMicLevel || 0)));
       if (micBar) micBar.style.width = curLevel + '%';
@@ -6113,28 +6231,36 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (liveBadge) {
+        const wState = String(st.wakeEngineState || '');
         if (st.downloading) {
           liveBadge.textContent = `Downloading Model ${st.percent || 0}%`;
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
-        } else if (st.wakeEngineState === 'Error' || st.wakeEngineError) {
-          liveBadge.textContent = 'Error';
+        } else if (wState === 'Error' || st.wakeEngineError) {
+          liveBadge.textContent = wState.startsWith('Paused') ? wState : 'Error';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         } else if (st.ready && st.wakeEnabled) {
-          liveBadge.textContent = (st.wakeEngineState === 'Listening') ? 'Listening ✓' : (st.wakeEngineState || 'Ready ✓');
-          liveBadge.className = (st.wakeEngineState === 'Listening')
-            ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium'
-            : 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
+          if (wState === 'Listening' || wState === 'Standby (Quiet)') {
+            liveBadge.textContent = (wState === 'Listening') ? 'Listening ✓' : 'Quiet Standby ✓';
+            liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+          } else {
+            liveBadge.textContent = wState || 'Ready ✓';
+            liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
+          }
         } else if (st.ready) {
           liveBadge.textContent = 'Ready (Wake OFF)';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
         } else {
-          liveBadge.textContent = st.wakeEngineState || 'OFF';
+          liveBadge.textContent = wState || 'OFF';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
         }
       }
       if (liveText) {
         const heardStr = st.liveHeardText || st.lastHeard || '';
-        if (st.lastHeard) {
+        const pausedInApp = st.wakeEnabled && String(st.wakeEngineState || '').includes('In Hinata App');
+        if (pausedInApp && !st.lastHeard) {
+          liveText.textContent = `Ready ✓ — Hinata app se bahar (Home/YouTube/Reels) aate hi "${savedWakeName}" auto-listen karega (ya Bubble tap karke test karein).`;
+          liveText.className = 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#4285F4]/35 text-xs text-[#8AB4F8] break-words';
+        } else if (st.lastHeard) {
           const scoreStr = (typeof st.lastScorePct === 'number' && st.lastScorePct >= 0)
             ? ` • Match: ${st.lastScorePct}% ${st.lastPassed ? '✓' : '✗'}`
             : ' • Triggered ✓';
@@ -6169,16 +6295,19 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (errMsg) {
           wakeErrEl.textContent = 'Engine Error: ' + errMsg;
           wakeErrEl.classList.remove('hidden');
-        } else if (engineState === 'Listening') {
+        } else if (engineState === 'Listening' || engineState === 'Standby (Quiet)') {
           wakeErrEl.classList.add('hidden');
         }
       }
       if (liveBadge && engineState) {
         if (engineState === 'Error' || errMsg) {
-          liveBadge.textContent = 'Error';
+          liveBadge.textContent = engineState.startsWith('Paused') ? engineState : 'Error';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         } else if (engineState === 'Listening') {
           liveBadge.textContent = 'Listening ✓';
+          liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+        } else if (engineState === 'Standby (Quiet)') {
+          liveBadge.textContent = 'Quiet Standby ✓';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
         }
       }
@@ -6205,6 +6334,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         }
       });
     }
+    const diagAccAppInfoBtnEl = document.getElementById('diagAccAppInfoBtn');
+    if (diagAccAppInfoBtnEl) {
+      diagAccAppInfoBtnEl.addEventListener('click', () => {
+        if (window.AndroidBridge?.openAppDetailsSettings) {
+          window.AndroidBridge.openAppDetailsSettings();
+        }
+      });
+    }
 
     window.onWakeTestUpdate = function() {
       if (typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
@@ -6224,162 +6361,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         clearInterval(liveWakePollTimer);
         liveWakePollTimer = null;
       }
-    }
-
-    window.onWakeModelProgress = function(pct, ready, errMsg) {
-      if (offlineEngineBadge) {
-        if (ready) {
-          offlineEngineBadge.textContent = 'Offline Engine Ready';
-          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
-          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
-        } else if (errMsg) {
-          offlineEngineBadge.textContent = 'Download Failed';
-          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
-          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.remove('hidden');
-        } else {
-          offlineEngineBadge.textContent = `Downloading Model ${pct}%`;
-          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
-          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
-        }
-      }
-    };
-
-    function updateEnrollModalStepUI(step, msg) {
-      [1, 2, 3].forEach((n) => {
-        const pill = document.getElementById('vmStep' + n);
-        if (!pill) return;
-        const done = (n - 1) < step;
-        const current = (n - 1) === step;
-        pill.className = done
-          ? 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#34A853]/20 text-[#6EE7B7] border border-[#34A853]/45'
-          : current
-            ? 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#4285F4]/20 text-[#8AB4F8] border border-[#4285F4]/40'
-            : 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1C1F26] text-[var(--text-secondary)] border border-[var(--border-subtle)]';
-      });
-      if (vmWakeWordLabel) vmWakeWordLabel.textContent = `"${savedWakeName}"`;
-      if (vmPromptText) {
-        vmPromptText.innerHTML = step < 3
-          ? `Tap Record &amp; say <strong class="text-[#8AB4F8]">"${escapeHtml(savedWakeName)}"</strong> naturally (Sample ${step + 1}/3)`
-          : 'All 3 samples captured! Tap Save to activate Voice Match.';
-      }
-      if (vmRecordSampleBtn) {
-        vmRecordSampleBtn.disabled = vmRecordingActive;
-        vmRecordSampleBtn.textContent = vmRecordingActive
-          ? `Listening... Say "${savedWakeName}"`
-          : (step < 3 ? `Record Sample ${step + 1}/3` : 'Finish & Save Voice Match');
-      }
-      if (vmFeedbackText && msg !== undefined) vmFeedbackText.textContent = msg;
-    }
-
-    window.onVoiceEnrollLevel = function(idx, lv) {
-      const clamped = Math.max(0, Math.min(100, lv || 0));
-      if (vmLevelBar) vmLevelBar.style.width = clamped + '%';
-      if (vmLevelRing) vmLevelRing.style.transform = `scale(${(1 + clamped * 0.0028).toFixed(2)})`;
-    };
-
-    window.onVoiceEnrollSampleDone = function(idx, ok, msg) {
-      vmRecordingActive = false;
-      if (vmLevelBar) vmLevelBar.style.width = '0%';
-      if (vmLevelRing) vmLevelRing.style.transform = 'scale(1)';
-      if (ok) {
-        vmSampleStep = Math.min(3, idx + 1);
-        updateEnrollModalStepUI(vmSampleStep, msg || `Sample ${vmSampleStep}/3 saved!`);
-        if (vmSampleStep >= 3 && window.AndroidBridge?.saveEnrolledVoicePrint) {
-          try {
-            const res = JSON.parse(window.AndroidBridge.saveEnrolledVoicePrint() || '{}');
-            if (res.ok) {
-              updateEnrollModalStepUI(3, res.message || 'Voice Match Ready ✓');
-              refreshBubbleStatus();
-              setTimeout(() => {
-                if (voiceMatchModal) voiceMatchModal.classList.add('hidden');
-              }, 1100);
-            } else {
-              vmSampleStep = 0;
-              updateEnrollModalStepUI(0, res.message || 'Retry training samples');
-            }
-          } catch (e) {}
-        }
-      } else {
-        updateEnrollModalStepUI(vmSampleStep, msg || 'Try again — speak clearly near mic.');
-      }
-    };
-
-    if (downloadWakeModelBtn) {
-      downloadWakeModelBtn.addEventListener('click', () => {
-        if (window.AndroidBridge?.downloadWakeModel) window.AndroidBridge.downloadWakeModel();
-      });
-    }
-    if (voiceMatchSwitch) {
-      voiceMatchSwitch.addEventListener('click', () => {
-        if (!window.AndroidBridge?.setVoiceMatchEnabled) {
-          addBubble('Hinata', 'Owner Voice Match sirf Android APK mein chalta hai.');
-          return;
-        }
-        try {
-          const st = JSON.parse(window.AndroidBridge.getVoiceMatchStatus() || '{}');
-          if (!st.enrolled) {
-            vmSampleStep = 0; vmRecordingActive = false;
-            updateEnrollModalStepUI(0, 'Train 3 voice samples first');
-            if (voiceMatchModal) voiceMatchModal.classList.remove('hidden');
-            return;
-          }
-          window.AndroidBridge.setVoiceMatchEnabled(!st.enabled);
-          refreshBubbleStatus();
-        } catch (e) {}
-      });
-    }
-    document.querySelectorAll('.vm-sens-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const s = btn.getAttribute('data-vm-sens') || 'balanced';
-        vmCurrentSens = s;
-        try { if (window.AndroidBridge?.setVoiceMatchSensitivity) window.AndroidBridge.setVoiceMatchSensitivity(s); } catch (e) {}
-        refreshBubbleStatus();
-      });
-    });
-    if (trainVoiceBtn) {
-      trainVoiceBtn.addEventListener('click', () => {
-        if (!window.AndroidBridge?.startVoiceEnrollmentSample) {
-          addBubble('Hinata', 'Owner Voice Match training sirf Android APK mein chalti hai.');
-          return;
-        }
-        vmSampleStep = 0;
-        vmRecordingActive = false;
-        updateEnrollModalStepUI(0, '');
-        if (voiceMatchModal) voiceMatchModal.classList.remove('hidden');
-      });
-    }
-    if (resetVoicePrintBtn) {
-      resetVoicePrintBtn.addEventListener('click', () => {
-        try { if (window.AndroidBridge?.clearVoicePrint) window.AndroidBridge.clearVoicePrint(); } catch (e) {}
-        refreshBubbleStatus();
-      });
-    }
-    if (closeVoiceModalBtn) {
-      closeVoiceModalBtn.addEventListener('click', () => {
-        vmRecordingActive = false;
-        if (voiceMatchModal) voiceMatchModal.classList.add('hidden');
-      });
-    }
-    if (vmRecordSampleBtn) {
-      vmRecordSampleBtn.addEventListener('click', () => {
-        if (vmRecordingActive) return;
-        if (vmSampleStep >= 3) {
-          try {
-            const res = JSON.parse(window.AndroidBridge?.saveEnrolledVoicePrint ? window.AndroidBridge.saveEnrolledVoicePrint() : '{}');
-            updateEnrollModalStepUI(3, res.message || 'Voice Match Ready ✓');
-            refreshBubbleStatus();
-            if (res.ok) setTimeout(() => voiceMatchModal?.classList.add('hidden'), 900);
-          } catch (e) {}
-          return;
-        }
-        vmRecordingActive = true;
-        updateEnrollModalStepUI(vmSampleStep, 'Recording 2 seconds...');
-        const started = window.AndroidBridge?.startVoiceEnrollmentSample ? window.AndroidBridge.startVoiceEnrollmentSample(vmSampleStep) : false;
-        if (!started) {
-          vmRecordingActive = false;
-          updateEnrollModalStepUI(vmSampleStep, 'Mic permission allow karein.');
-        }
-      });
     }
 
     function refreshBubbleStatus() {
@@ -6407,7 +6388,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (wakeWordSwitch) wakeWordSwitch.setAttribute('aria-checked', ww ? 'true' : 'false');
         if (wakeWordSubtitle) {
           wakeWordSubtitle.textContent = ww
-            ? `ON — SpeechRecognizer (hi-IN) listening for "${savedWakeName}"`
+            ? `ON — Quiet Voice Gate active for "${savedWakeName}" (Zero silent cut-cut)`
             : 'OFF by default — mic stays off until bubble tap';
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.getWakeEngineStatus === 'function') {
@@ -6519,8 +6500,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     refreshAccessibilityStatus();
     refreshBubbleStatus();
-    window.addEventListener('focus', refreshBubbleStatus);
-    window.addEventListener('focus', refreshAccessibilityStatus);
+    window.addEventListener('focus', () => {
+      refreshBubbleStatus();
+      refreshAccessibilityStatus();
+    });
 
     enableAccBtn.addEventListener('click', () => {
       try {
@@ -6539,7 +6522,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           return;
         }
         if (!window.AndroidBridge.isAccessibilityEnabled()) {
-          addBubble('Hinata', 'Pehle <strong>Phone Setup</strong> tab me jaakar <strong>Accessibility</strong> ON karein (Hinata AI ko allow karein).');
+          const msg = typeof window.AndroidBridge.getAccessibilityProblemMessage === 'function'
+            ? (window.AndroidBridge.getAccessibilityProblemMessage() || 'Pehle Settings me Accessibility ON karein.')
+            : 'Pehle <strong>Phone Setup</strong> tab me jaakar <strong>Accessibility</strong> ON karein (Hinata AI ko allow karein).';
+          addBubble('Hinata', msg);
           return;
         }
         const screenTxt = (window.AndroidBridge.getLastScreenText() || '').trim();

@@ -394,6 +394,15 @@ object CommandParser {
             return ParsedCommand.NeedsAiRouter
         }
 
+        // Smart Notification Reply (checked before Sleep Timer so reply text like "10 minute mein video band" never triggers a timer)
+        val replyMatch = if (!NOTIF_REPLY_RECIPIENT_RX.containsMatchIn(l)) NOTIF_REPLY_RX.find(normalizedRaw) else null
+        if (replyMatch != null) {
+            val txt = replyMatch.groupValues[1].trim(' ', ',', '.', ':', '-', '/')
+            if (txt.isNotEmpty() && !REPLY_FILLER_ONLY_RX.matches(txt)) {
+                return ParsedCommand.ReplyNotification(txt)
+            }
+        }
+
         // Universal Media Sleep Timer Cancel & Set (checked BEFORE YouTube/Spotify/Clock timer; strictly requires explicit duration)
         if (CANCEL_SLEEP_TIMER_RX.containsMatchIn(l)) {
             return ParsedCommand.CancelUniversalSleepTimer
@@ -413,14 +422,6 @@ object CommandParser {
             return ParsedCommand.TranslateOrSummarizeScreen
         }
 
-        // Smart Notification Reader & Quick Voice Reply
-        val replyMatch = if (!NOTIF_REPLY_RECIPIENT_RX.containsMatchIn(l)) NOTIF_REPLY_RX.find(normalizedRaw) else null
-        if (replyMatch != null) {
-            val txt = replyMatch.groupValues[1].trim(' ', ',', '.', ':', '-', '/')
-            if (txt.isNotEmpty() && !REPLY_FILLER_ONLY_RX.matches(txt)) {
-                return ParsedCommand.ReplyNotification(txt)
-            }
-        }
         if (NOTIF_READ_RX.containsMatchIn(l) && !NOTIF_READ_EXCLUDE_RX.containsMatchIn(l)) {
             return ParsedCommand.ReadNotifications
         }

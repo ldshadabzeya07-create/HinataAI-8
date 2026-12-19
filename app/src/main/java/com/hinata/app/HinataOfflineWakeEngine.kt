@@ -24,10 +24,12 @@ class HinataOfflineWakeEngine(
         private val PREFIX_WAKE_RX = Regex("^(hey|ok|hello|hi|ओके|हे)\\s+")
         private val DEFAULT_HINATA_VARIANTS = listOf(
             "hey hinata", "hi hinata", "ok hinata", "hello hinata",
-            "hinataa", "hinata", "hinative", "hi native", "he nata", "hi nata",
-            "he not a", "in data", "in a ta", "in at a", "henata", "hinatha",
+            "hey nata", "ok nata", "hinaata", "hinataa", "hinata",
+            "hinative", "hi native", "he nata", "hi nata", "he not a",
+            "in data", "in a ta", "in at a", "henata", "hinatha",
             "heena", "inata", "anata", "hinta", "hina", "he not", "nata",
-            "हे हिनाता", "हिनाता", "हिनाटा", "हिना", "हीनता"
+            "हे हिनाता", "ओके हिनाता", "हेलो हिनाता", "हिनाता", "हीनाता",
+            "हिनाटा", "हिनाथा", "हिना", "हीनता", "हिनता", "इनाता", "नाता"
         )
 
         private fun buildPhoneticVariants(wakeName: String): List<String> {
