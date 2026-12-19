@@ -71,8 +71,8 @@ object HinataAvatarManager {
     fun getCustomVrmFile(context: Context): File = File(getAvatarsDir(context), CUSTOM_FILE_NAME)
 
     fun hasDefaultVrm(context: Context): Boolean {
-        val f = getDefaultVrmFile(context)
-        return f.exists() && f.length() > 100_000L
+        // v41.0: White-shirt sample VRM auto-download is disabled; 2K X-Suit PNG is default.
+        return false
     }
 
     fun hasCustomVrm(context: Context): Boolean {
@@ -81,14 +81,16 @@ object HinataAvatarManager {
     }
 
     fun isModeEnabled(context: Context): Boolean {
+        if (!hasCustomVrm(context)) return false
         return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_MODE_ENABLED, false)
     }
 
     fun setModeEnabled(context: Context, enabled: Boolean): Boolean {
+        val actual = enabled && hasCustomVrm(context)
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_MODE_ENABLED, enabled).apply()
-        return enabled
+            .edit().putBoolean(KEY_MODE_ENABLED, actual).apply()
+        return actual
     }
 
     fun getCustomVrmName(context: Context): String {
@@ -98,26 +100,18 @@ object HinataAvatarManager {
 
     fun getStatusJson(context: Context): JSONObject {
         val hasCustom = hasCustomVrm(context)
-        val hasDefault = hasDefaultVrm(context)
+        val hasDefault = false
         val customName = if (hasCustom) getCustomVrmName(context).ifEmpty { "Custom VRM" } else ""
-        val activeUrl = when {
-            hasCustom -> SERVE_CUSTOM_URL
-            hasDefault -> SERVE_DEFAULT_URL
-            else -> ""
-        }
-        val activeLabel = when {
-            hasCustom -> customName
-            hasDefault -> "Hinata 3D Avatar"
-            else -> ""
-        }
+        val activeUrl = if (hasCustom) SERVE_CUSTOM_URL else ""
+        val activeLabel = if (hasCustom) customName else ""
         return JSONObject().apply {
             put("modeEnabled", isModeEnabled(context))
             put("hasCustom", hasCustom)
             put("hasDefault", hasDefault)
             put("customName", customName)
-            put("downloading", isDownloading)
-            put("percent", if (hasDefault) 100 else downloadPercent)
-            put("error", lastError)
+            put("downloading", false)
+            put("percent", 0)
+            put("error", "")
             put("activeUrl", activeUrl)
             put("activeLabel", activeLabel)
         }
@@ -139,81 +133,11 @@ object HinataAvatarManager {
         onProgress: ((percent: Int, ready: Boolean, error: String) -> Unit)? = null
     ) {
         val appCtx = context.applicationContext
-        if (hasDefaultVrm(appCtx)) {
-            downloadPercent = 100
-            lastError = ""
-            onProgress?.let { mainHandler.post { it(100, true, "") } }
-            return
-        }
-        if (onProgress != null) {
-            listeners.add(onProgress)
-        }
-        synchronized(this) {
-            if (isDownloading) {
-                onProgress?.let { cb -> mainHandler.post { cb(downloadPercent, false, "") } }
-                return
-            }
-            isDownloading = true
-            downloadPercent = 0
-            lastError = ""
-        }
-
-        scope.launch {
-            val dir = getAvatarsDir(appCtx).apply { mkdirs() }
-            val partFile = File(dir, DEFAULT_PART_NAME)
-            val destFile = File(dir, DEFAULT_FILE_NAME)
-            try {
-                if (partFile.exists()) partFile.delete()
-                val req = Request.Builder().url(DEFAULT_VRM_URL).build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Download HTTP ${resp.code}")
-                    }
-                    val body = resp.body ?: throw IllegalStateException("Empty VRM response")
-                    val totalBytes = body.contentLength().coerceAtLeast(10_780_000L)
-                    var readTotal = 0L
-                    var lastEmittedPct = -1
-                    var lastEmitMs = 0L
-
-                    BufferedInputStream(body.byteStream(), 16384).use { bis ->
-                        FileOutputStream(partFile).use { fos ->
-                            val buf = ByteArray(16384)
-                            var n: Int
-                            while (bis.read(buf).also { n = it } != -1) {
-                                fos.write(buf, 0, n)
-                                readTotal += n
-                                val pct = ((readTotal * 98L) / totalBytes).toInt().coerceIn(1, 98)
-                                val now = System.currentTimeMillis()
-                                if (pct != lastEmittedPct && (pct - lastEmittedPct >= 2 || now - lastEmitMs > 160L)) {
-                                    lastEmittedPct = pct
-                                    lastEmitMs = now
-                                    downloadPercent = pct
-                                    notifyListeners(pct, false, "")
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!partFile.exists() || partFile.length() < 100_000L) {
-                    throw IllegalStateException("Downloaded 3D avatar file incomplete")
-                }
-                if (destFile.exists()) destFile.delete()
-                if (!partFile.renameTo(destFile)) {
-                    partFile.copyTo(destFile, overwrite = true)
-                    partFile.delete()
-                }
-                downloadPercent = 100
-                lastError = ""
-                isDownloading = false
-                notifyListeners(100, true, "")
-            } catch (ex: Exception) {
-                try { if (partFile.exists()) partFile.delete() } catch (_: Exception) {}
-                val err = ex.message?.trim()?.take(90) ?: "Download failed"
-                lastError = err
-                isDownloading = false
-                notifyListeners(downloadPercent, false, err)
-            }
-        }
+        try { getDefaultVrmFile(appCtx).delete() } catch (_: Exception) {}
+        isDownloading = false
+        downloadPercent = 0
+        lastError = ""
+        onProgress?.let { mainHandler.post { it(0, false, "Custom .vrm import Settings mein optional hai (2K X-Suit active)") } }
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String {

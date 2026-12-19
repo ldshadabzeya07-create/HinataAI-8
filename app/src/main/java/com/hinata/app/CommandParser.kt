@@ -174,9 +174,11 @@ object CommandParser {
     private val LOCAL_FILE_CUE_RX = Regex("(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन)", RegexOption.IGNORE_CASE)
 
     private val SCREEN_TRANSLATE_RX = Regex("(ise\\s*hindi\\s*(mein|me)\\s*samjhao|screen\\s*translate|is\\s*page\\s*ka\\s*(summary|matlab)|screen\\s*(ka\\s*)?summary|screen\\s*samjhao|hindi\\s*(mein|me)\\s*translate|इसे\\s*हिंदी\\s*में\\s*समझाओ|स्क्रीन\\s*ट्रांसलेट|इस\\s*पेज\\s*का\\s*समरी|स्क्रीन\\s*समझाओ)", RegexOption.IGNORE_CASE)
-    private val NOTIF_READ_RX = Regex("(naya\\s*(message|msg|notification)|kiska\\s*(message|msg)|message\\s*padho|notification\\s*(padho|read)|नया\\s*मैसेज\\s*पढ़ो|किसका\\s*मैसेज\\s*आया|मैसेज\\s*पढ़ो)", RegexOption.IGNORE_CASE)
-    private val NOTIF_REPLY_RX = Regex("^(?:hinata\\s+|हिनाता\\s+|हीनता\\s+)?(?:reply(?:\\s+(?:karo|kar|do|bhejo))?|jawab(?:\\s+(?:bhej\\s*do|bhejo|do|de\\s*do))?|रिप्लाई(?:\\s+(?:करो|कर|दो|भेजो))?|जवाब(?:\\s+(?:भेज\\s*दो|भेजो|दो))?)\\s+(.+)$", RegexOption.IGNORE_CASE)
-    private val REPLY_FILLER_ONLY_RX = Regex("^(karo|kar|do|bhejo|bhej\\s*do|करो|कर|दो|भेजो)$", RegexOption.IGNORE_CASE)
+    private val NOTIF_READ_RX = Regex("((upar\\s*(wala|ka)|sabse\\s*upar|status\\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\\s*(वाला|का)|सबसे\\s*ऊपर|व्हाट्सएप|नया|किसका)\\s*(?:ka\\s*|ke\\s*|par\\s*|pe\\s*|का\\s*|के\\s*|पर\\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\\s*(padho|padh\\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\\s*के\\s*सुनाओ|सुनाओ|आया)|read\\s*notifications?)", RegexOption.IGNORE_CASE)
+    private val NOTIF_READ_EXCLUDE_RX = Regex("(whatsapp\\s*(open|kholo)|व्हाट्सएप\\s*(ओपन|खोलो)|message\\s*(bhejo|likho|mein\\s*(bolo|likho|batao))|reply|रिप्लाई|जवाब|मैसेज\\s*(में|मे)\\s*(बोलो|लिखो|बताओ))", RegexOption.IGNORE_CASE)
+    private val NOTIF_REPLY_RX = Regex("(?:reply(?:\\s+(?:karo|kar|do|de\\s*do|bhejo))?|jawab(?:\\s+(?:bhej\\s*do|bhejo|do|de\\s*do))?|message\\s*(?:reply|mein\\s*(?:bolo|likho|batao|bhejo))|रिप्लाई(?:\\s+(?:करो|कर|दो|दे\\s*दो|भेजो))?|जवाब(?:\\s+(?:भेज\\s*दो|दे\\s*दो|दो|भेजो))?|मैसेज\\s*(?:में|मे|पे|पर)\\s*(?:बोलो|लिखो|बताओ|भेजो))(?:\\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\\s*/\\s*(?:reply(?:\\s+(?:karo|do))?|रिप्लाई(?:\\s+(?:करो|दो))?)\\s*)?\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTIF_REPLY_RECIPIENT_RX = Regex("(whatsapp|व्हाट्सएप)\\s+\\S+\\s+ko\\s+message", RegexOption.IGNORE_CASE)
+    private val REPLY_FILLER_ONLY_RX = Regex("^(karo|kar|do|bhejo|bhej\\s*do|करो|कर|दो|भेजो|कि|की)$", RegexOption.IGNORE_CASE)
     private val DOC_READER_RX = Regex("(pdf\\s*(padho|read|sunao|kholo)|document\\s*(padho|read|sunao)|notes\\s*(padho|read|sunao)|पीडीएफ\\s*(पढ़ो|सुनाओ)|डॉक्यूमेंट\\s*(पढ़ो|सुनाओ)|नोट्स\\s*(पढ़ो|सुनाओ))", RegexOption.IGNORE_CASE)
     private val SHARE_SCREENSHOT_RX = Regex("((aakhiri|last|recent|आखिरी)\\s*screenshot.*(share|bhejo|send|शेयर|भेजो)|screenshot\\s*(whatsapp\\s*par\\s*|par\\s*)?(share|शेयर)\\s*(karo|kar|do)?)", RegexOption.IGNORE_CASE)
     private val SHARE_LOCATION_RX = Regex("((meri\\s*|my\\s*|अपनी\\s*)?location\\s*(share|bhejo|send|शेयर|भेजो)|लोकेशन\\s*(शेयर|भेजो))", RegexOption.IGNORE_CASE)
@@ -275,7 +277,7 @@ object CommandParser {
     private val GENERIC_STOP_PAUSE_RX = Regex("^(?:hinata\\s*,?\\s*|हिनाता\\s+|हीनता\\s+)?(?:band\\s*kar\\s*do|band\\s*karo|stop|pause\\s*karo|पॉज\\s*करो|पॉज़\\s*करो|बंद\\s*कर\\s*दो|बंद\\s*करो)$", RegexOption.IGNORE_CASE)
     private val NEXT_SONG_RX = Regex("((dusra|doosra|agla|next|change|badlo|badal|naya|another|दूसरा|अगला|नेक्स्ट|नया)\\s*(?:wala\\s*|वाला\\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\\s+(?:ko|को))?\\s*(change(?:\\s*kar(?:\\s*do|\\s*o)?)?|badlo|badal\\s*do|next|aage|चेंज(?:\\s*करो)?|बदलो|बदल\\s*दो))", RegexOption.IGNORE_CASE)
     private val PREV_SONG_RX = Regex("((pichla|pichhla|previous|prev|पिछला)\\s*(?:wala\\s*|वाला\\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग))", RegexOption.IGNORE_CASE)
-    private val LIVE_TIME_RX = Regex("(kitna\\s*baj\\s*rah|kya\\s*time|time\\s*kya\\s*hua|samay\\s*kya|what\\s*time\\s*is\\s*it|current\\s*time|abhi\\s*kya\\s*time|कितना\\s*बज\\s*रहा|टाइम\\s*क्या\\s*हुआ|क्या\\s*टाइम|समय\\s*क्या\\s*हुआ)", RegexOption.IGNORE_CASE)
+    private val LIVE_TIME_RX = Regex("(^\\s*(?:time|samay|समय)\\s*\\??\\s*$|time\\s*batao|टाइम\\s*बताओ|kitna\\s*baj\\s*rah|kya\\s*time|time\\s*kya\\s*hua|samay\\s*kya|what\\s*time\\s*is\\s*it|current\\s*time|abhi\\s*kya\\s*time|कितना\\s*बज\\s*रहा|टाइम\\s*क्या\\s*हुआ|क्या\\s*टाइम|समय\\s*क्या\\s*हुआ)", RegexOption.IGNORE_CASE)
     private val SLEEP_MIN_RX = Regex("(\\d{1,3})\\s*(ghante|ghanta|hour|hours|hr|hrs|घंटे|घंटा|घन्टे|minute|minutes|min|mins|मिनट|मीनिट)", RegexOption.IGNORE_CASE)
     private val LOCAL_MUSIC_KEYWORD_RX = Regex("(gaana|gana|gaane|song|songs|music|audio|local\\s*music|local\\s*song|mono\\s*music|random\\s*song|random\\s*gaana|sleep\\s*timer|गाना|गाने|गीत|सॉन्ग|सॉंग|म्यूजिक|म्यूज़िक|ऑडियो|रैंडम|लोकल)", RegexOption.IGNORE_CASE)
     private val LOCAL_SIGNAL_RX = Regex("(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|phone\\s*mein|phone\\s*me|फोन\\s*में|फ़ोन\\s*में|storage|स्टोरेज|offline|ऑफलाइन|sleep\\s*timer|खुद\\s*बंद|so\\s*jau|सो\\s*जाऊं)", RegexOption.IGNORE_CASE)
@@ -300,6 +302,18 @@ object CommandParser {
     private val INAPP_HERE_RX = Regex("(yahan\\s+se|yaha\\s+se|is\\s+page|यहाँ\\s+से|यहां\\s+से|इस\\s+पेज|isi\\s+app|इसी\\s+ऐप)", RegexOption.IGNORE_CASE)
     private val DYNAMIC_OPEN_RX = Regex("(open|kholo|khol|खोलो|खोल|ओपन(\\s*करो)?|play|प्ले|chalao|chala|चलाओ|bajao|बजाओ|on\\s*karo|chalu\\s*karo|चालू\\s*करो|चला)", RegexOption.IGNORE_CASE)
     private val DYNAMIC_STRIP_RX = Regex("(hinata|heena|hi\\s*nata|he\\s*nata|mere\\s+liye|please|open|kholo|khol|on\\s*karo|chalu\\s*karo|chalao|chala|karo|kar|do|app|ko|ऐप|एप|ओपन|खोलो|खोल|चलाओ|चालू|करो|दो|मेरे|लिए)", RegexOption.IGNORE_CASE)
+    private val NON_APP_SENTENCE_RX = Regex("(access|permission|notif|message|reply|jawab|padho|bolo|batao|bhejo|kar\\s*diya|diya\\s*hai|diye\\s*hain|kiya\\s*hai|ho\\s*gaya|abhi|aur|lekin|phir|fir|agar|already|because|kaise|kya|why|how|एक्सेस|परमिशन|मैसेज|रिप्लाई|जवाब|पढ़ो|बोलो|बताओ|भेजो|कर\\s*दिया|दिया\\s*है|दिए\\s*हैं|किया\\s*है|हो\\s*गया|अभी|और|लेकिन|फिर|अगर|कैसे|क्या)", RegexOption.IGNORE_CASE)
+
+    private fun isShortDirectAppLaunch(rawLower: String, candidate: String): Boolean {
+        val noWake = rawLower.replace(Regex("^(hinata|heena|hi\\s*nata|he\\s*nata|हिनाता|हीनता)[,\\s]*"), "").trim()
+        val rawWords = noWake.split(WHITESPACE_RX).filter { it.isNotBlank() }
+        if (rawWords.isEmpty() || rawWords.size > 5) return false
+        if (NON_APP_SENTENCE_RX.containsMatchIn(noWake)) return false
+        val cleanCand = candidate.trim()
+        if (cleanCand.length < 2 || cleanCand.any { it == ',' || it == ';' || it == '?' || it == '!' }) return false
+        val candWords = cleanCand.split(WHITESPACE_RX).filter { it.isNotBlank() }
+        return candWords.size in 1..3
+    }
 
     private fun normalizeHindiDigits(s: String): String {
         val sb = StringBuilder(s.length)
@@ -400,15 +414,15 @@ object CommandParser {
         }
 
         // Smart Notification Reader & Quick Voice Reply
-        if (NOTIF_READ_RX.containsMatchIn(l)) {
-            return ParsedCommand.ReadNotifications
-        }
-        val replyMatch = NOTIF_REPLY_RX.find(normalizedRaw)
+        val replyMatch = if (!NOTIF_REPLY_RECIPIENT_RX.containsMatchIn(l)) NOTIF_REPLY_RX.find(normalizedRaw) else null
         if (replyMatch != null) {
-            val txt = replyMatch.groupValues[1].trim(' ', ',', '.', ':', '-')
+            val txt = replyMatch.groupValues[1].trim(' ', ',', '.', ':', '-', '/')
             if (txt.isNotEmpty() && !REPLY_FILLER_ONLY_RX.matches(txt)) {
                 return ParsedCommand.ReplyNotification(txt)
             }
+        }
+        if (NOTIF_READ_RX.containsMatchIn(l) && !NOTIF_READ_EXCLUDE_RX.containsMatchIn(l)) {
+            return ParsedCommand.ReadNotifications
         }
 
         // PDF & Notes Audio Reader
@@ -742,21 +756,21 @@ object CommandParser {
             }
         }
 
-        // Open named popular apps
+        // Open named popular apps (short direct commands only)
         val hit = OPEN_HINTS.firstOrNull { l.contains(it.first) }
-        if (hit != null) {
+        if (hit != null && isShortDirectAppLaunch(l, hit.first)) {
             return ParsedCommand.OpenNamedApp(hit.first, hit.second)
         }
 
-        // Open Settings or dynamic installed app
+        // Open Settings or dynamic installed app (short direct commands only, never hijack long sentences)
         if (DYNAMIC_OPEN_RX.containsMatchIn(l)) {
-            if (l.contains("setting") || l.contains("सेटिंग")) {
-                return ParsedCommand.OpenSettings
-            }
             val strippedName = l
                 .replace(DYNAMIC_STRIP_RX, " ")
                 .replace(WHITESPACE_RX, " ").trim()
-            if (strippedName.length >= 2) {
+            if ((l.contains("setting") || l.contains("सेटिंग")) && isShortDirectAppLaunch(l, "settings")) {
+                return ParsedCommand.OpenSettings
+            }
+            if (isShortDirectAppLaunch(l, strippedName)) {
                 return ParsedCommand.OpenDynamicApp(strippedName)
             }
         }

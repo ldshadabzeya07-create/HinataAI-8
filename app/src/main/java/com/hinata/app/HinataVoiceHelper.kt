@@ -78,12 +78,14 @@ class HinataVoiceHelper(
 
     @Volatile
     private var cachedLiveTtsModels: List<String>? = null
+    @Volatile
+    private var ttsDiscoveryAttempted: Boolean = false
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
     private val cacheDir: File by lazy {
@@ -456,6 +458,8 @@ class HinataVoiceHelper(
 
     private fun discoverLiveTtsModels(apiKey: String): List<String> {
         cachedLiveTtsModels?.let { if (it.isNotEmpty()) return it }
+        if (ttsDiscoveryAttempted) return emptyList()
+        ttsDiscoveryAttempted = true
         return try {
             val req = Request.Builder()
                 .url("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey")
@@ -477,9 +481,8 @@ class HinataVoiceHelper(
             }
             val sorted = found.sortedByDescending {
                 when {
-                    it.contains("3.8-flash-tts") -> 100
-                    it.contains("3.8-flash-lite-tts") -> 90
-                    it.contains("3.1-flash-tts") -> 80
+                    it.contains("flash-preview-tts") -> 100
+                    it.contains("flash-tts") -> 85
                     it.contains("flash") -> 50
                     else -> 10
                 }
@@ -500,10 +503,8 @@ class HinataVoiceHelper(
     ): File? {
         val discovered = discoverLiveTtsModels(apiKey)
         val fallbackList = listOf(
-            "gemini-3.8-flash-tts",
-            "gemini-3.8-flash-lite-tts",
-            "gemini-3.1-flash-tts-preview",
-            "gemini-2.5-flash-preview-tts"
+            "gemini-2.5-flash-preview-tts",
+            "gemini-2.5-pro-preview-tts"
         )
         val ttsModels = (discovered + fallbackList).distinct()
         val jsonMedia = "application/json; charset=utf-8".toMediaType()

@@ -25,9 +25,8 @@ data class AgentPlan(
 object HinataToolRouter {
 
     private val MODELS = listOf(
-        "gemini-3.8-flash",
-        "gemini-4-hydrogen",
-        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.0-flash"
     )
@@ -133,7 +132,7 @@ object HinataToolRouter {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
                     connectTimeout = 5000
-                    readTimeout = 10000
+                    readTimeout = 8000
                     doOutput = true
                 }
                 val body = JSONObject().apply {
@@ -146,10 +145,14 @@ object HinataToolRouter {
                     put("generationConfig", JSONObject().apply {
                         put("temperature", 0.1)
                         put("responseMimeType", "application/json")
+                        if (model.contains("2.5")) {
+                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                        }
                     })
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                if (conn.responseCode in 200..299) {
+                val respCode = conn.responseCode
+                if (respCode in 200..299) {
                     val resp = conn.inputStream.bufferedReader().readText()
                     val text = JSONObject(resp)
                         .optJSONArray("candidates")
@@ -208,6 +211,8 @@ object HinataToolRouter {
                             return AgentPlan(steps = stepsOut, summaryHinglish = summary)
                         }
                     }
+                } else if (respCode == 401 || respCode == 403 || respCode == 429) {
+                    break
                 }
             } catch (_: Exception) {}
         }

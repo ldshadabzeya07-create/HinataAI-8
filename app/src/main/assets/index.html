@@ -674,52 +674,33 @@
               <div class="min-w-0 pr-2">
                 <div class="flex items-center gap-2">
                   <span class="text-[14px] font-medium">Hands-Free Wake Word</span>
-                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Offline Engine</span>
+                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Speech Ready</span>
                 </div>
-                <div id="wakeWordSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">OFF by default (mic stays off until tapped)</div>
+                <div id="wakeWordSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">OFF by default — mic stays off until tapped</div>
               </div>
               <button id="wakeWordSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Wake Word">
                 <span class="hinata-switch-knob"></span>
               </button>
             </div>
             <div class="p-4 border-t border-[var(--border-subtle)] space-y-2.5">
-              <label for="wakeNameInput" class="block text-[11px] font-medium text-[var(--text-secondary)]">Wake Name (smart phonetic offline match)</label>
+              <label for="wakeNameInput" class="block text-[11px] font-medium text-[var(--text-secondary)]">Wake Name (SpeechRecognizer hi-IN)</label>
               <div class="flex items-center gap-2">
                 <input id="wakeNameInput" type="text" maxlength="28" value="Hinata" placeholder="Hinata" class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
                 <button id="saveWakeNameBtn" type="button" class="oled-btn-primary shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Save</button>
               </div>
               <div class="flex items-center justify-between gap-2">
                 <span id="wakeNameSavedMsg" class="hidden text-[11px] text-[#34A853]"></span>
-                <button id="downloadWakeModelBtn" type="button" class="hidden text-[11px] font-medium text-[var(--accent-soft)] hover:underline cursor-pointer">Download Offline Model (~36MB)</button>
+                <button id="downloadWakeModelBtn" type="button" class="hidden">Speech Service</button>
               </div>
             </div>
           </div>
 
-          <!-- Owner Voice Match ("Only My Voice") -->
-          <div class="oled-card overflow-hidden">
-            <div class="oled-row">
-              <div class="min-w-0 pr-2">
-                <div class="text-[14px] font-medium">Only My Voice (Voice Match)</div>
-                <div id="voiceMatchStatusText" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">OFF by default — test Live Wake first</div>
-              </div>
-              <button id="voiceMatchSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Only My Voice">
-                <span class="hinata-switch-knob"></span>
-              </button>
-            </div>
-            <div class="p-4 border-t border-[var(--border-subtle)] space-y-3">
-              <div>
-                <div class="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5">Voice Match Sensitivity</div>
-                <div class="grid grid-cols-3 gap-1.5">
-                  <button type="button" data-vm-sens="relaxed" class="vm-sens-btn oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Relaxed</button>
-                  <button type="button" data-vm-sens="balanced" class="vm-sens-btn oled-btn-primary py-2 rounded-xl text-[11px] font-medium cursor-pointer">Balanced</button>
-                  <button type="button" data-vm-sens="strict" class="vm-sens-btn oled-btn-muted py-2 rounded-xl text-[11px] font-medium cursor-pointer">Strict</button>
-                </div>
-              </div>
-              <div class="flex items-center gap-2">
-                <button id="trainVoiceBtn" type="button" class="oled-btn-primary flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold cursor-pointer">Train My Voice (3x)</button>
-                <button id="resetVoicePrintBtn" type="button" class="hidden oled-btn-muted px-3.5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Reset</button>
-              </div>
-            </div>
+          <!-- Legacy Voice Match Container (Hidden in v41.0; pure SpeechRecognizer wake mode active) -->
+          <div class="hidden">
+            <div id="voiceMatchStatusText"></div>
+            <button id="voiceMatchSwitch" type="button"></button>
+            <button id="trainVoiceBtn" type="button"></button>
+            <button id="resetVoicePrintBtn" type="button"></button>
           </div>
 
           <!-- Live 5-Point Diagnostic Panel -->
@@ -746,7 +727,7 @@
                 </div>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[var(--text-secondary)]">3. Offline Wake Engine:</span>
+                <span class="text-[var(--text-secondary)]">3. Speech Wake Engine:</span>
                 <span id="liveWakeEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF</span>
               </div>
               <div id="diagWakeErrorText" class="hidden px-2.5 py-1.5 rounded-lg bg-[#D94B4B]/12 border border-[#D94B4B]/35 text-[11px] text-[#FCA5A5] break-words"></div>
@@ -759,14 +740,14 @@
               </div>
               <div class="pt-1">
                 <div class="text-[var(--text-secondary)] mb-1">5. Live Heard Text:</div>
-                <div id="liveWakeResultText" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[var(--text-secondary)] break-words">Turn on Hands-Free Wake Word and say "Hinata" to test live...</div>
+                <div id="liveWakeResultText" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[var(--text-secondary)] break-words">Tap Bubble or turn on Hands-Free Wake Word to test...</div>
               </div>
             </div>
-            <div id="liveWakeThresholdHint" class="text-[11px] text-[var(--text-secondary)]">Relaxed 42% • Balanced 55% • Strict 68%</div>
+            <div id="liveWakeThresholdHint" class="hidden"></div>
           </div>
 
           <p class="px-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-            Floating Bubble aur Hands-Free Wake Word alag-alag kaam karte hain. Wake Word ON karne par offline Vosk bina YouTube/Reels ko disturb kiye sunta hai — aur "Only My Voice" sirf aapki awaaz par trigger karta hai.
+            Floating Bubble aur Hands-Free Wake Word Android hi-IN SpeechRecognizer par bina Activity launch kiye chalte hain (App Lock-safe), aur Hinata app, games, ya calls ke waqt auto-pause ho jaate hain.
           </p>
           <div class="oled-card p-3 flex gap-2">
             <button id="startBubbleBtn" type="button" class="oled-btn-primary flex-1 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Turn ON</button>
@@ -926,11 +907,11 @@
             <div class="space-y-1.5">
               <label for="creatorModelSelect" class="block text-[11px] text-[var(--text-secondary)] font-medium">AI Model Override</label>
               <select id="creatorModelSelect" class="oled-input w-full px-3 py-2 text-xs bg-[#0B0C0E]">
-                <option value="auto">Auto Best</option>
-                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-                <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
-                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="auto">Auto Fastest (Flash-Lite)</option>
+                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+                <option value="gemini-2.0-flash-lite">gemini-2.0-flash-lite</option>
                 <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
               </select>
             </div>
 
@@ -2780,27 +2761,25 @@
               await loadVrmFromUrl(st.activeUrl, customModelName);
               return true;
             }
-            if (st.hasDefault && st.activeUrl) {
-              await loadVrmFromUrl(st.activeUrl, 'Hinata 3D');
-              return true;
-            }
-            if (typeof window.AndroidBridge.downloadDefaultAvatar === 'function') {
-              updateStatusUI(`Downloading 3D Avatar... ${st.percent || 0}%`, false);
-              window.AndroidBridge.downloadDefaultAvatar();
+          } else {
+            const saved = await HinataAvatarDB.load();
+            if (saved && saved.buffer) {
+              await parseVrmBuffer(saved.buffer, saved.name || 'Custom VRM');
               return true;
             }
           }
-
-          const saved = await HinataAvatarDB.load();
-          if (saved && saved.buffer) {
-            await parseVrmBuffer(saved.buffer, saved.name || 'Custom VRM');
-            return true;
-          }
-          await downloadDefaultVrmWebFallback();
-          return true;
+          // v41.0: Never auto-download white-shirt sample VRM; keep 2K X-Suit PNG default unless custom .vrm imported.
+          modeEnabled = false;
+          try { localStorage.setItem(MODE_KEY, '0'); } catch (e) {}
+          try { if (window.AndroidBridge?.setAvatar3dEnabled) window.AndroidBridge.setAvatar3dEnabled(false); } catch (e) {}
+          clearSlotClass();
+          updateStatusUI('Import a custom .vrm file in Settings (2K HD X-Suit active)', false);
+          return false;
         } catch (err) {
-          const reason = (err && err.message) ? err.message : 'check internet for 3D VRM';
-          updateStatusUI('2K HD active (' + reason + ')', false);
+          const reason = (err && err.message) ? err.message : 'VRM error';
+          modeEnabled = false;
+          try { localStorage.setItem(MODE_KEY, '0'); } catch (e) {}
+          updateStatusUI('2K HD X-Suit active (' + reason + ')', false);
           clearSlotClass();
           return false;
         }
@@ -2900,17 +2879,20 @@
         try {
           if (window.AndroidBridge?.getAvatar3dStatus) {
             const st = JSON.parse(window.AndroidBridge.getAvatar3dStatus() || '{}');
-            if (typeof st.modeEnabled === 'boolean') {
-              modeEnabled = st.modeEnabled;
-              try { localStorage.setItem(MODE_KEY, modeEnabled ? '1' : '0'); } catch (e) {}
-            }
+            modeEnabled = Boolean(st.hasCustom && st.modeEnabled);
+            try { localStorage.setItem(MODE_KEY, modeEnabled ? '1' : '0'); } catch (e) {}
             if (st.hasCustom && st.customName) customModelName = st.customName;
           } else {
             const saved = await HinataAvatarDB.load();
-            if (saved && saved.name) customModelName = saved.name;
+            if (saved && saved.name) {
+              customModelName = saved.name;
+            } else {
+              modeEnabled = false;
+              try { localStorage.setItem(MODE_KEY, '0'); } catch (e) {}
+            }
           }
           updateStatusUI(
-            modeEnabled ? 'Preparing 3D...' : (customModelName ? '2K HD Active (' + customModelName + ' saved)' : '2K HD X-Suit active (auto 3D VRM ready)'),
+            modeEnabled ? 'Preparing Custom 3D...' : (customModelName ? '2K HD X-Suit active (' + customModelName + ' saved)' : '2K HD X-Suit active (Custom .vrm optional)'),
             !!customModelName
           );
           if (modeEnabled) activateMode(true);
@@ -2971,11 +2953,8 @@
       if (clrBtn) clrBtn.addEventListener('click', () => Hinata3DAnimator.clearCustomVrm());
 
       function runPreviewGesture(kind, msg) {
-        if (!Hinata3DAnimator.hasModel() && !Hinata3DAnimator.isEnabled()) {
-          Hinata3DAnimator.activateMode(true);
-        }
         Hinata3DAnimator.triggerGesture(kind);
-        openHinataStage3D(Hinata3DAnimator.hasModel() ? msg : `${msg} (Loading 3D VRM...)`);
+        openHinataStage3D(msg);
       }
       if (pWave) pWave.addEventListener('click', () => runPreviewGesture('wave', 'Hi Sir! Main ready hoon.'));
       if (pShy) pShy.addEventListener('click', () => runPreviewGesture('shy', 'Hehe... thank you Sir!'));
@@ -4866,17 +4845,20 @@ IMPORTANT FOR WHATSAPP: Always write the WhatsApp "query" message in Roman Hingl
 - "JioCinema open karo aur Bigg Boss play karo" -> {"action":"open_app_search","app":"jiocinema","query":"Bigg Boss","fullVolume":false}
 - "Hotstar pe cricket chalao" -> {"action":"open_app_search","app":"hotstar","query":"cricket","fullVolume":false}
 Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|timer|open_app_search|open_app|none","app":"optional app name","hour":0,"minute":0,"seconds":0,"query":"clean text","fullVolume":false}`;
-      for (const m of ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']) {
+      for (const m of ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite']) {
         try {
           const ctrl = new AbortController();
           const tId = setTimeout(() => ctrl.abort(), 2500);
+          const bodyObj = { contents: [{ parts: [{ text: prompt }] }] };
+          if (m.includes('2.5')) bodyObj.generationConfig = { thinkingConfig: { thinkingBudget: 0 } };
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+            body: JSON.stringify(bodyObj),
             signal: ctrl.signal
           });
           clearTimeout(tId);
+          if (res.status === 401 || res.status === 403 || res.status === 429) break;
           if (!res.ok) continue;
           const data = await res.json();
           const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -4968,6 +4950,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       return kept.join(' ').trim();
     }
 
+    function isShortDirectAppLaunchJs(normLower, strippedApp) {
+      const noWake = String(normLower || '')
+        .replace(/^(hinata|heena|hi\s*nata|he\s*nata|हिनाता|हीनता)[,\s]*/i, '')
+        .trim();
+      const words = noWake.split(/\s+/).filter(Boolean);
+      if (words.length === 0 || words.length > 5) return false;
+      if (/(access|permission|notif|message|reply|jawab|padho|bolo|batao|bhejo|kar\s*diya|diya\s*hai|diye\s*hain|kiya\s*hai|ho\s*gaya|abhi|aur|lekin|phir|fir|agar|already|because|kaise|kya|why|how|एक्सेस|परमिशन|मैसेज|रिप्लाई|जवाब|पढ़ो|बोलो|बताओ|भेजो|कर\s*दिया|दिया\s*है|दिए\s*हैं|किया\s*है|हो\s*गया|अभी|और|लेकिन|फिर|अगर|कैसे|क्या)/i.test(noWake)) {
+        return false;
+      }
+      const cleanCand = String(strippedApp || '').trim();
+      if (!cleanCand || cleanCand.length < 2 || /[,;?!]/.test(cleanCand)) return false;
+      const candWords = cleanCand.split(/\s+/).filter(Boolean);
+      return candWords.length >= 1 && candWords.length <= 3;
+    }
+
     window.onHinataRoutineResult = function(title, popupText, speakText) {
       window.__skipImmediateRoutineSpeak = false;
       const outText = speakText || popupText || title;
@@ -5007,14 +5004,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
         /(sleep\s*timer|स्लीप\s*टाइमर|timer\s*(cancel|hatao|band|off|stop|रद्द|हटाओ|बंद)|cancel\s*(sleep\s*)?timer|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक|is\s*platform|इस\s*प्लेटफॉर्म)/i.test(l) ||
         /(camera|कैमरा|third\s*eye|थर्ड\s*आई|dekho\s*(yeh|ye)\s*kya|देखो\s*(ये|यह)\s*क्या|(kaun\s*sa|kaunsi|which)\s*language|कौन\s*सा?\s*भाषा|iske\s*baare\s*mein|इसके\s*बारे\s*में|\bscan\s*(karo|kar|this|it)?\b|स्कैन|^\s*read\s+this\b|photo\s*(leke|khinch|kheench))/i.test(l) ||
-        /((naya|new|latest|kiska|koi|unread)\s*(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|read|sunao|aaya|aaye|पढ़ो|सुनाओ|आया)|^\s*(reply\s*karo|jawab\s*(bhej\s*do|do)|message\s*reply|रिप्लाई\s*करो|जवाब))/i.test(l) ||
+        /((upar\s*(?:wala|ka)|sabse\s*upar|status\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\s*(?:वाला|का)|सबसे\s*ऊपर|व्हाट्सएप|नया|किसका)\s*(?:ka\s*|ke\s*|par\s*|pe\s*|का\s*|के\s*|पर\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|padh\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\s*के\s*सुनाओ|सुनाओ|आया)|(?:reply|jawab|message\s*reply|रिप्लाई|जवाब|मैसेज\s*(?:में|मे|पे|पर)\s*(?:बोलो|लिखो|बताओ|भेजो)))/i.test(l) ||
         /(torch|flashlight|flash\s*light|टॉर्च|फ्लैशलाइट|\bflash\s*(on|off|chalu|band)|\blight\s*(on|off|chalu|band)|screenshot|screen\s*shot|स्क्रीनशॉट|location\s*(share|bhejo|send|dikhao)|लोकेशन\s*(शेयर|भेजो)|\b(volume|awaz|आवाज|आवाज़|वॉल्यूम)\b|\bmute\b|\bunmute\b|\bdnd\b|do\s*not\s*disturb|silent\s*mode|normal\s*mode|\bwifi\b|\bwi-fi\b|वाईफाई|वाई-फाई|internet\s*panel|\bbluetooth\b|ब्लूटूथ)/i.test(l) ||
         /(battery|बैटरी|charging|चार्जिंग|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l) ||
         /(hindi\s*mein\s*samjhao|हिंदी\s*में\s*समझाओ|हिंदी\s*मे\s*समझाओ|screen\s*translate|स्क्रीन\s*ट्रांसलेट|(is\s*)?page\s*k[aei]\s*summary|पेज\s*का\s*समरी|summarize\s*(this\s*)?(screen|page))/i.test(l) ||
         /(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) ||
         /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\s*(band(?:\s*kar(?:\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\s*कर(?:\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\s*kar(?:\s*do)?)?|rok|roko|पॉज़\s*करो|पॉज\s*करो|बंद\s*कर(?:\s*दो)?|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)|(?:band\s*kar\s*do|band\s*karo|बंद\s*कर\s*दो|पॉज\s*करो|पॉज़\s*करो))/i.test(l) ||
         /((dusra|doosra|agla|next|change|badlo|badal|naya|another|pichla|pichhla|previous|prev|दूसरा|अगला|पिछला|नेक्स्ट|नया)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\s+(?:ko|को))?\s*(change(?:\s*kar(?:\s*do|o)?)?|badlo|badal\s*do|next|aage|चेंज(?:\s*करो)?|बदलो|बदल\s*दो))/i.test(l) ||
-        /(kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) ||
+        /(^\s*(?:time|samay|समय)\s*\??\s*$|time\s*batao|टाइम\s*बताओ|kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) ||
         /(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l) ||
         /((file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer).*\b(song|songs|music|audio|gaana|gana)\b|\b(song|songs|music|audio|gaana|gana)\b.*(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer))/i.test(l) ||
         /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|वॉट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|gpay|google pay|phonepe|paytm|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना|गाने|सॉन्ग|सॉंग|म्यूजिक|म्यूज़िक|sleep\s*timer)/i.test(l);
@@ -5072,10 +5069,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       ) && !(hasPlayVerb && (hasSleepSignal || hasLocalSignal));
       const isPrevLocalMusic = !hasExplicitPlatform && /((pichla|pichhla|previous|prev|पिछला)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग))/i.test(l);
       const isNextLocalMusic = !hasExplicitPlatform && /((dusra|doosra|agla|next|change|badlo|badal|naya|another|दूसरा|अगला|नेक्स्ट|नया)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\s+(?:ko|को))?\s*(change(?:\s*kar(?:\s*do|o)?)?|badlo|badal\s*do|next|aage|चेंज(?:\s*करो)?|बदलो|बदल\s*दो))/i.test(l);
-      const isLiveTimeQuery = /(kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) && !/(alarm|timer|sleep|अलार्म|टाइमर|स्लीप)/i.test(l);
+      const isLiveTimeQuery = /(^\s*(?:time|samay|समय)\s*\??\s*$|time\s*batao|टाइम\s*बताओ|kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) && !/(alarm|timer|sleep|अलार्म|टाइमर|स्लीप)/i.test(l);
       const hasUniversalSleepCue = /(sleep\s*timer|स्लीप\s*टाइमर|is\s*platform|इस\s*प्लेटफॉर्म|screen\s*lock|स्क्रीन\s*लॉक|sab\s*band|सब\s*बंद|(gaana|music|song|video|media|गाना|म्यूजिक|वीडियो)\s*(band|stop|बंद)|band\s*kar\s*(dena|de|do)|बंद\s*कर\s*(देना|दे|दो)|spotify|youtube|chrome|instagram|jiosaavn|saavn|mx\s*player|स्पॉटिफाई|यूट्यूब)/i.test(l)
         && /(timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक|stop)/i.test(l);
-      const replyMatch = normRaw.match(/^(?:hinata\s*,?\s*)?(?:reply\s*(?:karo|kar|de|do)|jawab\s*(?:bhej\s*do|de\s*do|do|bhejo)|message\s*reply\s*(?:karo|do)|रिप्लाई\s*करो|जवाब\s*(?:भेज\s*दो|दो))\s+(.+)$/i);
+      const replyMatch = !/(whatsapp|व्हाट्सएप)\s+\S+\s+ko\s+message/i.test(l)
+        ? normRaw.match(/(?:reply(?:\s+(?:karo|kar|de|do|bhejo))?|jawab(?:\s+(?:bhej\s*do|de\s*do|do|bhejo))?|message\s*(?:reply|mein\s*(?:bolo|likho|batao|bhejo))|रिप्लाई(?:\s+(?:करो|कर|दो|दे\s*दो|भेजो))?|जवाब(?:\s+(?:भेज\s*दो|दे\s*दो|दो|भेजो))?|मैसेज\s*(?:में|मे|पे|पर)\s*(?:बोलो|लिखो|बताओ|भेजो))(?:\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\s*\/\s*(?:reply(?:\s+(?:karo|do))?|रिप्लाई(?:\s+(?:करो|दो))?)\s*)?\s+(.+)$/i)
+        : null;
 
       if (/(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l)) {
         action = 'return_hinata_home';
@@ -5111,7 +5110,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       } else if (replyMatch && replyMatch[1]) {
         action = 'reply_notification';
         cleanQuery = replyMatch[1].trim();
-      } else if (/((naya|new|latest|kiska|koi|unread)\s*(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|read|sunao|aaya|aaye|पढ़ो|सुनाओ|आया)|read\s*notifications?)/i.test(l) && !/(whatsapp\s*open|whatsapp\s*kholo|message\s*bhejo|message\s*karo)/i.test(l)) {
+      } else if (/((upar\s*(?:wala|ka)|sabse\s*upar|status\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\s*(?:वाला|का)|सबसे\s*ऊपर|व्हाट्सएप|नया|किसका)\s*(?:ka\s*|ke\s*|par\s*|pe\s*|का\s*|के\s*|पर\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|padh\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\s*के\s*सुनाओ|सुनाओ|आया)|read\s*notifications?)/i.test(l) && !/(whatsapp\s*(open|kholo)|व्हाट्सएप\s*(ओपन|खोलो)|message\s*(bhejo|likho|karo|mein\s*(bolo|likho|batao))|मैसेज\s*(में|मे)\s*(बोलो|लिखो|बताओ))/i.test(l)) {
         action = 'read_notifications';
       } else if (/(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) && !/(google|गूगल|browser|ब्राउज़र|search\s*karo|सर्च\s*करो)/i.test(l)) {
         action = 'open_document_reader';
@@ -5174,20 +5173,26 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'none';
       } else if (/(jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime video|amazon prime)/i.test(l)) {
         action = 'none';
-      } else if (/(kholo|khol|open|on\s*karo|chalu\s*karo|chalao|chala|ओपन|खोलो|खोल|ऑन|चालू|चलाओ)/i.test(l) && !/(kaise|kya\s+hai|why|how|कैसे|क्या\s+है)/i.test(l)) {
-        action = 'open_app';
-        cleanQuery = stripAppOpenFillerJs(normRaw);
+      } else if (/(kholo|khol|open|on\s*karo|chalu\s*karo|chalao|chala|ओपन|खोलो|खोल|ऑन|चालू|चलाओ)/i.test(l)) {
+        const candApp = stripAppOpenFillerJs(normRaw);
+        if (isShortDirectAppLaunchJs(l, candApp)) {
+          action = 'open_app';
+          cleanQuery = candApp;
+        }
       }
 
       // Only ask AI if local fast parser couldn't identify the action (with 2.5s cap + cancellation guard)
-      if (action === 'none' && !/(alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime video|amazon prime)/i.test(l)) {
-        aiParsed = await extractCleanActionWithAI(raw);
-        if (myCmdId !== activeCommandId) return true; // user moved to a new topic — DO NOT interrupt!
-        if (aiParsed && aiParsed.action && aiParsed.action !== 'none') {
-          action = aiParsed.action;
-          cleanQuery = String(aiParsed.query || '').trim();
-          if (aiParsed.fullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
-            window.AndroidBridge.setFullVolume();
+      const isDirectAppText = isShortDirectAppLaunchJs(l, stripAppOpenFillerJs(normRaw));
+      if (action === 'none' && (isDirectAppText || /(alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime video|amazon prime)/i.test(l) === false && !/(access|permission|कर\s*दिया|दिया\s*है|बोलो|मैसेज|रिप्लाई|पढ़ो)/i.test(l))) {
+        if (/(youtube|spotify|whatsapp|alarm|timer|pdf|jiocinema|hotstar|netflix|prime|music|song|gaana)/i.test(l)) {
+          aiParsed = await extractCleanActionWithAI(raw);
+          if (myCmdId !== activeCommandId) return true; // user moved to a new topic — DO NOT interrupt!
+          if (aiParsed && aiParsed.action && aiParsed.action !== 'none') {
+            action = aiParsed.action;
+            cleanQuery = String(aiParsed.query || '').trim();
+            if (aiParsed.fullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
+              window.AndroidBridge.setFullVolume();
+            }
           }
         }
       }
@@ -5291,8 +5296,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'reply_notification') {
-        if (window.AndroidBridge && typeof window.AndroidBridge.replyLatestNotification === 'function') {
-          const msg = window.AndroidBridge.replyLatestNotification(cleanQuery || '');
+        const replyFn = (window.AndroidBridge && typeof window.AndroidBridge.replyToLatestNotification === 'function')
+          ? (t) => window.AndroidBridge.replyToLatestNotification(t)
+          : ((window.AndroidBridge && typeof window.AndroidBridge.replyLatestNotification === 'function')
+              ? (t) => window.AndroidBridge.replyLatestNotification(t)
+              : null);
+        if (replyFn) {
+          const msg = replyFn(cleanQuery || '');
           addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
         } else {
           addBubble('Hinata', `${prefix}Notification reply sirf Android APK mein chalta hai.`);
@@ -5644,16 +5654,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         jarvisUserLine.classList.remove('hidden');
       }
 
-      const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
-      if (userCmd !== '__READ_SCREEN__' && dismissRe.test(userCmd)) {
-        const byeMsg = 'Ji LD Sir! Main apni jagah par baith rahi hoon.';
-        addBubble('Hinata', byeMsg);
-        if (stageCaption) stageCaption.textContent = byeMsg;
-        speakText(byeMsg);
-        setTimeout(() => closeHinataStage3D(), 1400);
-        return;
-      }
-
       if (userCmd !== '__READ_SCREEN__' && (await tryExecuteDeviceCommand(userCmd))) {
         if (window.__skipImmediateRoutineSpeak) {
           window.__skipImmediateRoutineSpeak = false;
@@ -5667,6 +5667,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           speak(spokenOut);
         }
         setTimeout(() => closeHinataStage3D(), 2000);
+        return;
+      }
+
+      const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
+      if (userCmd !== '__READ_SCREEN__' && dismissRe.test(userCmd)) {
+        const byeMsg = 'Ji LD Sir! Main apni jagah par baith rahi hoon.';
+        addBubble('Hinata', byeMsg);
+        if (stageCaption) stageCaption.textContent = byeMsg;
+        speakText(byeMsg);
+        setTimeout(() => closeHinataStage3D(), 1400);
         return;
       }
 
@@ -5756,37 +5766,25 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const systemPrompt = ownerUnlocked
           ? `You are Hinata, Creator Mode companion and Personal Assistant. ${personaStyle} ${paBehavior} Address LD Sir warmly and naturally when helpful, without repeating stiff greetings every message. NEVER mention business, pouches, or nuts unless asked about business.${bizCtx} Also help with studies when asked.\n${memCtxStr}\nNEVER pretend you set an alarm, timer, opened Spotify/YouTube/WhatsApp/JioCinema/Hotstar, played a show, or changed volume unless you actually executed it. STRICT HONESTY RULE: You CANNOT open or write inside the Notes app, delete/edit system files, scan app source code, or invent fake confirmations. When the user asks for a PDF download link or study paper, use Google Search and reply with real direct clickable links in clean [Short Title](URL) format (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. Also NEVER say 'mere system me koi bug nahi hai' as if you scanned your own code. VOICE-TYPO FORGIVENESS RULE: The user speaks via Hindi voice-to-text, so words often arrive misspelled (e.g., कनाडा/हिंटा/इनता/हीनता means हिनाता, युटुब means YouTube, अमेजॉन means Amazon). Silently understand their REAL intent without lecturing or correcting spelling. Write replies in natural, crisp conversational Hindi/Hinglish so voice playback sounds smooth and expressive.${_adaptiveCtx}`
           : `You are Hinata AI, a polite, helpful, and intelligent Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, natural pacing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, scanned system files, or changed a phone setting unless a real app action actually ran. When the user asks for a PDF download link or study paper, use Google Search and reply with direct clickable [Short Title](URL) links (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products, use Google Search and output a short intro plus a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products. VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words from context without lecturing or correcting spelling. Write replies in natural, respectful Hindi/Hinglish so voice playback sounds clear.\n${memCtxStr}${_adaptiveCtx}`;
-        let models = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+        // Fastest Flash-Lite models FIRST; NEVER send a 2nd background /models API call per turn!
+        let models = ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
         const chosenOverride = ownerUnlocked ? HinataMemoryClient.getModelOverride() : 'auto';
-        try {
-          const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(savedApiKey)}`, { signal: runCtrl.signal });
-          if (listRes.ok) {
-            const listData = await listRes.json();
-            const available = (listData.models || [])
-              .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name) && !/embedding|imagen|veo|tts|audio/i.test(m.name))
-              .map(m => m.name.replace('models/', ''));
-            if (available.length) {
-              const flashModels = available.filter(n => /flash/i.test(n));
-              const otherModels = available.filter(n => !/flash/i.test(n));
-              models = [...flashModels, ...otherModels].slice(0, 6);
-            }
-          }
-        } catch (e) {
-          if (runCtrl.signal.aborted) return;
-        }
         if (chosenOverride && chosenOverride !== 'auto') {
           models = [chosenOverride, ...models.filter(m => m !== chosenOverride)];
         }
+        const needsLiveSearch = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
+        const searchModes = needsLiveSearch ? [true, false] : [false];
         if (runCtrl.signal.aborted) return;
         const currentAtt = window.__currentAttachmentForHinata || null;
         window.__currentAttachmentForHinata = null;
         let lastErr = '';
+        outerLoop:
         for (const model of models) {
           if (runCtrl.signal.aborted) return;
-          for (const useSearch of [true, false]) {
+          for (const useSearch of searchModes) {
             if (runCtrl.signal.aborted) return;
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort('timeout'), 12000);
+            const timer = setTimeout(() => ctrl.abort('timeout'), 8000);
             const onRunAbort = () => ctrl.abort('user_stop');
             runCtrl.signal.addEventListener('abort', onRunAbort, { once: true });
             try {
@@ -5814,6 +5812,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               const payload = {
                 contents: [{ parts: userParts }]
               };
+              if (model.includes('2.5')) {
+                payload.generationConfig = { thinkingConfig: { thinkingBudget: 0 } };
+              }
               if (useSearch) payload.tools = [{ google_search: {} }];
               const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
                 method: 'POST',
@@ -5841,7 +5842,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                 return;
               }
               lastErr = data?.error?.message || `HTTP ${res.status}`;
-              if (!useSearch) break;
+              if (res.status === 401 || res.status === 403) break outerLoop;
+              if (res.status === 429 || !useSearch) break;
             } catch (e) {
               clearTimeout(timer);
               runCtrl.signal.removeEventListener('abort', onRunAbort);
@@ -6061,18 +6063,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         b.classList.toggle('oled-btn-muted', !active);
       });
       if (offlineEngineBadge) {
-        if (st.ready || st.modelReady) {
-          offlineEngineBadge.textContent = 'Offline Engine Ready';
+        const speechOk = (st.speechAvailable ?? st.ready ?? true);
+        if (speechOk) {
+          offlineEngineBadge.textContent = 'Speech Ready';
           offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
-          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
-        } else if (st.downloading) {
-          offlineEngineBadge.textContent = `Downloading Model ${st.percent || 0}%`;
-          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
-          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.add('hidden');
         } else {
-          offlineEngineBadge.textContent = 'Model Required';
-          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
-          if (downloadWakeModelBtn) downloadWakeModelBtn.classList.remove('hidden');
+          offlineEngineBadge.textContent = 'Unavailable';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         }
       }
       const liveBadge = document.getElementById('liveWakeEngineBadge');
@@ -6123,8 +6120,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           liveBadge.textContent = 'Error';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         } else if (st.ready && st.wakeEnabled) {
-          liveBadge.textContent = (st.wakeEngineState === 'Listening') ? 'Listening ✓' : 'Ready ✓';
-          liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+          liveBadge.textContent = (st.wakeEngineState === 'Listening') ? 'Listening ✓' : (st.wakeEngineState || 'Ready ✓');
+          liveBadge.className = (st.wakeEngineState === 'Listening')
+            ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium'
+            : 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
         } else if (st.ready) {
           liveBadge.textContent = 'Ready (Wake OFF)';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
@@ -6408,7 +6407,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (wakeWordSwitch) wakeWordSwitch.setAttribute('aria-checked', ww ? 'true' : 'false');
         if (wakeWordSubtitle) {
           wakeWordSubtitle.textContent = ww
-            ? `ON — Offline Vosk listening for "${savedWakeName}"`
+            ? `ON — SpeechRecognizer (hi-IN) listening for "${savedWakeName}"`
             : 'OFF by default — mic stays off until bubble tap';
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.getWakeEngineStatus === 'function') {

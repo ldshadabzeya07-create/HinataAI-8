@@ -70,6 +70,8 @@ class BubbleService : Service() {
         const val ACTION_RELOAD_WAKE_ENGINE = "com.hinata.app.ACTION_RELOAD_WAKE_ENGINE"
         const val ACTION_PAUSE_WAKE_FOR_ENROLL = "com.hinata.app.ACTION_PAUSE_WAKE_FOR_ENROLL"
         const val ACTION_RESUME_WAKE_AFTER_ENROLL = "com.hinata.app.ACTION_RESUME_WAKE_AFTER_ENROLL"
+        const val ACTION_PAUSE_WAKE_FOR_APP = "com.hinata.app.ACTION_PAUSE_WAKE_FOR_APP"
+        const val ACTION_RESUME_WAKE_AFTER_APP = "com.hinata.app.ACTION_RESUME_WAKE_AFTER_APP"
         const val ACTION_SET_BUBBLE_VISIBLE = "com.hinata.app.ACTION_SET_BUBBLE_VISIBLE"
 
         @Volatile
@@ -125,7 +127,7 @@ class BubbleService : Service() {
                 val rawName = intent.getStringExtra("wake_name")?.trim().orEmpty()
                 mainHandler.post {
                     wakeWordName = rawName.ifEmpty { "Hinata" }
-                    offlineWakeEngine?.updateWakeName(wakeWordName)
+                    stopOfflineWakeStandby()
                     if (wakeWordEnabled) {
                         scheduleOfflineWakeResume(300L)
                     }
@@ -142,17 +144,24 @@ class BubbleService : Service() {
                     }
                 }
             }
-            ACTION_PAUSE_WAKE_FOR_ENROLL -> {
+            ACTION_PAUSE_WAKE_FOR_ENROLL, ACTION_PAUSE_WAKE_FOR_APP -> {
                 mainHandler.post {
-                    isEnrollingVoice = true
+                    if (intent?.action == ACTION_PAUSE_WAKE_FOR_ENROLL) {
+                        isEnrollingVoice = true
+                    }
                     stopOfflineWakeStandby()
+                    if (wakeWordEnabled && HinataTaskNotifier.isAnyHinataScreenActive()) {
+                        HinataVoicePrintEngine.setWakeEngineStatus("Paused (In Hinata App)", "")
+                    }
                 }
             }
-            ACTION_RESUME_WAKE_AFTER_ENROLL -> {
+            ACTION_RESUME_WAKE_AFTER_ENROLL, ACTION_RESUME_WAKE_AFTER_APP -> {
                 mainHandler.post {
-                    isEnrollingVoice = false
+                    if (intent?.action == ACTION_RESUME_WAKE_AFTER_ENROLL) {
+                        isEnrollingVoice = false
+                    }
                     if (wakeWordEnabled) {
-                        scheduleOfflineWakeResume(450L)
+                        scheduleOfflineWakeResume(500L)
                     }
                 }
             }
@@ -210,7 +219,10 @@ class BubbleService : Service() {
     private var lastPartialText: String = ""
     private var wakeWordEnabled: Boolean = false
     private var wakeWordName: String = "Hinata"
-    private var offlineWakeEngine: HinataOfflineWakeEngine? = null
+    @Volatile
+    private var isStandbyWakeListening: Boolean = false
+    private var standbyWakeTriggered: Boolean = false
+    private var standbySilenceBackoffMs: Long = 550L
     private var isOneShotCommandActive: Boolean = false
     private var isManualVoiceActive: Boolean = false
     @Volatile
@@ -262,10 +274,15 @@ class BubbleService : Service() {
                         restoreBubbleFullOpacity()
                     }
                     if (wakeWordEnabled) {
-                        if (CommandParser.isGamePackage(pkg) || AppLauncher.isPaymentOrBankingPackage(pkg)) {
+                        val inHinata = pkg == packageName || HinataTaskNotifier.isAnyHinataScreenActive()
+                        if (inHinata || CommandParser.isGamePackage(pkg) || AppLauncher.isPaymentOrBankingPackage(pkg)) {
                             stopOfflineWakeStandby()
-                        } else if (offlineWakeEngine?.isRunning() != true && !isManualVoiceActive && !isOneShotCommandActive && !isEnrollingVoice) {
-                            scheduleOfflineWakeResume(500L)
+                            HinataVoicePrintEngine.setWakeEngineStatus(
+                                if (inHinata) "Paused (In Hinata App)" else "Paused (Game/Protected)",
+                                ""
+                            )
+                        } else if (!isStandbyWakeListening && !isManualVoiceActive && !isOneShotCommandActive && !isEnrollingVoice) {
+                            scheduleOfflineWakeResume(550L)
                         }
                     }
                 }
@@ -351,7 +368,7 @@ class BubbleService : Service() {
                 ) {
                     return true
                 }
-                if (!isOneShotCommandActive && !isManualVoiceActive && offlineWakeEngine?.isRunning() != true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (!isOneShotCommandActive && !isManualVoiceActive && !isStandbyWakeListening && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     if (am.activeRecordingConfigurations.isNotEmpty()) {
                         return true
                     }
@@ -385,11 +402,27 @@ class BubbleService : Service() {
 
     private fun isWakeBlockedNow(): Boolean {
         if (isServiceDestroyed || !wakeWordEnabled || isManualVoiceActive || isOneShotCommandActive || isEnrollingVoice) return true
+        if (HinataTaskNotifier.isAnyHinataScreenActive()) return true
         if (!isScreenInteractive()) return true
         if (isMicBusyWithCallOrGame()) return true
         val fg = HinataAccessibilityService.getCurrentForegroundPackage()
-        if (CommandParser.isGamePackage(fg) || AppLauncher.isPaymentOrBankingPackage(fg)) return true
+        if (fg == packageName ||
+            CommandParser.isGamePackage(fg) ||
+            AppLauncher.isPaymentOrBankingPackage(fg) ||
+            HinataMusicPlayer.isActiveGameInForeground(this)
+        ) {
+            return true
+        }
         return false
+    }
+
+    private fun destroyStandbyWakeRecognizer() {
+        isStandbyWakeListening = false
+        standbyWakeTriggered = false
+        try { speechRecognizer?.setRecognitionListener(null) } catch (_: Exception) {}
+        try { speechRecognizer?.cancel() } catch (_: Exception) {}
+        try { speechRecognizer?.destroy() } catch (_: Exception) {}
+        speechRecognizer = null
     }
 
     private fun setWakeWordMode(enable: Boolean, announce: Boolean = true) {
@@ -398,25 +431,15 @@ class BubbleService : Service() {
         wakeWordName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
         prefs.edit().putBoolean("wake_word_enabled", enable).apply()
         if (enable) {
-            if (!HinataWakeModelManager.isModelReady(this)) {
-                HinataWakeModelManager.ensureModelDownloadedAsync(this) { _, ready, err ->
-                    if (!isServiceDestroyed && wakeWordEnabled) {
-                        if (ready) {
-                            scheduleOfflineWakeResume(250L)
-                        } else if (err.isNotEmpty()) {
-                            showPopup("Wake Model", "Offline model download ruka: $err", autoHide = true, hideDelayMs = 3000L)
-                        }
-                    }
-                }
-            } else {
-                scheduleOfflineWakeResume(250L)
-            }
+            standbySilenceBackoffMs = 550L
+            scheduleOfflineWakeResume(300L)
             if (announce) {
-                showPopup("Hands-Free ON", "Offline wake active: \"$wakeWordName\"", autoHide = true, hideDelayMs = 2800L)
-                speakHindi("Ji Sir! Offline wake word chalu hai. Bas $wakeWordName bolein.")
+                showPopup("Hands-Free ON", "SpeechRecognizer wake active: \"$wakeWordName\"", autoHide = true, hideDelayMs = 2800L)
+                speakHindi("Ji Sir! Hands-free wake word chalu hai. Bas $wakeWordName bolein.")
             }
         } else {
             stopOfflineWakeStandby()
+            HinataVoicePrintEngine.updateLiveMicStats(level = 0, engineState = "OFF")
             if (announce) {
                 showPopup("Hands-Free OFF", "Mic band hai — Bubble tap karke command dein.", autoHide = true, hideDelayMs = 2600L)
                 speakHindi("Hands-free mode band kar diya Sir.")
@@ -428,7 +451,7 @@ class BubbleService : Service() {
         }
     }
 
-    private fun scheduleOfflineWakeResume(delayMs: Long = 450L) {
+    private fun scheduleOfflineWakeResume(delayMs: Long = 550L) {
         mainHandler.removeCallbacks(wakeResumeRunnable)
         if (isServiceDestroyed || !wakeWordEnabled || isManualVoiceActive || isOneShotCommandActive || isEnrollingVoice) return
         mainHandler.postDelayed(wakeResumeRunnable, delayMs)
@@ -436,46 +459,158 @@ class BubbleService : Service() {
 
     private fun stopOfflineWakeStandby() {
         mainHandler.removeCallbacks(wakeResumeRunnable)
-        offlineWakeEngine?.stop()
+        destroyStandbyWakeRecognizer()
+        if (!wakeWordEnabled) {
+            HinataVoicePrintEngine.updateLiveMicStats(level = 0, engineState = "OFF")
+        } else {
+            HinataVoicePrintEngine.updateLiveMicStats(level = 0)
+        }
     }
 
     private fun startOfflineWakeIfEligible() {
         if (isWakeBlockedNow()) {
+            destroyStandbyWakeRecognizer()
+            val fg = HinataAccessibilityService.getCurrentForegroundPackage()
+            val inHinata = fg == packageName || HinataTaskNotifier.isAnyHinataScreenActive()
+            val statusTxt = when {
+                !wakeWordEnabled -> "OFF"
+                inHinata -> "Paused (In Hinata App)"
+                !isScreenInteractive() -> "Paused (Screen OFF)"
+                else -> "Paused (Game/Call)"
+            }
+            HinataVoicePrintEngine.setWakeEngineStatus(statusTxt, "")
             if (!isServiceDestroyed && wakeWordEnabled && !isManualVoiceActive && !isOneShotCommandActive && !isEnrollingVoice && isScreenInteractive()) {
-                val fg = HinataAccessibilityService.getCurrentForegroundPackage()
                 if (!CommandParser.isGamePackage(fg) && !AppLauncher.isPaymentOrBankingPackage(fg)) {
-                    scheduleOfflineWakeResume(4000L)
+                    scheduleOfflineWakeResume(3500L)
                 }
             }
             return
         }
         if (voiceHelper?.isSpeaking() == true) {
-            scheduleOfflineWakeResume(350L)
+            scheduleOfflineWakeResume(450L)
             return
         }
-        if (!HinataWakeModelManager.isModelReady(this)) return
+        if (isStandbyWakeListening && speechRecognizer != null) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            HinataVoicePrintEngine.setWakeEngineStatus("Permission Needed", "Microphone permission allow karein")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            HinataVoicePrintEngine.setWakeEngineStatus("Unavailable", "Device Speech Recognition ON karein")
+            return
+        }
         ensureMicrophoneForegroundService()
+        destroyStandbyWakeRecognizer()
 
-        if (offlineWakeEngine == null) {
-            offlineWakeEngine = HinataOfflineWakeEngine(
-                context = this,
-                onWakeTriggered = { detectedText, matchScore, inlineCmd ->
-                    mainHandler.post {
-                        if (!isServiceDestroyed) {
-                            onVerifiedWakeWordDetected(detectedText, matchScore, inlineCmd)
+        try {
+            val sr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+            speechRecognizer = sr
+            isStandbyWakeListening = true
+            standbyWakeTriggered = false
+            HinataVoicePrintEngine.setWakeEngineStatus("Listening", "")
+
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    standbyWakeTriggered = false
+                    HinataVoicePrintEngine.setWakeEngineStatus("Listening", "")
+                }
+
+                override fun onBeginningOfSpeech() {
+                    standbySilenceBackoffMs = 550L
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    val lvl = (((rmsdB + 2f) / 12f) * 100f).toInt().coerceIn(0, 100)
+                    HinataVoicePrintEngine.updateLiveMicStats(level = lvl, engineState = "Listening")
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+
+                private fun processCandidates(results: Bundle?, isFinal: Boolean) {
+                    if (isServiceDestroyed || standbyWakeTriggered || !wakeWordEnabled || isWakeBlockedNow()) return
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val firstTxt = list.firstOrNull()?.trim().orEmpty()
+                    if (firstTxt.isNotEmpty()) {
+                        HinataVoicePrintEngine.updateLiveMicStats(level = 42, heardText = firstTxt, engineState = "Listening")
+                    }
+                    for (candidate in list) {
+                        val m = HinataOfflineWakeEngine.extractWakeMatch(candidate, wakeWordName)
+                        if (m.matched) {
+                            standbyWakeTriggered = true
+                            standbySilenceBackoffMs = 550L
+                            destroyStandbyWakeRecognizer()
+                            HinataVoicePrintEngine.recordWakeTest(
+                                heard = candidate,
+                                score = -1f,
+                                voiceMatchUsed = false,
+                                passed = true
+                            )
+                            onVerifiedWakeWordDetected(m.wakePhrase, 1f, m.inlineCommand)
+                            return
                         }
                     }
-                },
-                onEngineError = { _ ->
-                    mainHandler.post {
-                        if (!isServiceDestroyed && wakeWordEnabled) {
-                            scheduleOfflineWakeResume(2500L)
+                    if (isFinal) {
+                        destroyStandbyWakeRecognizer()
+                        if (!isServiceDestroyed && wakeWordEnabled && !isWakeBlockedNow()) {
+                            scheduleOfflineWakeResume(450L)
                         }
                     }
                 }
-            )
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    processCandidates(partialResults, isFinal = false)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    processCandidates(results, isFinal = true)
+                }
+
+                override fun onError(error: Int) {
+                    destroyStandbyWakeRecognizer()
+                    if (isServiceDestroyed || !wakeWordEnabled || standbyWakeTriggered) return
+                    when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            HinataVoicePrintEngine.setWakeEngineStatus("Permission Needed", "Microphone permission allow karein")
+                        }
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                        SpeechRecognizer.ERROR_CLIENT,
+                        SpeechRecognizer.ERROR_AUDIO -> {
+                            HinataVoicePrintEngine.setWakeEngineStatus("Retrying", "")
+                            scheduleOfflineWakeResume(1500L)
+                        }
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            val delay = standbySilenceBackoffMs
+                            standbySilenceBackoffMs = (standbySilenceBackoffMs * 3 / 2).coerceAtMost(2400L)
+                            scheduleOfflineWakeResume(delay)
+                        }
+                        else -> {
+                            scheduleOfflineWakeResume(1400L)
+                        }
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val wakeIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
+            }
+            sr.startListening(wakeIntent)
+        } catch (ex: Exception) {
+            destroyStandbyWakeRecognizer()
+            HinataVoicePrintEngine.setWakeEngineStatus("Retrying", ex.message ?: "Speech init retry")
+            if (!isServiceDestroyed && wakeWordEnabled) {
+                scheduleOfflineWakeResume(2000L)
+            }
         }
-        offlineWakeEngine?.start(wakeWordName)
     }
 
     private fun performBubbleHaptic() {
@@ -546,43 +681,6 @@ class BubbleService : Service() {
         startInServiceVoiceCapture()
     }
 
-    private fun fallbackCaptureViaOfflineVosk() {
-        val eng = offlineWakeEngine ?: HinataOfflineWakeEngine(
-            context = this,
-            onWakeTriggered = { detectedText, matchScore, inlineCmd ->
-                mainHandler.post {
-                    if (!isServiceDestroyed) onVerifiedWakeWordDetected(detectedText, matchScore, inlineCmd)
-                }
-            }
-        ).also { offlineWakeEngine = it }
-
-        if (!HinataWakeModelManager.isModelReady(this)) {
-            finishOneShotCommandCapture("")
-            return
-        }
-        ensureMicrophoneForegroundService()
-        showListeningPillNearBubble("🎤 Sun rahi hoon...")
-        eng.captureOneShotViaVoskAsync(
-            timeoutMs = 4500L,
-            onPartial = { txt ->
-                if (isOneShotCommandActive && txt.isNotBlank()) {
-                    oneShotPartialCmd = txt
-                    showListeningPillNearBubble("🎤 $txt")
-                }
-            },
-            onComplete = { finalTxt ->
-                if (isOneShotCommandActive) {
-                    val resolved = finalTxt.ifBlank { oneShotPartialCmd.trim() }
-                    finishOneShotCommandCapture(resolved)
-                    if (resolved.isBlank()) {
-                        showListeningPillNearBubble("Kuch sunai nahi diya — fir tap karein")
-                        schedulePopupAutoHide(1800L)
-                    }
-                }
-            }
-        )
-    }
-
     private fun startInServiceVoiceCapture() {
         if (isServiceDestroyed || isEnrollingVoice) return
         val fg = HinataAccessibilityService.getCurrentForegroundPackage()
@@ -603,16 +701,18 @@ class BubbleService : Service() {
         }
         ensureMicrophoneForegroundService()
 
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setBubbleListeningGlow(false)
+            showPopup("Speech Service", "Device mein Google Voice Recognition ON karein.", autoHide = true, hideDelayMs = 3000L)
+            speakHindi("Is phone par Google Speech service ON karein.")
+            return
+        }
+
         isOneShotCommandActive = true
         isManualVoiceActive = true
         oneShotPartialCmd = ""
         setBubbleListeningGlow(true)
         showListeningPillNearBubble("🎤 Sun rahi hoon...")
-
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            fallbackCaptureViaOfflineVosk()
-            return
-        }
 
         try {
             val cr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
@@ -620,13 +720,16 @@ class BubbleService : Service() {
             cr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     mainHandler.removeCallbacks(commandTimeoutRunnable)
-                    mainHandler.postDelayed(commandTimeoutRunnable, 4800L)
+                    mainHandler.postDelayed(commandTimeoutRunnable, 5200L)
                 }
                 override fun onBeginningOfSpeech() {
                     mainHandler.removeCallbacks(commandTimeoutRunnable)
-                    mainHandler.postDelayed(commandTimeoutRunnable, 4500L)
+                    mainHandler.postDelayed(commandTimeoutRunnable, 4800L)
                 }
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    val lvl = (((rmsdB + 2f) / 12f) * 100f).toInt().coerceIn(0, 100)
+                    HinataVoicePrintEngine.updateLiveMicStats(level = lvl)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onError(error: Int) {
@@ -634,18 +737,6 @@ class BubbleService : Service() {
                     val partial = oneShotPartialCmd.trim()
                     if (partial.length >= 2) {
                         finishOneShotCommandCapture(partial)
-                    } else if ((error == SpeechRecognizer.ERROR_CLIENT ||
-                                error == SpeechRecognizer.ERROR_AUDIO ||
-                                error == SpeechRecognizer.ERROR_SERVER ||
-                                error == SpeechRecognizer.ERROR_NETWORK ||
-                                error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
-                                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
-                                error == SpeechRecognizer.ERROR_NO_MATCH ||
-                                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
-                        HinataWakeModelManager.isModelReady(this@BubbleService)
-                    ) {
-                        destroyOneShotCommandRecognizer()
-                        fallbackCaptureViaOfflineVosk()
                     } else {
                         finishOneShotCommandCapture("")
                         showListeningPillNearBubble("Kuch sunai nahi diya — fir tap karein")
@@ -664,6 +755,7 @@ class BubbleService : Service() {
                         ?.firstOrNull()?.trim().orEmpty()
                     if (txt.isNotEmpty() && isOneShotCommandActive) {
                         oneShotPartialCmd = txt
+                        HinataVoicePrintEngine.updateLiveMicStats(level = 45, heardText = txt)
                         showListeningPillNearBubble("🎤 $txt")
                         mainHandler.removeCallbacks(commandTimeoutRunnable)
                         mainHandler.postDelayed(commandTimeoutRunnable, 4200L)
@@ -677,18 +769,16 @@ class BubbleService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 2)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2100L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             }
-            mainHandler.postDelayed(commandTimeoutRunnable, 5000L)
+            mainHandler.postDelayed(commandTimeoutRunnable, 5400L)
             cr.startListening(cmdIntent)
         } catch (_: Exception) {
             destroyOneShotCommandRecognizer()
-            if (HinataWakeModelManager.isModelReady(this)) {
-                fallbackCaptureViaOfflineVosk()
-            } else {
-                finishOneShotCommandCapture("")
-            }
+            finishOneShotCommandCapture("")
+            showListeningPillNearBubble("Mic busy tha — fir tap karein")
+            schedulePopupAutoHide(1800L)
         }
     }
 
@@ -1879,9 +1969,8 @@ class BubbleService : Service() {
 
     private fun callGeminiSummary(apiKey: String, screenTxt: String, isOwner: Boolean, userCommand: String): String {
         val models = listOf(
-            "gemini-3.8-flash",
-            "gemini-4-hydrogen",
-            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash-lite",
+            "gemini-2.0-flash-lite",
             "gemini-2.5-flash",
             "gemini-2.0-flash"
         )
@@ -1906,8 +1995,8 @@ class BubbleService : Service() {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 10000
-                    readTimeout = 12000
+                    connectTimeout = 5000
+                    readTimeout = 8000
                     doOutput = true
                 }
                 val body = JSONObject().apply {
@@ -1916,9 +2005,16 @@ class BubbleService : Service() {
                             put("text", prompt)
                         }))
                     }))
+                    put("generationConfig", JSONObject().apply {
+                        put("temperature", 0.2)
+                        if (model.contains("2.5")) {
+                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                        }
+                    })
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                if (conn.responseCode in 200..299) {
+                val code = conn.responseCode
+                if (code in 200..299) {
                     val resp = conn.inputStream.bufferedReader().readText()
                     val json = JSONObject(resp)
                     val text = json.getJSONArray("candidates")
@@ -1928,6 +2024,8 @@ class BubbleService : Service() {
                         .getJSONObject(0)
                         .optString("text", "")
                     if (text.isNotBlank()) return text.trim()
+                } else if (code == 401 || code == 403 || code == 429) {
+                    break
                 }
             } catch (_: Exception) {}
         }
@@ -3096,16 +3194,12 @@ class BubbleService : Service() {
         activeSnapAnimator?.cancel()
         activeSnapAnimator = null
         stopOfflineWakeStandby()
-        offlineWakeEngine?.release()
-        offlineWakeEngine = null
+        destroyStandbyWakeRecognizer()
         destroyOneShotCommandRecognizer()
         mainHandler.removeCallbacksAndMessages(null)
         miniPlayer?.close()
         miniPlayer = null
         removePopup(stopAudio = true)
-        try { speechRecognizer?.setRecognitionListener(null) } catch (_: Exception) {}
-        try { speechRecognizer?.destroy() } catch (_: Exception) {}
-        speechRecognizer = null
         voiceHelper?.shutdown()
         voiceHelper = null
         try { memoryDb?.close() } catch (_: Exception) {}

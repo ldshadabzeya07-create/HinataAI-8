@@ -1,9 +1,11 @@
 package com.hinata.app
 
 import android.app.Notification
+import android.app.Person
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -20,9 +22,10 @@ data class CachedChatMessage(
 )
 
 /**
- * Hinata v31.0 Smart Notification Reader & Quick Voice Reply.
- * Caches latest 10 incoming WhatsApp, Telegram, and SMS messages.
- * Strictly skips ALL payment/banking/UPI packages and sensitive OTP messages.
+ * Hinata v41.0 Smart Notification Reader & Direct RemoteInput Voice Reply.
+ * - Immediately scans status-bar activeNotifications on connection AND before reading/replying.
+ * - Caches latest 10 incoming WhatsApp, Telegram, and SMS messages (including MessagingStyle bundles).
+ * - Strictly skips ALL payment/banking/UPI packages and sensitive OTP messages.
  */
 class HinataNotificationListener : NotificationListenerService() {
 
@@ -30,6 +33,10 @@ class HinataNotificationListener : NotificationListenerService() {
         private const val MAX_CACHE = 10
         private val cacheLock = Any()
         private val cachedMessages = ArrayDeque<CachedChatMessage>()
+
+        @Volatile
+        private var activeInstance: HinataNotificationListener? = null
+
         private val OTP_SENSITIVE_RX = Regex(
             "(\\b(otp|one\\s*time\\s*password|upi\\s*pin|mpin|cvv|atm\\s*pin|verification\\s*code)\\b|ओटीपी|यूपीआई\\s*पिन)",
             RegexOption.IGNORE_CASE
@@ -57,9 +64,10 @@ class HinataNotificationListener : NotificationListenerService() {
                 openNotificationListenerSettings(context)
                 return false to "Notification Access ON nahi hai — Settings mein Hinata AI ko allow karein."
             }
+            activeInstance?.refreshFromActiveNotifications()
             val snapshot = synchronized(cacheLock) { cachedMessages.toList() }
             if (snapshot.isEmpty()) {
-                return true to "Abhi koi naya WhatsApp, Telegram ya SMS message nahi aaya."
+                return true to "Abhi status bar mein koi WhatsApp, Telegram ya SMS message nahi dikh raha."
             }
             val latest = snapshot.first()
             val extra = if (snapshot.size > 1) {
@@ -78,9 +86,10 @@ class HinataNotificationListener : NotificationListenerService() {
             if (cleanReply.isEmpty()) {
                 return false to "Reply text khali hai — message bhi bolein, jaise: reply karo main aa raha hoon."
             }
+            activeInstance?.refreshFromActiveNotifications()
             val target = synchronized(cacheLock) {
                 cachedMessages.firstOrNull { it.replyAction != null }
-            } ?: return false to "Abhi koi reply karne layak naya chat notification nahi mila."
+            } ?: return false to "Abhi status bar mein koi reply karne layak chat notification nahi mila."
 
             val action = target.replyAction ?: return false to "Is message par direct reply option nahi mila."
             val remoteInputs = action.remoteInputs
@@ -122,43 +131,132 @@ class HinataNotificationListener : NotificationListenerService() {
         }
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null) return
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        activeInstance = this
+        refreshFromActiveNotifications()
+    }
+
+    override fun onListenerDisconnected() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        super.onDestroy()
+    }
+
+    fun refreshFromActiveNotifications() {
+        val list = try {
+            activeNotifications
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        val extracted = mutableListOf<CachedChatMessage>()
+        for (sbn in list) {
+            val entry = extractMessageFromSbn(sbn)
+            if (entry != null) extracted.add(entry)
+        }
+        if (extracted.isEmpty()) return
+
+        // Insert oldest first so newest stays at index 0 cleanly
+        val chronological = extracted.sortedBy { it.timestampMs }
+        synchronized(cacheLock) {
+            for (entry in chronological) {
+                upsertLocked(entry)
+            }
+        }
+    }
+
+    private fun extractMessageFromSbn(sbn: StatusBarNotification?): CachedChatMessage? {
+        if (sbn == null) return null
         val pkg = sbn.packageName?.trim().orEmpty()
-        if (pkg.isEmpty() || pkg == packageName) return
-        if (AppLauncher.isPaymentOrBankingPackage(pkg)) return
+        if (pkg.isEmpty() || pkg == packageName) return null
+        if (AppLauncher.isPaymentOrBankingPackage(pkg)) return null
 
-        val notif = sbn.notification ?: return
-        if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if (!isSupportedMessagingApp(pkg, notif.category)) return
+        val notif = sbn.notification ?: return null
+        if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+        if (!isSupportedMessagingApp(pkg, notif.category)) return null
 
-        val extras = notif.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        val extras = notif.extras ?: return null
+        var title = (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
+        var text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString()?.trim().orEmpty()
 
-        if (title.isEmpty() || text.isEmpty()) return
-        if (OTP_SENSITIVE_RX.containsMatchIn(text) || OTP_SENSITIVE_RX.containsMatchIn(title)) return
+        // Unpack MessagingStyle (EXTRA_MESSAGES) so multi-message WhatsApp threads expose the latest message
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                @Suppress("DEPRECATION")
+                val rawMsgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+                if (!rawMsgs.isNullOrEmpty()) {
+                    val lastBundle = rawMsgs.lastOrNull() as? Bundle
+                    if (lastBundle != null) {
+                        val msgTxt = lastBundle.getCharSequence("text")?.toString()?.trim().orEmpty()
+                        if (msgTxt.isNotEmpty()) text = msgTxt
+                        if (title.isEmpty()) {
+                            val senderStr = lastBundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
+                            if (senderStr.isNotEmpty()) {
+                                title = senderStr
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                @Suppress("DEPRECATION")
+                                val person = lastBundle.getParcelable<Person>("sender_person")
+                                val pName = person?.name?.toString()?.trim().orEmpty()
+                                if (pName.isNotEmpty()) title = pName
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        if (title.isEmpty()) title = friendlyAppLabel(pkg)
+        if (text.isEmpty()) return null
+        if (OTP_SENSITIVE_RX.containsMatchIn(text) || OTP_SENSITIVE_RX.containsMatchIn(title)) return null
 
         val replyAction = notif.actions?.firstOrNull { act ->
             act.remoteInputs != null && act.remoteInputs.isNotEmpty()
         }
 
-        val entry = CachedChatMessage(
+        val postTs = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+        return CachedChatMessage(
             packageName = pkg,
             appLabel = friendlyAppLabel(pkg),
             sender = title.take(60),
             message = text.take(260),
-            timestampMs = System.currentTimeMillis(),
+            timestampMs = postTs,
             replyAction = replyAction
         )
+    }
 
+    private fun upsertLocked(entry: CachedChatMessage) {
+        cachedMessages.removeAll {
+            it.packageName == entry.packageName &&
+                it.sender == entry.sender &&
+                (it.message == entry.message || entry.timestampMs >= it.timestampMs)
+        }
+        cachedMessages.addFirst(entry)
+        while (cachedMessages.size > MAX_CACHE) {
+            cachedMessages.removeLast()
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val entry = extractMessageFromSbn(sbn) ?: return
         synchronized(cacheLock) {
-            cachedMessages.removeAll { it.sender == entry.sender && it.packageName == entry.packageName && it.message == entry.message }
-            cachedMessages.addFirst(entry)
-            while (cachedMessages.size > MAX_CACHE) {
-                cachedMessages.removeLast()
-            }
+            upsertLocked(entry)
         }
     }
 }

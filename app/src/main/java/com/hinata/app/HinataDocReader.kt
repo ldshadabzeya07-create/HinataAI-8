@@ -29,9 +29,8 @@ object HinataDocReader {
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val MODELS = listOf(
-        "gemini-3.8-flash",
-        "gemini-4-hydrogen",
-        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.0-flash"
     )
@@ -189,8 +188,8 @@ object HinataDocReader {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 10000
-                    readTimeout = 28000
+                    connectTimeout = 5000
+                    readTimeout = 8000
                     doOutput = true
                 }
                 val parts = JSONArray().apply {
@@ -211,10 +210,14 @@ object HinataDocReader {
                     put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                     put("generationConfig", JSONObject().apply {
                         put("temperature", 0.2)
+                        if (model.contains("2.5")) {
+                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                        }
                     })
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                if (conn.responseCode in 200..299) {
+                val code = conn.responseCode
+                if (code in 200..299) {
                     val resp = conn.inputStream.bufferedReader().readText()
                     val txt = JSONObject(resp)
                         .optJSONArray("candidates")
@@ -226,6 +229,8 @@ object HinataDocReader {
                         ?.trim()
                         .orEmpty()
                     if (txt.isNotEmpty()) return txt
+                } else if (code == 401 || code == 403 || code == 429) {
+                    break
                 }
             } catch (_: Exception) {}
         }
@@ -239,8 +244,8 @@ object HinataDocReader {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 8000
-                    readTimeout = 15000
+                    connectTimeout = 5000
+                    readTimeout = 8000
                     doOutput = true
                 }
                 val body = JSONObject().apply {
@@ -251,10 +256,14 @@ object HinataDocReader {
                     }))
                     put("generationConfig", JSONObject().apply {
                         put("temperature", 0.25)
+                        if (model.contains("2.5")) {
+                            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                        }
                     })
                 }
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                if (conn.responseCode in 200..299) {
+                val code = conn.responseCode
+                if (code in 200..299) {
                     val resp = conn.inputStream.bufferedReader().readText()
                     val txt = JSONObject(resp)
                         .optJSONArray("candidates")
@@ -266,6 +275,8 @@ object HinataDocReader {
                         ?.trim()
                         .orEmpty()
                     if (txt.isNotEmpty()) return txt
+                } else if (code == 401 || code == 403 || code == 429) {
+                    break
                 }
             } catch (_: Exception) {}
         }

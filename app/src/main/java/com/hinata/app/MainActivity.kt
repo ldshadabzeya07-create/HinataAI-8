@@ -538,6 +538,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun replyToLatestNotification(replyText: String): String = replyLatestNotification(replyText)
+
+        @JavascriptInterface
         fun setFlashlight(enable: Boolean): String {
             return HinataDeviceControls.setFlashlight(this@MainActivity, enable).second
         }
@@ -729,9 +732,6 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
                     }
-                }
-                if (!HinataWakeModelManager.isModelReady(this@MainActivity)) {
-                    downloadWakeModel()
                 }
                 if (!prefs.contains("floating_bubble_enabled")) {
                     prefs.edit().putBoolean("floating_bubble_enabled", false).apply()
@@ -1243,6 +1243,7 @@ class MainActivity : AppCompatActivity() {
             status.put("lastPassed", vm.optBoolean("lastPassed", false))
             status.put("lastTestAtMs", vm.optLong("lastTestAtMs", 0L))
             status.put("hasMicPermission", ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            status.put("speechAvailable", SpeechRecognizer.isRecognitionAvailable(this@MainActivity))
             status.put("accessibilityEnabled", HinataAccessibilityService.instance != null)
             status.put("liveMicLevel", vm.optInt("liveMicLevel", 0))
             status.put("liveHeardText", vm.optString("liveHeardText", vm.optString("lastHeard", "")))
@@ -1687,10 +1688,10 @@ class MainActivity : AppCompatActivity() {
             if (!HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) return "auto"
             val allowed = setOf(
                 "auto",
-                "gemini-3.8-flash",
-                "gemini-4-hydrogen",
-                "gemini-3.5-flash-lite",
-                "gemini-2.5-flash"
+                "gemini-2.5-flash-lite",
+                "gemini-2.0-flash-lite",
+                "gemini-2.5-flash",
+                "gemini-2.0-flash"
             )
             val clean = model.trim().takeIf { it in allowed } ?: "auto"
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -2057,6 +2058,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        if (BubbleService.isServiceRunning) {
+            try {
+                startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_PAUSE_WAKE_FOR_APP
+                })
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onPause() {
@@ -2066,6 +2074,15 @@ class MainActivity : AppCompatActivity() {
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")
+        }
+        if (BubbleService.isServiceRunning &&
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("wake_word_enabled", false)
+        ) {
+            try {
+                startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_RESUME_WAKE_AFTER_APP
+                })
+            } catch (_: Exception) {}
         }
         super.onPause()
     }
