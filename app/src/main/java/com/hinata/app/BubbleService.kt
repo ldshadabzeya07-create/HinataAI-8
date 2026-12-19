@@ -51,9 +51,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
@@ -1285,16 +1282,23 @@ class BubbleService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val fgsType = if (hasMic) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             }
             try {
                 startForeground(1001, notif, fgsType)
                 if (hasMic) hasPromotedMicFgs = true
             } catch (_: Exception) {
                 hasPromotedMicFgs = false
-                startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(
+                    1001,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
             }
         } else {
             hasPromotedMicFgs = true
@@ -2275,6 +2279,16 @@ class BubbleService : Service() {
                     presentLaunchOutcome(AppLauncher.openNotePreFill(this, cmd.text), hideDelayMs = 3500L)
                 }
             }
+            is ParsedCommand.DailyFinanceBrief -> {
+                showPopup("Hinata Finance Brief", "Live India & Global finance news la rahi hoon...", autoHide = false)
+                HinataFinanceNewsManager.fetchAndSummarizeBriefAsync(this, forceRefresh = true) { brief ->
+                    mainHandler.post {
+                        if (isServiceDestroyed) return@post
+                        showPopup("📈 Hinata Daily Finance Brief", brief, autoHide = true, hideDelayMs = 11000L)
+                        speakHindi(brief)
+                    }
+                }
+            }
             is ParsedCommand.OpenNotesOnly -> {
                 ioExecutor.execute {
                     val res = AppLauncher.openNotesApp(this)
@@ -2409,7 +2423,7 @@ class BubbleService : Service() {
     }
 
     private fun dispatchToolRouter(apiKey: String, raw: String, fgPkg: String, memSum: String, inGame: Boolean) {
-        HinataToolRouter.routePlanAsync(apiKey, raw, fgPkg, memSum, inGame = inGame) { plan ->
+        HinataToolRouter.routePlanAsync(apiKey, raw, fgPkg, memSum, inGame = inGame, context = this@BubbleService) { plan ->
             mainHandler.post {
                 if (isServiceDestroyed) return@post
                 if (plan == null || plan.steps.isEmpty()) {
@@ -2426,13 +2440,6 @@ class BubbleService : Service() {
     }
 
     private fun callGeminiSummary(apiKey: String, screenTxt: String, isOwner: Boolean, userCommand: String): String {
-        val models = listOf(
-            "gemini-3.5-flash-lite",
-            "gemini-3.8-flash",
-            "gemini-3.1-flash-lite",
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-flash"
-        )
         val prefixRule = if (isOwner) {
             "You are Hinata, LD Sir's caring best friend. Start with 'Ji LD Sir,' and"
         } else {
@@ -2445,57 +2452,18 @@ class BubbleService : Service() {
             "Read ONLY the main visible foreground content (like the main message, article, or price) in 2 short Roman Hinglish sentences (max 30 words). Ignore navigation bars, menus, buttons, timestamps, and sidebars."
         }
 
-        val strictRule = "STRICT RULE: NEVER read time, battery percentage, Wi-Fi speed, status bar icons, or unrelated buttons. If the user asks for a specific part/topic, read ONLY that exact part in 2-4 crisp lines."
         val prompt = "$prefixRule write ONLY in very short, natural Roman Hinglish (English alphabet letters, Hindi words — NEVER Devanagari script) without any markdown or symbols. $focusRule\n\nVisible Screen Text:\n$screenTxt"
+        val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
+        val res = HinataAiRouter.generateContentWithFallback(
+            context = this@BubbleService,
+            apiKey = apiKey,
+            contents = contents,
+            connectTimeoutMs = 4200,
+            readTimeoutMs = 6500,
+            overallBudgetMs = 12000L
+        )
+        if (res.ok && res.text.isNotBlank()) return res.text.trim()
 
-        for (model in models) {
-            try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 4500
-                    readTimeout = 6500
-                    doOutput = true
-                }
-                val body = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().apply {
-                            put("text", prompt)
-                        }))
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        when {
-                            model.contains("gemini-3") || model.contains("gemini-4") -> {
-                                put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
-                            }
-                            model.contains("2.5") -> {
-                                put("temperature", 0.2)
-                                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                            }
-                            else -> {
-                                put("temperature", 0.2)
-                            }
-                        }
-                    })
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val resp = conn.inputStream.bufferedReader().readText()
-                    val json = JSONObject(resp)
-                    val text = json.getJSONArray("candidates")
-                        .getJSONObject(0)
-                        .getJSONObject("content")
-                        .getJSONArray("parts")
-                        .getJSONObject(0)
-                        .optString("text", "")
-                    if (text.isNotBlank()) return text.trim()
-                } else if (code == 401 || code == 403 || code == 429) {
-                    break
-                }
-            } catch (_: Exception) {}
-        }
         val lines = screenTxt.split("\n").map { it.trim() }.filter { it.length > 15 }
         return if (lines.isNotEmpty()) lines.sortedByDescending { it.length }.take(6).joinToString("\n").take(900) else screenTxt.take(900)
     }

@@ -6,12 +6,15 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,12 +37,89 @@ data class LocalSong(
  */
 object HinataMusicPlayer {
 
+    private const val TAG = "HinataMusicPlayer"
     private val handler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val playSessionGen = AtomicInteger(0)
 
     @Volatile
     private var mediaPlayer: MediaPlayer? = null
+    @Volatile
+    private var audioFocusReq: AudioFocusRequest? = null
+    @Volatile
+    private var hasAudioFocus: Boolean = false
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val mp = mediaPlayer ?: return@OnAudioFocusChangeListener
+        try {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    handler.post { stopInternal(lockScreen = false) }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    if (mp.isPlaying) mp.pause()
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    mp.setVolume(0.25f, 0.25f)
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    mp.setVolume(1.0f, 1.0f)
+                    if (isPlayingState && !mp.isPlaying) mp.start()
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun requestMusicAudioFocus(context: Context): Boolean {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+            val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(focusChangeListener, handler)
+                    .build()
+                audioFocusReq = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+            if (res == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+                Log.w(TAG, "AUDIOFOCUS_REQUEST_FAILED while starting local music playback")
+                hasAudioFocus = false
+                false
+            } else {
+                hasAudioFocus = true
+                true
+            }
+        } catch (ex: Exception) {
+            Log.w(TAG, "AudioFocus request exception: ${ex.message}")
+            false
+        }
+    }
+
+    private fun abandonMusicAudioFocus(context: Context?) {
+        if (!hasAudioFocus && audioFocusReq == null) return
+        val ctx = context ?: appContext ?: return
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val req = audioFocusReq
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && req != null) {
+                am.abandonAudioFocusRequest(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusChangeListener)
+            }
+        } catch (_: Exception) {}
+        audioFocusReq = null
+        hasAudioFocus = false
+    }
     @Volatile
     private var playlist: List<LocalSong> = emptyList()
     @Volatile
@@ -220,10 +300,15 @@ object HinataMusicPlayer {
         val started = startTrackAt(appCtx, 0, gen, allowFinishLock = false)
         if (!started) {
             stopInternal(lockScreen = false)
-            return false to "Gaana play nahi ho saka — audio file check karein."
+            return false to if (!hasAudioFocus) {
+                "Abhi koi call ya dusri audio active hai — AudioFocus nahi mila, thodi der baad bolein."
+            } else {
+                "Gaana play nahi ho saka — audio file check karein."
+            }
         }
 
         val firstTitle = playlist.getOrNull(currentIndex)?.title ?: playlist[0].title
+        HinataAudioService.startOrUpdate(appCtx, firstTitle)
         val timerText = if (clampedMins > 0) {
             if (lockScreenOnEnd) " ($clampedMins min sleep lock timer)" else " ($clampedMins min timer)"
         } else ""
@@ -275,6 +360,10 @@ object HinataMusicPlayer {
                         true
                     }
                     prepare()
+                    if (!requestMusicAudioFocus(context)) {
+                        try { release() } catch (_: Exception) {}
+                        return false
+                    }
                     start()
                 }
                 if (playSessionGen.get() != gen) {
@@ -413,6 +502,8 @@ object HinataMusicPlayer {
             try { mp.release() } catch (_: Exception) {}
         }
         mediaPlayer = null
+        abandonMusicAudioFocus(appContext)
+        HinataAudioService.stop(appContext)
 
         playlist = pool
         currentIndex = targetIndex
@@ -425,6 +516,7 @@ object HinataMusicPlayer {
         }
 
         val activeTitle = playlist.getOrNull(currentIndex)?.title ?: pool[targetIndex].title
+        HinataAudioService.startOrUpdate(appCtx, activeTitle)
         val dirLabel = if (delta >= 0) "Agla gaana chalu" else "Pichhla gaana chalu"
         return if (pool.size == 1) {
             true to "Phone mein sirf 1 local song hai: $activeTitle"
@@ -454,6 +546,8 @@ object HinataMusicPlayer {
             try { mp.release() } catch (_: Exception) {}
         }
         mediaPlayer = null
+        abandonMusicAudioFocus(appContext)
+        HinataAudioService.stop(appContext)
         if (wasLockAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // ONLY lock/turn off screen when explicitly requested & NEVER mid-game!
             HinataAccessibilityService.lockScreenSafely()

@@ -32,6 +32,7 @@ sealed class ParsedCommand {
     object PerformBack : ParsedCommand()
     object PerformHome : ParsedCommand()
     object ToggleMediaPlayPause : ParsedCommand()
+    object DailyFinanceBrief : ParsedCommand()
     data class RecallMemory(val query: String) : ParsedCommand()
     data class DeleteMemory(val keyword: String, val deleteAll: Boolean) : ParsedCommand()
     data class SaveMemory(val fact: String) : ParsedCommand()
@@ -271,6 +272,7 @@ object CommandParser {
     private val GOOGLE_STRIP_RX = Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE)
 
     private val WAKE_WORD_RX = Regex("(wake\\s*word|hands\\s*free|auto\\s*listen|बिना\\s*टैप|ऑटो\\s*सुन)", RegexOption.IGNORE_CASE)
+    private val FINANCE_BRIEF_RX = Regex("((aaj\\s*ki|aaj\\s*ka|today'?s?|daily|morning|latest)?\\s*(finance|market|stock\\s*market|share\\s*market|business|economy|nifty|sensex)\\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\\s*news\\s*(batao|sunao|padho|dikhao|do)|आज\\s*(?:की|का)?\\s*(?:फाइनेंस|मार्केट|शेयर\\s*बाजार|बिजनेस)\\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))", RegexOption.IGNORE_CASE)
     private val TURN_OFF_RX = Regex("(off|band|stop|disable|बंद|ऑफ)", RegexOption.IGNORE_CASE)
 
     private val STOP_MUSIC_RX = Regex("((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\\s*(band(?:\\s*kar(?:\\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\\s*कर(?:\\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\\s*kar(?:\\s*do)?)?|rok|roko|पॉज़\\s*करो|पॉज\\s*करो|बंद\\s*कर(?:\\s*दो)?|रोको)\\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग))", RegexOption.IGNORE_CASE)
@@ -478,6 +480,11 @@ object CommandParser {
         // Return to Hinata Home App from any other app
         if (RETURN_HOME_RX.containsMatchIn(l)) {
             return ParsedCommand.ReturnToHinataApp
+        }
+
+        // Daily Finance Brief / Live Market & Business Headlines
+        if (FINANCE_BRIEF_RX.containsMatchIn(l)) {
+            return ParsedCommand.DailyFinanceBrief
         }
 
         // Hands-Free Reel / Shorts / App Gestures & Navigation (checked before generic Back/Home/Search)

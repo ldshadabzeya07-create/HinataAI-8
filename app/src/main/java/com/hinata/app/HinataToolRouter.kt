@@ -1,10 +1,8 @@
 package com.hinata.app
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 data class ToolDecision(
@@ -24,13 +22,6 @@ data class AgentPlan(
 
 object HinataToolRouter {
 
-    private val MODELS = listOf(
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-flash"
-    )
     private const val MAX_STEPS = 5
     private val routerExecutor = Executors.newFixedThreadPool(2)
 
@@ -40,6 +31,7 @@ object HinataToolRouter {
         foregroundPkg: String,
         memorySummary: String,
         inGame: Boolean = false,
+        context: Context? = null,
         onResult: (AgentPlan?) -> Unit
     ) {
         val key = apiKey.trim()
@@ -48,7 +40,7 @@ object HinataToolRouter {
             return
         }
         routerExecutor.execute {
-            val plan = routePlanBlocking(key, userCommand, foregroundPkg, memorySummary, inGame)
+            val plan = routePlanBlocking(context, key, userCommand, foregroundPkg, memorySummary, inGame)
             onResult(plan)
         }
     }
@@ -78,6 +70,7 @@ object HinataToolRouter {
     }
 
     private fun routePlanBlocking(
+        context: Context?,
         apiKey: String,
         userCommand: String,
         foregroundPkg: String,
@@ -112,104 +105,71 @@ object HinataToolRouter {
             "Order background steps (set_alarm, set_reminder, save_daily_journal, save_memory, check_weather, check_mood) smoothly alongside play_mini_youtube. " +
             "For casual questions or short facts, return 1 step with action='answer_only' and a short 1-line Roman Hinglish reply_hinglish."
 
-        val userPrompt = "Command: $userCommand"
+        val sysInstruction = JSONObject().apply {
+            put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
+        }
+        val contents = JSONArray().put(JSONObject().apply {
+            put("parts", JSONArray().put(JSONObject().put("text", "Command: $userCommand")))
+        })
 
-        for (model in MODELS) {
+        val res = HinataAiRouter.generateContentWithFallback(
+            context = context,
+            apiKey = apiKey,
+            contents = contents,
+            systemInstruction = sysInstruction,
+            responseMimeType = "application/json",
+            connectTimeoutMs = 4500,
+            readTimeoutMs = 7500,
+            overallBudgetMs = 12000L
+        )
+        if (!res.ok) return null
+        val cleanJson = res.text
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        if (cleanJson.startsWith("{")) {
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 5000
-                    readTimeout = 8000
-                    doOutput = true
-                }
-                val body = JSONObject().apply {
-                    put("system_instruction", JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
-                    })
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        put("responseMimeType", "application/json")
-                        when {
-                            model.contains("gemini-3") || model.contains("gemini-4") -> {
-                                put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
-                            }
-                            model.contains("2.5") -> {
-                                put("temperature", 0.1)
-                                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                            }
-                            else -> {
-                                put("temperature", 0.1)
-                            }
-                        }
-                    })
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                val respCode = conn.responseCode
-                if (respCode in 200..299) {
-                    val resp = conn.inputStream.bufferedReader().readText()
-                    val text = JSONObject(resp)
-                        .optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("content")
-                        ?.optJSONArray("parts")
-                        ?.optJSONObject(0)
-                        ?.optString("text", "")
-                        ?.trim()
-                        .orEmpty()
-                    val cleanJson = text
-                        .removePrefix("```json")
-                        .removePrefix("```")
-                        .removeSuffix("```")
-                        .trim()
-                    if (cleanJson.startsWith("{")) {
-                        val root = JSONObject(cleanJson)
-                        val summary = root.optString("summary_hinglish", "").trim()
-                        val stepsOut = mutableListOf<ToolDecision>()
-                        val arr = root.optJSONArray("steps")
-                        if (arr != null && arr.length() > 0) {
-                            val lim = arr.length().coerceAtMost(MAX_STEPS)
-                            for (i in 0 until lim) {
-                                val stepObj = arr.optJSONObject(i) ?: continue
-                                val parsed = parseDecisionObj(stepObj) ?: continue
-                                if (isUnsafeStep(parsed)) {
-                                    return AgentPlan(
-                                        steps = listOf(
-                                            ToolDecision(
-                                                action = "answer_only",
-                                                replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
-                                            )
-                                        ),
-                                        summaryHinglish = "Safety rule: Payment sirf aap khud karein."
+                val root = JSONObject(cleanJson)
+                val summary = root.optString("summary_hinglish", "").trim()
+                val stepsOut = mutableListOf<ToolDecision>()
+                val arr = root.optJSONArray("steps")
+                if (arr != null && arr.length() > 0) {
+                    val lim = arr.length().coerceAtMost(MAX_STEPS)
+                    for (i in 0 until lim) {
+                        val stepObj = arr.optJSONObject(i) ?: continue
+                        val parsed = parseDecisionObj(stepObj) ?: continue
+                        if (isUnsafeStep(parsed)) {
+                            return AgentPlan(
+                                steps = listOf(
+                                    ToolDecision(
+                                        action = "answer_only",
+                                        replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
                                     )
-                                }
-                                stepsOut.add(parsed)
-                            }
-                        } else {
-                            val single = parseDecisionObj(root)
-                            if (single != null) {
-                                if (isUnsafeStep(single)) {
-                                    return AgentPlan(
-                                        steps = listOf(
-                                            ToolDecision(
-                                                action = "answer_only",
-                                                replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
-                                            )
-                                        )
-                                    )
-                                }
-                                stepsOut.add(single)
-                            }
+                                ),
+                                summaryHinglish = "Safety rule: Payment sirf aap khud karein."
+                            )
                         }
-                        if (stepsOut.isNotEmpty()) {
-                            return AgentPlan(steps = stepsOut, summaryHinglish = summary)
-                        }
+                        stepsOut.add(parsed)
                     }
-                } else if (respCode == 401 || respCode == 403 || respCode == 429) {
-                    break
+                } else {
+                    val single = parseDecisionObj(root)
+                    if (single != null) {
+                        if (isUnsafeStep(single)) {
+                            return AgentPlan(
+                                steps = listOf(
+                                    ToolDecision(
+                                        action = "answer_only",
+                                        replyHinglish = "Safety rule: Payment ya bank transfer sirf aap khud karein."
+                                    )
+                                )
+                            )
+                        }
+                        stepsOut.add(single)
+                    }
+                }
+                if (stepsOut.isNotEmpty()) {
+                    return AgentPlan(steps = stepsOut, summaryHinglish = summary)
                 }
             } catch (_: Exception) {}
         }

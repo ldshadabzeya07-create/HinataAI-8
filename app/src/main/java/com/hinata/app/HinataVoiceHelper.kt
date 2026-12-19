@@ -2,12 +2,16 @@ package com.hinata.app
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +75,7 @@ class HinataVoiceHelper(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionCounter = AtomicInteger(0)
     private var mediaPlayer: MediaPlayer? = null
+    private var speechFocusReq: AudioFocusRequest? = null
     private var tts: TextToSpeech? = null
     @Volatile
     private var ttsReady = false
@@ -501,57 +506,55 @@ class HinataVoiceHelper(
         cacheKey: String,
         sid: Int
     ): File? {
-        val discovered = discoverLiveTtsModels(apiKey)
+        val discovered = HinataAiRouter.discoverAndCacheModelsBlocking(context, apiKey)
+            .filter { it.contains("tts", ignoreCase = true) }
+        val apiFound = if (discovered.isNotEmpty()) discovered else discoverLiveTtsModels(apiKey)
         val fallbackList = listOf(
             "gemini-2.5-flash-preview-tts",
             "gemini-2.5-pro-preview-tts"
         )
-        val ttsModels = (discovered + fallbackList).distinct()
+        val ttsModels = (apiFound + fallbackList).distinct()
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
         for (modelId in ttsModels) {
             if (sessionCounter.get() != sid) return null
-            for (includeTemp in listOf(true, false)) {
-                if (sessionCounter.get() != sid) return null
-                try {
-                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
-                    val bodyJson = JSONObject().apply {
-                        put("contents", JSONArray().put(JSONObject().apply {
-                            put("role", "user")
-                            put("parts", JSONArray().put(JSONObject().apply {
-                                put("text", text)
-                            }))
+            try {
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
+                val bodyJson = JSONObject().apply {
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().apply {
+                            put("text", text)
                         }))
-                        put("generationConfig", JSONObject().apply {
-                            put("responseModalities", JSONArray().put("AUDIO"))
-                            if (includeTemp) put("temperature", 1.0)
-                            put("speechConfig", JSONObject().apply {
-                                put("voiceConfig", JSONObject().apply {
-                                    put("prebuiltVoiceConfig", JSONObject().apply {
-                                        put("voiceName", voiceName)
-                                    })
+                    }))
+                    put("generationConfig", JSONObject().apply {
+                        put("responseModalities", JSONArray().put("AUDIO"))
+                        put("speechConfig", JSONObject().apply {
+                            put("voiceConfig", JSONObject().apply {
+                                put("prebuiltVoiceConfig", JSONObject().apply {
+                                    put("voiceName", voiceName)
                                 })
                             })
                         })
-                    }.toString()
+                    })
+                }.toString()
 
-                    val request = Request.Builder()
-                        .url(url)
-                        .post(bodyJson.toRequestBody(jsonMedia))
-                        .build()
+                val request = Request.Builder()
+                    .url(url)
+                    .post(bodyJson.toRequestBody(jsonMedia))
+                    .build()
 
-                    var code = 0
-                    val respStr = httpClient.newCall(request).execute().use { resp ->
-                        code = resp.code
-                        if (!resp.isSuccessful) return@use null
-                        resp.body?.string()
-                    }
+                var code = 0
+                val respStr = httpClient.newCall(request).execute().use { resp ->
+                    code = resp.code
+                    if (!resp.isSuccessful) return@use null
+                    resp.body?.string()
+                }
 
-                    if (respStr == null) {
-                        if (code == 429 || code == 401 || code == 403) return null
-                        if (code == 400 && includeTemp) continue
-                        break
-                    }
+                if (respStr == null) {
+                    if (code == 429 || code == 401 || code == 403) return null
+                    continue
+                }
 
                     if (sessionCounter.get() != sid) return null
 
@@ -604,9 +607,8 @@ class HinataVoiceHelper(
                             }
                         }
                     }
-                } catch (_: Exception) {
-                    break
-                }
+            } catch (_: Exception) {
+                continue
             }
         }
         return null
@@ -657,6 +659,50 @@ class HinataVoiceHelper(
         return out
     }
 
+    private fun requestSpeechAudioFocus(): Boolean {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+            if (am.mode == AudioManager.MODE_IN_CALL) return false
+            val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .build()
+                speechFocusReq = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            }
+            if (res == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+                Log.w("HinataVoiceHelper", "AUDIOFOCUS_REQUEST_FAILED for speech playback")
+                false
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun abandonSpeechAudioFocus() {
+        val req = speechFocusReq ?: return
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                am.abandonAudioFocusRequest(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {}
+        speechFocusReq = null
+    }
+
     private fun playAudioFile(
         file: File,
         sid: Int,
@@ -681,11 +727,13 @@ class HinataVoiceHelper(
                     setOnCompletionListener { mp ->
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
+                        abandonSpeechAudioFocus()
                         onFinished?.invoke()
                     }
                     setOnErrorListener { mp, _, _ ->
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
+                        abandonSpeechAudioFocus()
                         if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
                             speakViaAndroidTts(fallbackText, sid)
                         }
@@ -698,6 +746,12 @@ class HinataVoiceHelper(
                             return@setOnPreparedListener
                         }
                         try {
+                            if (!requestSpeechAudioFocus()) {
+                                try { mp.release() } catch (_: Exception) {}
+                                if (mediaPlayer === mp) mediaPlayer = null
+                                reportStatus("AudioFocus blocked (active call)")
+                                return@setOnPreparedListener
+                            }
                             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                             val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
                             val relSpeed = (savedRate / DEFAULT_RATE).coerceIn(0.82f, 1.25f)
@@ -709,6 +763,7 @@ class HinataVoiceHelper(
                         } catch (_: Exception) {
                             try { mp.release() } catch (_: Exception) {}
                             if (mediaPlayer === mp) mediaPlayer = null
+                            abandonSpeechAudioFocus()
                             if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
                                 speakViaAndroidTts(fallbackText, sid)
                             }
@@ -772,6 +827,7 @@ class HinataVoiceHelper(
                 mediaPlayer?.release()
                 mediaPlayer = null
             } catch (_: Exception) {}
+            abandonSpeechAudioFocus()
         }
     }
 

@@ -3,6 +3,7 @@ package com.hinata.app
 import android.app.Notification
 import android.app.Person
 import android.app.RemoteInput
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -50,6 +51,17 @@ class HinataNotificationListener : NotificationListenerService() {
             }
         }
 
+        fun isListenerConnected(): Boolean = activeInstance != null
+
+        fun requestRebindIfNeeded(context: Context) {
+            if (activeInstance != null || !isListenerEnabled(context)) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    requestRebind(ComponentName(context.applicationContext, HinataNotificationListener::class.java))
+                } catch (_: Exception) {}
+            }
+        }
+
         fun openNotificationListenerSettings(context: Context) {
             try {
                 val i = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
@@ -64,6 +76,7 @@ class HinataNotificationListener : NotificationListenerService() {
                 openNotificationListenerSettings(context)
                 return false to "Notification Access ON nahi hai — Settings mein Hinata AI ko allow karein."
             }
+            requestRebindIfNeeded(context)
             activeInstance?.refreshFromActiveNotifications()
             val snapshot = synchronized(cacheLock) { cachedMessages.toList() }
             if (snapshot.isEmpty()) {
@@ -86,6 +99,7 @@ class HinataNotificationListener : NotificationListenerService() {
             if (cleanReply.isEmpty()) {
                 return false to "Reply text khali hai — message bhi bolein, jaise: reply karo main aa raha hoon."
             }
+            requestRebindIfNeeded(context)
             activeInstance?.refreshFromActiveNotifications()
             val target = synchronized(cacheLock) {
                 cachedMessages.firstOrNull { it.replyAction != null }
@@ -145,6 +159,11 @@ class HinataNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         if (activeInstance === this) {
             activeInstance = null
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isListenerEnabled(applicationContext)) {
+            try {
+                requestRebind(ComponentName(this, HinataNotificationListener::class.java))
+            } catch (_: Exception) {}
         }
         super.onListenerDisconnected()
     }

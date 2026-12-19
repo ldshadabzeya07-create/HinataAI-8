@@ -140,8 +140,17 @@ class MainActivity : AppCompatActivity() {
     }
     private val liveUpdateUrl = "https://shadabzeya6-lab.github.io/HinataAI-8/"
     private val localAssetUrl = "file:///android_asset/index.html"
+    @Volatile
+    private var isTrustedWebOrigin: Boolean = true
+
+    private fun isUrlTrustedForBridge(url: String?): Boolean {
+        val u = url?.trim().orEmpty()
+        if (u.isEmpty()) return false
+        return u.startsWith(localAssetUrl) || u.startsWith(liveUpdateUrl)
+    }
 
     inner class HinataBridge {
+        private fun requireTrusted(): Boolean = isTrustedWebOrigin
         @JavascriptInterface
         fun isAccessibilityEnabled(): Boolean = HinataAccessibilityService.isServiceBound()
 
@@ -331,6 +340,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startBubbleService() {
+            if (!requireTrusted()) return
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("floating_bubble_enabled", true).apply()
             runOnUiThread {
@@ -378,6 +388,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun playLocalMusic(query: String, sleepMinutes: Int): String {
+            if (!requireTrusted()) return "Security block: Untrusted origin."
             val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Manifest.permission.READ_MEDIA_AUDIO
             } else {
@@ -402,6 +413,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun playLocalMusicWithOptions(query: String, sleepMinutes: Int, lockScreenOnEnd: Boolean): String {
+            if (!requireTrusted()) return "Security block: Untrusted origin."
             val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Manifest.permission.READ_MEDIA_AUDIO
             } else {
@@ -900,6 +912,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun saveApiKey(key: String) {
+            if (!requireTrusted()) return
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .edit()
                 .putString("gemini_api_key", key.trim())
@@ -1379,6 +1392,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun verifyCreatorCode(code: String): Boolean {
+            if (!requireTrusted()) return false
             return HinataMemoryDb.verifyAndUnlockCreator(this@MainActivity, code)
         }
 
@@ -1636,12 +1650,119 @@ class MainActivity : AppCompatActivity() {
         fun clearCustomVrm(): String {
             return HinataAvatarManager.clearCustomVrm(this@MainActivity).toString()
         }
+
+        @JavascriptInterface
+        fun getFinanceBriefConfig(): String {
+            return try {
+                val (lastText, lastAt) = HinataFinanceNewsManager.getLastSavedBrief(this@MainActivity)
+                JSONObject().apply {
+                    put("enabled", HinataFinanceScheduler.isEnabled(this@MainActivity))
+                    put("hour", HinataFinanceScheduler.getHour(this@MainActivity))
+                    put("minute", HinataFinanceScheduler.getMinute(this@MainActivity))
+                    put("lastBriefText", lastText)
+                    put("lastBriefAt", lastAt)
+                    put("cachedCount", HinataFinanceNewsManager.getCachedCount(this@MainActivity))
+                }.toString()
+            } catch (_: Exception) {
+                "{}"
+            }
+        }
+
+        @JavascriptInterface
+        fun setFinanceBriefConfig(enabled: Boolean, hour: Int, minute: Int): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            return try {
+                HinataFinanceScheduler.setScheduleConfig(this@MainActivity, enabled, hour, minute)
+                getFinanceBriefConfig()
+            } catch (_: Exception) {
+                "{\"ok\":false}"
+            }
+        }
+
+        @JavascriptInterface
+        fun fetchFinanceNewsBriefNow(): Boolean {
+            if (!requireTrusted()) return false
+            HinataFinanceNewsManager.fetchAndSummarizeBriefAsync(this@MainActivity, forceRefresh = true) { brief ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val payload = JSONObject.quote(brief)
+                        webView.evaluateJavascript(
+                            "window.onHinataFinanceBrief && window.onHinataFinanceBrief($payload, true);",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun getLiveFinancePromptContext(): String {
+            if (!requireTrusted()) return ""
+            return try {
+                HinataFinanceNewsManager.buildPromptHeadlineContextBlocking(this@MainActivity)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun runNativeHealthCheck(): String {
+            if (!requireTrusted()) return "{\"ok\":false,\"error\":\"Untrusted origin\"}"
+            return try {
+                val db = ensureMemoryDb()
+                val dbStats = db.getHealthStatsJson()
+                val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                val apiKeyPresent = !prefs.getString("gemini_api_key", "")?.trim().isNullOrEmpty()
+                val micOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val camOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.READ_MEDIA_AUDIO
+                } else {
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                }
+                val musicPermOk = ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) == PackageManager.PERMISSION_GRANTED
+                val notifPermOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                val notifAccess = HinataNotificationListener.isListenerEnabled(this@MainActivity)
+                if (notifAccess) HinataNotificationListener.requestRebindIfNeeded(this@MainActivity)
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val audioFocusReady = am != null && am.mode != AudioManager.MODE_IN_CALL
+                val cachedModels = HinataAiRouter.readCachedDiscoveredModels(this@MainActivity)
+
+                JSONObject().apply {
+                    put("ok", dbStats.optBoolean("ok", false))
+                    put("db", dbStats)
+                    put("apiKeyPresent", apiKeyPresent)
+                    put("micPerm", micOk)
+                    put("cameraPerm", camOk)
+                    put("musicPerm", musicPermOk)
+                    put("postNotifPerm", notifPermOk)
+                    put("overlayOk", Settings.canDrawOverlays(this@MainActivity))
+                    put("accessibilityBound", HinataAccessibilityService.isServiceBound())
+                    put("accessibilitySettings", HinataAccessibilityService.isAccessibilitySettingsEnabled(this@MainActivity))
+                    put("notifAccess", notifAccess)
+                    put("notifConnected", HinataNotificationListener.isListenerConnected())
+                    put("audioFocusReady", audioFocusReady)
+                    put("bubbleRunning", BubbleService.isServiceRunning)
+                    put("musicPlaying", HinataMusicPlayer.isPlaying())
+                    put("audioFgsRunning", HinataAudioService.isRunning)
+                    put("cachedModelsCount", cachedModels.size)
+                    put("trustedOrigin", isTrustedWebOrigin)
+                }.toString()
+            } catch (ex: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", ex.message ?: "Native check failed")
+                }.toString()
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        memoryDb = HinataMemoryDb(this)
+        memoryDb = HinataMemoryDb(this).also { it.runMaintenanceHygiene() }
         voiceHelper = HinataVoiceHelper(this) { statusMsg ->
             val safe = org.json.JSONObject.quote(statusMsg)
             webView.evaluateJavascript("if (window.onHinataVoiceStatus) window.onHinataVoiceStatus($safe);", null)
@@ -1662,6 +1783,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleTaskNotificationIntent(intent)
+        HinataFinanceScheduler.ensureScheduled(this)
         webView = WebView(this)
         setContentView(webView)
 
@@ -1671,25 +1793,44 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            setGeolocationEnabled(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
 
         webView.addJavascriptInterface(HinataBridge(), "AndroidBridge")
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                val trusted = isUrlTrustedForBridge(url)
+                isTrustedWebOrigin = trusted
+                if (!trusted && view != null) {
+                    view.stopLoading()
+                    view.loadUrl(localAssetUrl)
+                    return
+                }
+                super.onPageStarted(view, url, favicon)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
                 val url = request?.url?.toString().orEmpty()
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    if (url.startsWith("https://shadabzeya6-lab.github.io/HinataAI-8")) {
-                        return false
-                    }
+                if (isUrlTrustedForBridge(url)) {
+                    isTrustedWebOrigin = true
+                    return false
+                }
+                if (url.startsWith("https://") || url.startsWith("http://")) {
                     return try {
                         startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         true
                     } catch (_: Exception) {
-                        false
+                        true
                     }
                 }
-                return false
+                return true
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -1728,6 +1869,16 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                val brief = pendingFinanceBriefForWeb
+                if (brief.isNotEmpty() && isUrlTrustedForBridge(url)) {
+                    pendingFinanceBriefForWeb = ""
+                    val q = JSONObject.quote(brief)
+                    view?.evaluateJavascript("window.onHinataFinanceBrief && window.onHinataFinanceBrief($q, false);", null)
+                }
             }
 
             override fun onReceivedError(
@@ -1871,7 +2022,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Volatile
+    private var pendingFinanceBriefForWeb: String = ""
+
     private fun handleTaskNotificationIntent(srcIntent: Intent?) {
+        if (srcIntent?.getBooleanExtra(HinataTaskNotifier.EXTRA_OPEN_FINANCE_BRIEF, false) == true) {
+            val briefText = srcIntent.getStringExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)?.trim().orEmpty()
+                .ifEmpty { HinataFinanceNewsManager.getLastSavedBrief(this).first }
+            srcIntent.removeExtra(HinataTaskNotifier.EXTRA_OPEN_FINANCE_BRIEF)
+            srcIntent.removeExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)
+            if (briefText.isNotEmpty()) {
+                pendingFinanceBriefForWeb = briefText
+            }
+            return
+        }
         val cmd = srcIntent?.getStringExtra(HinataTaskNotifier.EXTRA_TASK_COMMAND)?.trim().orEmpty()
         val res = srcIntent?.getStringExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)?.trim().orEmpty()
         if (cmd.isEmpty() && res.isEmpty()) return
@@ -1895,6 +2059,20 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isAppInForeground = true
+        HinataFinanceScheduler.ensureScheduled(this)
+        if (pendingFinanceBriefForWeb.isNotEmpty() && ::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
+            webView.post {
+                if (!isFinishing && !isDestroyed && pendingFinanceBriefForWeb.isNotEmpty()) {
+                    val toDeliver = pendingFinanceBriefForWeb
+                    pendingFinanceBriefForWeb = ""
+                    val q = JSONObject.quote(toDeliver)
+                    webView.evaluateJavascript(
+                        "window.onHinataFinanceBrief && window.onHinataFinanceBrief($q, false);",
+                        null
+                    )
+                }
+            }
+        }
         if (!isResumedForNotifier) {
             isResumedForNotifier = true
             HinataTaskNotifier.onActivityResumed("MainActivity")

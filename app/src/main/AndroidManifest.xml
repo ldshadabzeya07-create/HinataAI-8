@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -98,7 +99,12 @@
         <service
             android:name=".BubbleService"
             android:exported="false"
-            android:foregroundServiceType="microphone|specialUse" />
+            android:foregroundServiceType="microphone|mediaPlayback|specialUse" />
+
+        <service
+            android:name=".HinataAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <service
             android:name=".HinataAccessibilityService"
@@ -124,6 +130,9 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".FinanceBriefReceiver"
             android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"

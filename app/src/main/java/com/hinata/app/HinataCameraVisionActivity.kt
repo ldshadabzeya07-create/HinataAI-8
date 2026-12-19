@@ -63,15 +63,6 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         const val EXTRA_USER_QUESTION = "extra_user_question"
         private const val MAX_VISION_DIM = 1024
         private const val VISION_JPEG_QUALITY = 78
-        private const val KEY_CAMERA_WORKING_MODEL = "camera_working_model_v42"
-        private const val KEY_CAMERA_WORKING_TS = "camera_working_model_ts_v42"
-        private val VISION_MODELS = listOf(
-            "gemini-3.5-flash-lite",
-            "gemini-3.8-flash",
-            "gemini-3.1-flash-lite",
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-flash"
-        )
     }
 
     private var previewImg: ImageView? = null
@@ -671,17 +662,8 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             val visionStartedMs = System.currentTimeMillis()
             val overallDeadlineMs = visionStartedMs + 18500L
 
-            val cachedModel = prefs.getString(KEY_CAMERA_WORKING_MODEL, "")?.trim().orEmpty()
-            val cachedTs = prefs.getLong(KEY_CAMERA_WORKING_TS, 0L)
-            val useCached = cachedModel.isNotEmpty() && (visionStartedMs - cachedTs) < 12L * 3600L * 1000L
-
             val triedModels = linkedSetOf<String>()
-            val initialQueue = ArrayDeque<String>().apply {
-                if (useCached) add(cachedModel)
-                for (m in VISION_MODELS) {
-                    if (m != cachedModel) add(m)
-                }
-            }
+            val initialQueue = ArrayDeque<String>(HinataAiRouter.getOrderedModels(this@HinataCameraVisionActivity).take(3))
 
             fun executeVisionAttempt(model: String, omitThinkingConfig: Boolean): Int {
                 var conn: HttpURLConnection? = null
@@ -708,24 +690,10 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                             )
                         )
                     }
-                    val genCfg = JSONObject()
-                    if (!omitThinkingConfig) {
-                        when {
-                            model.contains("gemini-3") || model.contains("gemini-4") -> {
-                                genCfg.put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
-                            }
-                            model.contains("2.5") -> {
-                                genCfg.put("temperature", 0.2)
-                                genCfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                            }
-                            else -> {
-                                genCfg.put("temperature", 0.2)
-                            }
-                        }
-                    }
+                    val genCfg = HinataAiRouter.buildGenerationConfig(model, omitThinkingConfig)
                     val body = JSONObject().apply {
                         put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                        if (genCfg.length() > 0) {
+                        if (genCfg != null && genCfg.length() > 0) {
                             put("generationConfig", genCfg)
                         }
                     }
@@ -790,77 +758,18 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 }
             }
 
-            fun discoverActiveModels(): List<String> {
-                var conn: HttpURLConnection? = null
-                return try {
-                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models?key=${Uri.encode(apiKey)}")
-                    val activeConn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        setRequestProperty("Accept", "application/json")
-                        connectTimeout = 4000
-                        readTimeout = 4500
-                    }
-                    conn = activeConn
-                    if (activeConn.responseCode !in 200..299) return emptyList()
-                    val respStr = activeConn.inputStream.bufferedReader().use { it.readText() }
-                    val arr = JSONObject(respStr).optJSONArray("models") ?: return emptyList()
-                    val cands = mutableListOf<String>()
-                    for (i in 0 until arr.length()) {
-                        val m = arr.optJSONObject(i) ?: continue
-                        val name = m.optString("name", "").removePrefix("models/").trim()
-                        val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
-                        val low = name.lowercase()
-                        if (low.startsWith("gemini") &&
-                            methods.contains("generateContent") &&
-                            !low.contains("tts") &&
-                            !low.contains("embedding") &&
-                            !low.contains("imagen") &&
-                            !low.contains("veo") &&
-                            !low.contains("aqa") &&
-                            !low.contains("robotics") &&
-                            !low.contains("live") &&
-                            !low.contains("native-audio") &&
-                            !low.contains("2.0")
-                        ) {
-                            cands.add(name)
-                        }
-                    }
-                    cands.sortedByDescending { id ->
-                        val low = id.lowercase()
-                        when {
-                            low.contains("3.5-flash-lite") -> 100
-                            low.contains("3.8-flash") -> 95
-                            low.contains("3.") && low.contains("flash-lite") -> 90
-                            low.contains("3.") && low.contains("flash") -> 85
-                            low.contains("4.") && low.contains("flash") -> 82
-                            low.contains("2.5-flash-lite") -> 75
-                            low.contains("2.5-flash") -> 65
-                            low.contains("flash") -> 50
-                            else -> 10
-                        }
-                    }
-                } catch (_: Exception) {
-                    emptyList()
-                } finally {
-                    try { conn?.disconnect() } catch (_: Exception) {}
-                }
-            }
-
-            var discoveryAttempted = false
-            var fatalKeyOrQuota = false
-
             while ((initialQueue.isNotEmpty() || !discoveryAttempted) &&
                 answer.isEmpty() &&
                 !fatalKeyOrQuota &&
                 !isActivityDestroyed &&
                 System.currentTimeMillis() < overallDeadlineMs &&
-                triedModels.size < 6
+                triedModels.size < 4
             ) {
                 if (initialQueue.isEmpty()) {
                     discoveryAttempted = true
-                    val discovered = discoverActiveModels()
+                    val discovered = HinataAiRouter.discoverAndCacheModelsBlocking(this@HinataCameraVisionActivity, apiKey, forceRefresh = true)
                     for (dm in discovered) {
-                        if (dm !in triedModels && dm !in initialQueue) {
+                        if (dm !in triedModels && !HinataAiRouter.isOnCooldown(dm) && dm !in initialQueue) {
                             initialQueue.add(dm)
                         }
                     }
@@ -883,24 +792,23 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
                 val lowErr = "$lastApiStatus $lastApiErrorMsg".lowercase()
                 when (code) {
+                    404, 410 -> HinataAiRouter.markDeprecated(model)
                     401 -> fatalKeyOrQuota = true
                     403 -> {
                         if (lowErr.contains("api_key_invalid") || lowErr.contains("api key not valid") || lowErr.contains("suspended")) {
                             fatalKeyOrQuota = true
                         }
                     }
-                    429 -> fatalKeyOrQuota = true
-                    503 -> {
-                        try { Thread.sleep(320L) } catch (_: InterruptedException) { break }
+                    429 -> {
+                        HinataAiRouter.markCooldown(model)
+                        fatalKeyOrQuota = true
                     }
+                    500, 502, 503, 504, -2 -> HinataAiRouter.markCooldown(model)
                 }
             }
 
             if (answer.isNotEmpty() && usedModel.isNotEmpty()) {
-                prefs.edit()
-                    .putString(KEY_CAMERA_WORKING_MODEL, usedModel)
-                    .putLong(KEY_CAMERA_WORKING_TS, System.currentTimeMillis())
-                    .apply()
+                HinataAiRouter.recordWorkingModel(this@HinataCameraVisionActivity, usedModel)
             }
 
             var isErrorState = false

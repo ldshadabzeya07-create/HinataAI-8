@@ -108,6 +108,13 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context.applicationCon
         migrateLegacyDbIfNeeded()
     }
 
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        try {
+            db.enableWriteAheadLogging()
+        } catch (_: Exception) {}
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS $TABLE (" +
@@ -477,6 +484,45 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context.applicationCon
             if (f.exists()) (f.length() + 1023L) / 1024L else 0L
         } catch (_: Exception) {
             0L
+        }
+    }
+
+    fun runMaintenanceHygiene() {
+        dbExecutor.execute {
+            try {
+                val db = writableDatabase
+                val cutoffMs = System.currentTimeMillis() - (30L * 24L * 3600L * 1000L)
+                db.delete(LOGS_TABLE, "created_at < ?", arrayOf(cutoffMs.toString()))
+                db.rawQuery("PRAGMA optimize", null).use { }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun getHealthStatsJson(): JSONObject {
+        val out = JSONObject()
+        return try {
+            val db = readableDatabase
+            var quickOk = false
+            try {
+                db.rawQuery("PRAGMA quick_check(1)", null).use { c ->
+                    if (c.moveToFirst()) {
+                        quickOk = c.getString(0).equals("ok", ignoreCase = true)
+                    }
+                }
+            } catch (_: Exception) {}
+            val logCount = try {
+                db.rawQuery("SELECT COUNT(*) FROM $LOGS_TABLE", null).use { c ->
+                    if (c.moveToFirst()) c.getInt(0) else 0
+                }
+            } catch (_: Exception) { 0 }
+            out.put("ok", quickOk)
+            out.put("walEnabled", db.isWriteAheadLoggingEnabled)
+            out.put("memoriesCount", getTotalMemoryCount(isCreatorUnlocked(appContext)))
+            out.put("dailyLogsCount", logCount)
+            out.put("dbSizeKb", getDbSizeKb())
+            out
+        } catch (ex: Exception) {
+            out.put("ok", false).put("error", ex.message ?: "DB check failed")
         }
     }
 

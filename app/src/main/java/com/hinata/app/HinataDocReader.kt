@@ -14,27 +14,17 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 /**
  * Hinata v31.0 PDF & Notes Audio Reader + One-Tap Screen Translator/Summarizer.
- * Uses Android's built-in PdfRenderer (zero extra dependencies) + Gemini Vision / UTF-8 text reading
- * on a background executor so the UI stays 60fps.
+ * Uses Android's built-in PdfRenderer (zero extra dependencies) + self-healing HinataAiRouter
+ * on a background executor with bounded bitmap allocation.
  */
 object HinataDocReader {
 
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val MODELS = listOf(
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-flash"
-    )
 
     fun translateOrSummarizeScreenAsync(
         apiKey: String,
@@ -105,7 +95,7 @@ object HinataDocReader {
                 return@execute
             }
 
-            val extracted = extractPdfTextWithGemini(key, docName, pageBase64List)
+            val extracted = extractPdfTextWithGemini(appCtx, key, docName, pageBase64List)
             if (extracted.isNullOrBlank()) {
                 mainHandler.post {
                     onComplete(false, docName, "Network slow hai ya PDF text saaf nahi padha gaya — ek baar aur try karein.")
@@ -155,8 +145,8 @@ object HinataDocReader {
                     page = renderer.openPage(i)
                     val targetW = 1080
                     val scale = (targetW.toFloat() / page.width.coerceAtLeast(1)).coerceIn(0.6f, 2.2f)
-                    val w = (page.width * scale).toInt().coerceAtLeast(1)
-                    val h = (page.height * scale).toInt().coerceAtLeast(1)
+                    val w = (page.width * scale).toInt().coerceIn(1, 1440)
+                    val h = (page.height * scale).toInt().coerceIn(1, 1920)
                     bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     Canvas(bmp).drawColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -178,125 +168,53 @@ object HinataDocReader {
         return out
     }
 
-    private fun extractPdfTextWithGemini(apiKey: String, docName: String, pagesBase64: List<String>): String? {
+    private fun extractPdfTextWithGemini(
+        context: Context,
+        apiKey: String,
+        docName: String,
+        pagesBase64: List<String>
+    ): String? {
         val prompt = "Read these PDF pages ('$docName') cleanly in order for voice narration. " +
             "Output ONLY the readable content/explanation in clear natural Hindi or English (matching the document) without markdown symbols, page numbers, or decorative headers. " +
             "Keep it clear and continuous for audio listening."
-
-        for (model in MODELS) {
-            try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 5000
-                    readTimeout = 8000
-                    doOutput = true
-                }
-                val parts = JSONArray().apply {
-                    put(JSONObject().put("text", prompt))
-                    for (b64 in pagesBase64) {
-                        put(
-                            JSONObject().put(
-                                "inline_data",
-                                JSONObject().apply {
-                                    put("mime_type", "image/jpeg")
-                                    put("data", b64)
-                                }
-                            )
-                        )
-                    }
-                }
-                    val body = JSONObject().apply {
-                        put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                        put("generationConfig", JSONObject().apply {
-                            when {
-                                model.contains("gemini-3") || model.contains("gemini-4") -> {
-                                    put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
-                                }
-                                model.contains("2.5") -> {
-                                    put("temperature", 0.2)
-                                    put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                                }
-                                else -> {
-                                    put("temperature", 0.2)
-                                }
-                            }
-                        })
-                    }
-                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val resp = conn.inputStream.bufferedReader().readText()
-                    val txt = JSONObject(resp)
-                        .optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("content")
-                        ?.optJSONArray("parts")
-                        ?.optJSONObject(0)
-                        ?.optString("text", "")
-                        ?.trim()
-                        .orEmpty()
-                    if (txt.isNotEmpty()) return txt
-                } else if (code == 401 || code == 403 || code == 429) {
-                    break
-                }
-            } catch (_: Exception) {}
+        val parts = JSONArray().apply {
+            put(JSONObject().put("text", prompt))
+            for (b64 in pagesBase64) {
+                put(
+                    JSONObject().put(
+                        "inline_data",
+                        JSONObject().apply {
+                            put("mime_type", "image/jpeg")
+                            put("data", b64)
+                        }
+                    )
+                )
+            }
         }
-        return null
+        val contents = JSONArray().put(JSONObject().put("parts", parts))
+        val res = HinataAiRouter.generateContentWithFallback(
+            context = context,
+            apiKey = apiKey,
+            contents = contents,
+            connectTimeoutMs = 5000,
+            readTimeoutMs = 9500,
+            overallBudgetMs = 18000L
+        )
+        return if (res.ok) res.text else null
     }
 
     private fun callGeminiTextBlocking(apiKey: String, prompt: String): String? {
-        for (model in MODELS) {
-            try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 5000
-                    readTimeout = 8000
-                    doOutput = true
-                }
-                val body = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().apply {
-                            put("text", prompt)
-                        }))
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        when {
-                            model.contains("gemini-3") || model.contains("gemini-4") -> {
-                                put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
-                            }
-                            model.contains("2.5") -> {
-                                put("temperature", 0.25)
-                                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-                            }
-                            else -> {
-                                put("temperature", 0.25)
-                            }
-                        }
-                    })
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                val code = conn.responseCode
-                if (code in 200..299) {
-                    val resp = conn.inputStream.bufferedReader().readText()
-                    val txt = JSONObject(resp)
-                        .optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optJSONObject("content")
-                        ?.optJSONArray("parts")
-                        ?.optJSONObject(0)
-                        ?.optString("text", "")
-                        ?.trim()
-                        .orEmpty()
-                    if (txt.isNotEmpty()) return txt
-                } else if (code == 401 || code == 403 || code == 429) {
-                    break
-                }
-            } catch (_: Exception) {}
-        }
-        return null
+        val contents = JSONArray().put(
+            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+        )
+        val res = HinataAiRouter.generateContentWithFallback(
+            context = null,
+            apiKey = apiKey,
+            contents = contents,
+            connectTimeoutMs = 4500,
+            readTimeoutMs = 7500,
+            overallBudgetMs = 12000L
+        )
+        return if (res.ok) res.text else null
     }
 }

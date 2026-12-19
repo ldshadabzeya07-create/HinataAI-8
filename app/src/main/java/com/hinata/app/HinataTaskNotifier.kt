@@ -15,6 +15,7 @@ object HinataTaskNotifier {
     private const val CHANNEL_NAME = "Hinata Task Completed"
     const val EXTRA_TASK_COMMAND = "extra_task_command"
     const val EXTRA_TASK_RESULT = "extra_task_result"
+    const val EXTRA_OPEN_FINANCE_BRIEF = "extra_open_finance_brief"
 
     private val notifIdGen = AtomicInteger(4000)
     private val activeHinataActivities = AtomicInteger(0)
