@@ -884,25 +884,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun hasCallPermissions(): Boolean {
-            val req = listOf(
-                Manifest.permission.READ_PHONE_STATE,
-                Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.RECEIVE_SMS
-            )
-            return req.all {
-                ContextCompat.checkSelfPermission(this@MainActivity, it) == PackageManager.PERMISSION_GRANTED
-            }
+            return ContextCompat.checkSelfPermission(
+                this@MainActivity,
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
         }
 
         @JavascriptInterface
         fun requestCallPermissions() {
-            val req = arrayOf(
-                Manifest.permission.READ_PHONE_STATE,
-                Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.SEND_SMS,
-                Manifest.permission.RECEIVE_SMS
-            )
+            val req = arrayOf(Manifest.permission.READ_CONTACTS)
             runOnUiThread {
                 ActivityCompat.requestPermissions(this@MainActivity, req, 102)
             }
@@ -1661,7 +1651,6 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
             perms.add(Manifest.permission.READ_MEDIA_AUDIO)
-            perms.add(Manifest.permission.READ_MEDIA_IMAGES)
         } else {
             perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }

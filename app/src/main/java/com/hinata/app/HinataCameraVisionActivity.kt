@@ -687,7 +687,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 var conn: HttpURLConnection? = null
                 try {
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${Uri.encode(apiKey)}")
-                    conn = (url.openConnection() as HttpURLConnection).apply {
+                    val activeConn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                         setRequestProperty("Accept", "application/json")
@@ -695,6 +695,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                         readTimeout = 7500
                         doOutput = true
                     }
+                    conn = activeConn
                     val parts = JSONArray().apply {
                         put(JSONObject().put("text", prompt))
                         put(
@@ -728,10 +729,10 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                             put("generationConfig", genCfg)
                         }
                     }
-                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                    val code = conn.responseCode
+                    OutputStreamWriter(activeConn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+                    val code = activeConn.responseCode
                     if (code in 200..299) {
-                        val resp = conn.inputStream.bufferedReader().use { it.readText() }
+                        val resp = activeConn.inputStream.bufferedReader().use { it.readText() }
                         val json = JSONObject(resp)
                         val pf = json.optJSONObject("promptFeedback")
                         val br = pf?.optString("blockReason", "")?.trim().orEmpty()
@@ -758,7 +759,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                     } else {
                         lastHttpCode = code
                         val errText = try {
-                            conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            activeConn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                         } catch (_: Exception) {
                             ""
                         }
@@ -793,14 +794,15 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 var conn: HttpURLConnection? = null
                 return try {
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models?key=${Uri.encode(apiKey)}")
-                    conn = (url.openConnection() as HttpURLConnection).apply {
+                    val activeConn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         setRequestProperty("Accept", "application/json")
                         connectTimeout = 4000
                         readTimeout = 4500
                     }
-                    if (conn.responseCode !in 200..299) return emptyList()
-                    val respStr = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn = activeConn
+                    if (activeConn.responseCode !in 200..299) return emptyList()
+                    val respStr = activeConn.inputStream.bufferedReader().use { it.readText() }
                     val arr = JSONObject(respStr).optJSONArray("models") ?: return emptyList()
                     val cands = mutableListOf<String>()
                     for (i in 0 until arr.length()) {

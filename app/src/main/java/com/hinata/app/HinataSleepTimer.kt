@@ -135,10 +135,11 @@ object HinataSleepTimer {
                 am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP, 0))
                 am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP, 0))
 
+                val capturedFocusReq = focusReq
                 handler.postDelayed({
                     try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusReq != null) {
-                            am.abandonAudioFocusRequest(focusReq)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && capturedFocusReq != null) {
+                            am.abandonAudioFocusRequest(capturedFocusReq)
                         } else {
                             @Suppress("DEPRECATION")
                             am.abandonAudioFocus(null)

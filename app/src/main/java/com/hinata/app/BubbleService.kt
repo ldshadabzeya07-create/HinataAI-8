@@ -19,7 +19,6 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
-import android.telephony.TelephonyManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -384,15 +383,6 @@ class BubbleService : Service() {
                     if (am.activeRecordingConfigurations.isNotEmpty()) {
                         return true
                     }
-                }
-            }
-        } catch (_: Exception) {}
-        try {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-                val tm = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-                @Suppress("DEPRECATION")
-                if (tm != null && tm.callState != TelephonyManager.CALL_STATE_IDLE) {
-                    return true
                 }
             }
         } catch (_: Exception) {}

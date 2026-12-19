@@ -647,7 +647,7 @@
               <button type="button" data-open-subpage="privacy" class="oled-row">
                 <span class="flex items-center gap-3 min-w-0">
                   <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                  <span class="text-[14px] font-medium truncate">Privacy &amp; Call Guard</span>
+                  <span class="text-[14px] font-medium truncate">Privacy &amp; Access</span>
                 </span>
                 <span class="flex items-center gap-2 shrink-0">
                   <span id="settingsPrivacySummary" class="text-xs text-[var(--text-secondary)]">Optional</span>
@@ -952,8 +952,8 @@
             </div>
             <div class="oled-row">
               <div>
-                <div class="text-[14px] font-medium">Call, SMS &amp; Storage Permissions</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Required for Call Guard &amp; quick share</div>
+                <div class="text-[14px] font-medium">Contacts Permission</div>
+                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Optional: Needed only for voice calling by contact name</div>
               </div>
               <button id="permCallAudioBtn" type="button" class="oled-btn-muted px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer">Allow</button>
             </div>
@@ -961,23 +961,19 @@
           <button id="readScreenBtn" type="button" class="oled-card oled-row justify-center text-xs font-medium text-[var(--accent-soft)]">Test Screen Read Now</button>
         </section>
 
-        <!-- SUB-PAGE 6: Privacy & Call Guard -->
+        <!-- SUB-PAGE 6: Privacy & Access -->
         <section id="subpage-privacy" class="hidden settings-subpage space-y-4">
           <div class="oled-card p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
-              <div class="text-[14px] font-semibold">Smart Call &amp; Scam Guard</div>
+              <div class="text-[14px] font-semibold">Contacts &amp; Quick Reply</div>
               <span id="callGuardBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-semibold">APK Only</span>
             </div>
-            <div class="flex gap-2">
-              <button id="toggleCallAlertBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-xs font-semibold cursor-pointer">Call Alert: OFF</button>
-              <button id="toggleScamGuardBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-xs font-semibold cursor-pointer">Scam Alert: ON</button>
-            </div>
-            <div class="flex gap-2">
-              <button id="toggleAutoSmsBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-xs font-semibold cursor-pointer">Missed Call Auto-SMS: OFF</button>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-[var(--text-secondary)]">Allow Contacts to dial or copy saved numbers by voice</span>
               <button id="grantCallPermBtn" type="button" class="oled-btn-muted shrink-0 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer">Permissions</button>
             </div>
             <div class="space-y-1.5">
-              <label class="block text-[11px] text-[var(--text-secondary)] font-medium">Quick Reply / Auto-SMS Template</label>
+              <label class="block text-[11px] text-[var(--text-secondary)] font-medium">Quick Reply Template (WhatsApp / SMS)</label>
               <div class="flex items-center gap-2">
                 <input id="callReplyInput" type="text" placeholder="Namaste! Abhi busy hoon, thodi der mein call karunga..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
                 <button id="saveCallReplyBtn" type="button" class="oled-btn-primary shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Save</button>
@@ -1254,7 +1250,7 @@
       voice: 'Voice & 3D Avatar',
       permissions: 'Permissions & Accessibility',
       theme: 'Theme',
-      privacy: 'Privacy & Call Guard'
+      privacy: 'Privacy & Access'
     };
 
     function openSettingsSubpage(subId) {
@@ -6059,10 +6055,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const tpl = window.AndroidBridge.getCallReplyTemplate();
 
         if (callGuardBadge) {
-          callGuardBadge.textContent = permOk ? 'Ready' : 'Permission Needed';
+          callGuardBadge.textContent = permOk ? 'Allowed' : 'Optional';
           callGuardBadge.className = permOk
             ? 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold'
-            : 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FDE68A] text-[10px] font-semibold';
+            : 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-semibold';
         }
         if (toggleCallAlertBtn) {
           toggleCallAlertBtn.textContent = `Call Alert: ${callOn ? 'ON' : 'OFF'}`;
