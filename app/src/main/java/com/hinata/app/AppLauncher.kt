@@ -94,7 +94,8 @@ object AppLauncher {
             'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m",
             'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v",
             'श' to "sh", 'ष' to "sh", 'स' to "s", 'ह' to "h",
-            'क़' to "q", 'ज़' to "z", 'ड़' to "r", 'ढ़' to "rh", 'फ़' to "f"
+            '\u0958' to "q", '\u0959' to "kh", '\u095A' to "gh", '\u095B' to "z",
+            '\u095C' to "r", '\u095D' to "rh", '\u095E' to "f", '\u095F' to "y"
         )
         val indep = mapOf(
             'अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u", 'ऊ' to "oo",
