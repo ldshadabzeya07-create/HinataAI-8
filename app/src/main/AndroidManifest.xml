@@ -105,7 +105,7 @@
         <service
             android:name=".BubbleService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|microphone" />
+            android:foregroundServiceType="microphone|specialUse" />
 
         <service
             android:name=".HinataAccessibilityService"

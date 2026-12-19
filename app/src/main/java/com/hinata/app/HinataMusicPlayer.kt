@@ -43,6 +43,10 @@ object HinataMusicPlayer {
     @Volatile
     private var playlist: List<LocalSong> = emptyList()
     @Volatile
+    private var cachedSongs: List<LocalSong> = emptyList()
+    @Volatile
+    private var lastPlayedSongId: Long = -1L
+    @Volatile
     private var currentIndex: Int = 0
     @Volatile
     private var isPlayingState: Boolean = false
@@ -178,6 +182,7 @@ object HinataMusicPlayer {
         if (allSongs.isEmpty()) {
             return false to "Phone mein koi local song nahi mila — Music folder check karein."
         }
+        cachedSongs = allSongs
 
         val cleanQ = query.trim().lowercase()
         val chosen = if (cleanQ.length >= 2) {
@@ -278,6 +283,7 @@ object HinataMusicPlayer {
                     return false
                 }
                 currentIndex = curIdx
+                lastPlayedSongId = song.id
                 mediaPlayer = mp
                 return true
             } catch (_: Exception) {
@@ -340,6 +346,91 @@ object HinataMusicPlayer {
         }
         activeFadeRunnable = fadeRunnable
         handler.post(fadeRunnable)
+    }
+
+    fun nextTrackAsync(
+        context: Context,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        bgExecutor.execute {
+            val (ok, msg) = nextTrack(appCtx)
+            handler.post { onResult(ok, msg) }
+        }
+    }
+
+    fun previousTrackAsync(
+        context: Context,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        bgExecutor.execute {
+            val (ok, msg) = previousTrack(appCtx)
+            handler.post { onResult(ok, msg) }
+        }
+    }
+
+    fun nextTrack(context: Context): Pair<Boolean, String> = switchRelativeTrack(context, delta = 1)
+
+    fun previousTrack(context: Context): Pair<Boolean, String> = switchRelativeTrack(context, delta = -1)
+
+    private fun switchRelativeTrack(context: Context, delta: Int): Pair<Boolean, String> {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        if (!hasAudioPermission(appCtx)) {
+            return false to "Local music chalane ke liye Audio/Music permission allow karein."
+        }
+
+        val pool = when {
+            playlist.size > 1 -> playlist
+            else -> {
+                val songs = cachedSongs.ifEmpty { queryLocalSongs(appCtx) }.also {
+                    if (it.isNotEmpty()) cachedSongs = it
+                }
+                if (songs.isEmpty()) {
+                    return false to "Phone mein koi local song nahi mila — Music folder check karein."
+                }
+                songs.shuffled()
+            }
+        }
+
+        val prevId = playlist.getOrNull(currentIndex)?.id ?: lastPlayedSongId
+        var targetIndex = if (playlist.size > 1) {
+            (currentIndex + delta + pool.size) % pool.size
+        } else {
+            0
+        }
+        if (pool.size > 1 && pool[targetIndex].id == prevId) {
+            targetIndex = (targetIndex + (if (delta >= 0) 1 else -1) + pool.size) % pool.size
+        }
+
+        // Preserve any active sleep timer/lock state across track skips
+        val gen = playSessionGen.incrementAndGet()
+        activeFadeRunnable?.let { handler.removeCallbacks(it) }
+        activeFadeRunnable = null
+        mediaPlayer?.let { mp ->
+            try { mp.stop() } catch (_: Exception) {}
+            try { mp.release() } catch (_: Exception) {}
+        }
+        mediaPlayer = null
+
+        playlist = pool
+        currentIndex = targetIndex
+        isPlayingState = true
+
+        val started = startTrackAt(appCtx, targetIndex, gen, allowFinishLock = false)
+        if (!started) {
+            stopInternal(lockScreen = false)
+            return false to "Agla gaana play nahi ho saka — audio file check karein."
+        }
+
+        val activeTitle = playlist.getOrNull(currentIndex)?.title ?: pool[targetIndex].title
+        val dirLabel = if (delta >= 0) "Agla gaana chalu" else "Pichhla gaana chalu"
+        return if (pool.size == 1) {
+            true to "Phone mein sirf 1 local song hai: $activeTitle"
+        } else {
+            true to "$dirLabel: $activeTitle"
+        }
     }
 
     fun stopMusic(): String {

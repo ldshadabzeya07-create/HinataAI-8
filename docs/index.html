@@ -224,6 +224,19 @@
       pointer-events: auto;
       touch-action: none;
     }
+    #sendOrStopBtn {
+      background-color: #4285F4;
+      color: #FFFFFF;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    #sendOrStopBtn[data-mode="stop"] {
+      background-color: #F1F3F5 !important;
+      color: #0B0C0E !important;
+    }
+    #sendOrStopBtn #sendIconSvg { display: block; }
+    #sendOrStopBtn #stopIconSvg { display: none; }
+    #sendOrStopBtn[data-mode="stop"] #sendIconSvg { display: none; }
+    #sendOrStopBtn[data-mode="stop"] #stopIconSvg { display: block; }
     .avatar-shy .hinata-hd-portrait {
       filter: drop-shadow(0 0 16px rgba(244, 114, 182, 0.45)) saturate(1.1);
       transform: rotate(3deg) scale(1.02);
@@ -532,9 +545,9 @@
               <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
             </span>
           </button>
-          <button id="sendOrStopBtn" type="button" aria-label="Send" title="Send" class="shrink-0 w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#5A95F5] text-white flex items-center justify-center cursor-pointer shadow-sm transition-colors">
-            <svg id="sendIconSvg" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12l7-7 7 7M12 5v14"/></svg>
-            <svg id="stopIconSvg" class="hidden w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
+          <button id="sendOrStopBtn" type="button" data-mode="send" aria-label="Send" title="Send" class="shrink-0 w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#5A95F5] text-white flex items-center justify-center cursor-pointer shadow-sm transition-colors">
+            <svg id="sendIconSvg" style="display:block;" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12l7-7 7 7M12 5v14"/></svg>
+            <svg id="stopIconSvg" style="display:none;" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
           </button>
         </div>
       </form>
@@ -709,13 +722,46 @@
             </div>
           </div>
 
-          <!-- Live Wake Test Meter -->
-          <div class="oled-card p-4 space-y-2">
+          <!-- Live 5-Point Diagnostic Panel -->
+          <div class="oled-card p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <div class="text-[13px] font-semibold text-[var(--text-primary)]">Live Wake Test</div>
-              <span id="liveWakeEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF</span>
+              <div class="text-[13px] font-semibold text-[var(--text-primary)]">Live 5-Point Diagnostics</div>
+              <span class="text-[10px] text-[var(--text-secondary)]">Real-Time</span>
             </div>
-            <div id="liveWakeResultText" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[var(--text-secondary)] break-words">Turn on Hands-Free Wake Word and say "Hinata" to test live...</div>
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[var(--text-secondary)]">1. Mic Permission:</span>
+                <div class="flex items-center gap-2">
+                  <span id="diagMicPermBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Check</span>
+                  <button id="diagMicGrantBtn" type="button" class="hidden px-2.5 py-0.5 rounded-full bg-[#4285F4] text-white text-[10px] font-semibold cursor-pointer">Grant</button>
+                </div>
+              </div>
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <span class="text-[var(--text-secondary)]">2. Live Mic Signal:</span>
+                  <span id="diagMicLevelNum" class="text-[10px] font-medium text-[#8AB4F8]">0%</span>
+                </div>
+                <div class="w-full h-2 rounded-full bg-[#0B0C0E] border border-[#262932] overflow-hidden">
+                  <div id="diagMicSignalBar" class="h-full w-0 bg-gradient-to-r from-[#34A853] via-[#4285F4] to-[#22D3EE] transition-all duration-100"></div>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[var(--text-secondary)]">3. Offline Wake Engine:</span>
+                <span id="liveWakeEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF</span>
+              </div>
+              <div id="diagWakeErrorText" class="hidden px-2.5 py-1.5 rounded-lg bg-[#D94B4B]/12 border border-[#D94B4B]/35 text-[11px] text-[#FCA5A5] break-words"></div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[var(--text-secondary)]">4. Accessibility (Scroll):</span>
+                <div class="flex items-center gap-2">
+                  <span id="diagAccBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF ✗</span>
+                  <button id="diagAccOpenBtn" type="button" class="px-2.5 py-0.5 rounded-full bg-[#1C1F26] border border-[#262932] text-[#8AB4F8] text-[10px] font-semibold cursor-pointer">Open</button>
+                </div>
+              </div>
+              <div class="pt-1">
+                <div class="text-[var(--text-secondary)] mb-1">5. Live Heard Text:</div>
+                <div id="liveWakeResultText" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[var(--text-secondary)] break-words">Turn on Hands-Free Wake Word and say "Hinata" to test live...</div>
+              </div>
+            </div>
             <div id="liveWakeThresholdHint" class="text-[11px] text-[var(--text-secondary)]">Relaxed 42% • Balanced 55% • Strict 68%</div>
           </div>
 
@@ -2259,8 +2305,8 @@
           const cdns = [
             [
               'https://esm.sh/three@0.169.0',
-              'https://esm.sh/three@0.169.0/examples/jsm/loaders/GLTFLoader.js',
-              'https://esm.sh/@pixiv/three-vrm@3.1.2'
+              'https://esm.sh/three@0.169.0/examples/jsm/loaders/GLTFLoader.js?deps=three@0.169.0',
+              'https://esm.sh/@pixiv/three-vrm@3.1.2?deps=three@0.169.0'
             ],
             [
               'https://cdn.jsdelivr.net/npm/three@0.169.0/+esm',
@@ -2340,17 +2386,17 @@
           });
 
           scene = new THREE.Scene();
-          camera = new THREE.PerspectiveCamera(26, 1, 0.1, 20);
-          const hemi = new THREE.HemisphereLight(0xfff4e6, 0x1e293b, 1.35);
-          scene.add(hemi);
-          const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.65);
-          keyLight.position.set(1.2, 2.0, 2.5);
+          camera = new THREE.PerspectiveCamera(28, 1, 0.05, 30);
+          const ambLight = new THREE.AmbientLight(0xffffff, 1.5);
+          scene.add(ambLight);
+          const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+          keyLight.position.set(0.5, 2.0, 2.0);
           scene.add(keyLight);
-          const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+          const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.75);
           rimLight.position.set(-1.6, 1.4, -1.6);
           scene.add(rimLight);
           lookTargetObj = new THREE.Object3D();
-          lookTargetObj.position.set(0, 1.45, 1.5);
+          lookTargetObj.position.set(0, 1.38, 1.5);
           scene.add(lookTargetObj);
         }
         return true;
@@ -2360,22 +2406,27 @@
         if (!vrm || !camera || !libs) return;
         const { THREE } = libs;
         vrm.scene.updateMatrixWorld(true);
+        vrm.scene.traverse((obj) => {
+          if (obj && obj.isMesh) obj.frustumCulled = false;
+        });
         const head = vrm.humanoid?.getNormalizedBoneNode('head');
         const chest = vrm.humanoid?.getNormalizedBoneNode('upperChest') || vrm.humanoid?.getNormalizedBoneNode('chest') || vrm.humanoid?.getNormalizedBoneNode('spine');
-        let focusY = 1.32;
-        let dist = 1.05;
+        let lookY = 1.32;
+        let camY = 1.38;
+        let dist = 1.35;
         if (head && chest) {
           const hp = new THREE.Vector3();
           const cp = new THREE.Vector3();
           head.getWorldPosition(hp);
           chest.getWorldPosition(cp);
           const span = Math.max(0.18, Math.abs(hp.y - cp.y));
-          focusY = cp.y + span * 0.72;
-          dist = Math.max(0.75, Math.min(1.85, span * 3.25));
+          lookY = hp.y - span * 0.28;
+          camY = lookY + 0.06;
+          dist = Math.max(1.05, Math.min(1.65, span * 3.85));
         }
-        camera.position.set(0, focusY + 0.02, dist);
-        camera.lookAt(0, focusY, 0);
-        if (lookTargetObj) lookTargetObj.position.set(0, focusY + 0.08, dist + 0.5);
+        camera.position.set(0, camY, dist);
+        camera.lookAt(0, lookY, 0);
+        if (lookTargetObj) lookTargetObj.position.set(0, lookY + 0.12, dist + 0.5);
       }
 
       async function parseVrmBuffer(buffer, label) {
@@ -2635,17 +2686,24 @@
         if (renderer.domElement.parentNode !== slot) {
           slot.appendChild(renderer.domElement);
         }
-        slot.classList.add('hinata-3d-active');
         activeSlotEl = slot;
         syncCanvasSize(slot);
+        try { currentVrm.update(0.016); } catch (e) {}
+        renderer.render(scene, camera);
+        if (renderer.domElement.width > 0 && renderer.domElement.height > 0) {
+          slot.classList.add('hinata-3d-active');
+        }
         startLoop();
       }
 
       async function loadVrmFromUrl(url, label) {
         updateStatusUI('Loading ' + (label || '3D Avatar') + '...', !!customModelName);
-        const resp = await fetch(url, { cache: 'no-store' });
+        const sep = url.includes('?') ? '&' : '?';
+        const bustedUrl = url + sep + 't=' + Date.now();
+        const resp = await fetch(bustedUrl, { cache: 'no-store' });
         if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 'err'));
         const buf = await resp.arrayBuffer();
+        if (!buf || buf.byteLength < 100) throw new Error('Empty VRM buffer');
         await parseVrmBuffer(buf, label || 'Hinata 3D');
         return true;
       }
@@ -2741,7 +2799,8 @@
           await downloadDefaultVrmWebFallback();
           return true;
         } catch (err) {
-          updateStatusUI('2K HD active (check internet for 3D VRM)', false);
+          const reason = (err && err.message) ? err.message : 'check internet for 3D VRM';
+          updateStatusUI('2K HD active (' + reason + ')', false);
           clearSlotClass();
           return false;
         }
@@ -2753,14 +2812,15 @@
           try {
             await loadVrmFromUrl(localUrl, 'Hinata 3D');
           } catch (e) {
-            updateStatusUI('3D load error — showing 2K HD', false);
+            const msg = (e && e.message) ? e.message : 'load failed';
+            updateStatusUI('3D load error (' + msg + ') — showing 2K HD', false);
             clearSlotClass();
           }
         } else if (errMsg) {
           updateStatusUI('3D Download failed: ' + errMsg, false);
           clearSlotClass();
         } else {
-          updateStatusUI(`Downloading 3D Avatar... ${pct}%`, false);
+          updateStatusUI(`Downloading 3D Avatar... ${pct}% (showing 2K HD)`, false);
         }
       };
 
@@ -2776,7 +2836,8 @@
           await loadVrmFromUrl(localUrl, customModelName);
           updateStatusUI('3D Active: ' + customModelName, true);
         } catch (e) {
-          updateStatusUI('VRM parse failed (showing 2K HD)', false);
+          const reason = (e && e.message) ? e.message : 'parse error';
+          updateStatusUI('VRM parse failed (' + reason + ') — showing 2K HD', false);
           clearSlotClass();
         }
       };
@@ -2974,6 +3035,7 @@
       const stopSvg = document.getElementById('stopIconSvg');
       const busy = !!(isAiGenerating || isAiSpeaking);
       if (btn) {
+        btn.setAttribute('data-mode', busy ? 'stop' : 'send');
         btn.classList.toggle('bg-[#4285F4]', !busy);
         btn.classList.toggle('hover:bg-[#5A95F5]', !busy);
         btn.classList.toggle('text-white', !busy);
@@ -2983,9 +3045,16 @@
         btn.setAttribute('aria-label', busy ? 'Stop generating' : 'Send');
         btn.setAttribute('title', busy ? 'Stop' : 'Send');
       }
-      if (sendSvg) sendSvg.classList.toggle('hidden', busy);
-      if (stopSvg) stopSvg.classList.toggle('hidden', !busy);
+      if (sendSvg) {
+        sendSvg.style.display = busy ? 'none' : 'block';
+        sendSvg.classList.toggle('hidden', busy);
+      }
+      if (stopSvg) {
+        stopSvg.style.display = busy ? 'block' : 'none';
+        stopSvg.classList.toggle('hidden', !busy);
+      }
     }
+    syncSendStopButton();
 
     function stopAllAiActivity(silent) {
       const wasGenerating = isAiGenerating;
@@ -3094,7 +3163,7 @@
           stopTicks = 0;
         } else if (!hasStarted) {
           waitTicks++;
-          if (waitTicks >= 30) {
+          if (waitTicks >= 16) {
             clearInterval(speakPollTimer);
             speakPollTimer = null;
             setAvatarState('idle');
@@ -4870,7 +4939,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       'बजाओ', 'बजा', 'प्ले', 'सुनाओ', 'सुनो', 'स्लीप', 'टाइमर', 'बजे', 'उसके', 'बाद',
       'खुद', 'बंद', 'हो', 'जाए', 'जाएं', 'जाएँ', 'कर', 'करो', 'दो', 'दे', 'और',
       'सो', 'जाऊं', 'जाऊंगा', 'जाऊंगी', 'आधा', 'घंटा', 'घंटे', 'घन्टे', 'मिनट', 'मीनिट',
-      'पांच', 'पाँच', 'दस', 'पंद्रह', 'पन्द्रह', 'बीस', 'तीस', 'पैंतालीस'
+      'पांच', 'पाँच', 'दस', 'पंद्रह', 'पन्द्रह', 'बीस', 'तीस', 'पैंतालीस',
+      'सॉंग', 'चालू', 'जरा', 'अभी', 'दें', 'देना', 'यार', 'चलो', 'zara', 'abhi', 'yaar', 'wala', 'wali'
     ]);
 
     function stripLocalMusicFillerJs(raw) {
@@ -4880,6 +4950,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         .split(/\s+/)
         .map(t => t.replace(/^[.,?!:;"'()\[\]-]+|[.,?!:;"'()\[\]-]+$/g, ''))
         .filter(t => t && !LOCAL_MUSIC_FILLER_TOKENS.has(t.toLowerCase()));
+      return kept.join(' ').trim();
+    }
+
+    const APP_OPEN_FILLER_TOKENS = new Set([
+      'hinata', 'heena', 'hi', 'hey', 'sir', 'please', 'mere', 'meri', 'mera', 'liye', 'for', 'my',
+      'app', 'apps', 'application', 'open', 'kholo', 'khol', 'on', 'chalu', 'chalao', 'chala', 'karo', 'kar', 'do', 'de', 'karke',
+      'को', 'में', 'मे', 'पे', 'पर', 'से', 'का', 'की', 'के', 'मेरे', 'मेरी', 'लिए', 'ऐप', 'एप', 'एप्लीकेशन',
+      'ओपन', 'खोलो', 'खोल', 'ऑन', 'चालू', 'चलाओ', 'चला', 'करो', 'कर', 'करके', 'दो', 'दे', 'जरा', 'अभी', 'zara', 'abhi', 'please'
+    ]);
+
+    function stripAppOpenFillerJs(raw) {
+      const kept = String(raw || '')
+        .split(/\s+/)
+        .map(t => t.replace(/^[.,?!:;"'()\[\]-]+|[.,?!:;"'()\[\]-]+$/g, ''))
+        .filter(t => t && !APP_OPEN_FILLER_TOKENS.has(t.toLowerCase()));
       return kept.join(' ').trim();
     }
 
@@ -4927,10 +5012,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /(battery|बैटरी|charging|चार्जिंग|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l) ||
         /(hindi\s*mein\s*samjhao|हिंदी\s*में\s*समझाओ|हिंदी\s*मे\s*समझाओ|screen\s*translate|स्क्रीन\s*ट्रांसलेट|(is\s*)?page\s*k[aei]\s*summary|पेज\s*का\s*समरी|summarize\s*(this\s*)?(screen|page))/i.test(l) ||
         /(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) ||
-        /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग)\s*(band|stop|off|rok|roko|बंद|रोक|रोको|ऑफ)|(stop|band\s*karo|band\s*kar|roko|बंद\s*करो|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग))/i.test(l) ||
+        /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\s*(band(?:\s*kar(?:\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\s*कर(?:\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\s*kar(?:\s*do)?)?|rok|roko|पॉज़\s*करो|पॉज\s*करो|बंद\s*कर(?:\s*दो)?|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)|(?:band\s*kar\s*do|band\s*karo|बंद\s*कर\s*दो|पॉज\s*करो|पॉज़\s*करो))/i.test(l) ||
+        /((dusra|doosra|agla|next|change|badlo|badal|naya|another|pichla|pichhla|previous|prev|दूसरा|अगला|पिछला|नेक्स्ट|नया)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\s+(?:ko|को))?\s*(change(?:\s*kar(?:\s*do|o)?)?|badlo|badal\s*do|next|aage|चेंज(?:\s*करो)?|बदलो|बदल\s*दो))/i.test(l) ||
+        /(kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) ||
         /(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l) ||
         /((file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer).*\b(song|songs|music|audio|gaana|gana)\b|\b(song|songs|music|audio|gaana|gana)\b.*(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer))/i.test(l) ||
-        /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|वॉट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|gpay|google pay|phonepe|paytm|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना|गाने|सॉन्ग|म्यूजिक|म्यूज़िक|sleep\s*timer)/i.test(l);
+        /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|वॉट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|gpay|google pay|phonepe|paytm|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना|गाने|सॉन्ग|सॉंग|म्यूजिक|म्यूज़िक|sleep\s*timer)/i.test(l);
       if (!looksLikeAction) return false;
 
       const myCmdId = activeCommandId;
@@ -4969,16 +5056,23 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       let sleepMinutes = 0;
       let aiParsed = null;
 
-      // FAST 0ms LOCAL-FIRST PARSING (Local Music + Sleep Timer MUST run BEFORE Spotify!)
+      // FAST 0ms LOCAL-FIRST PARSING (Local Music, Next/Prev/Stop, Live Time & Open App MUST run BEFORE Gemini/Spotify!)
       const hasExplicitPlatform = /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब|chrome|instagram|jiosaavn|saavn|mx\s*player|क्रॉम|इंस्टाग्राम)/i.test(l);
-      const hasMusicWord = /(gaana|gana|gaane|song|songs|music|audio|गीत|गाना|गाने|सॉन्ग|म्यूजिक|म्यूज़िक|ऑडियो)/i.test(l);
-      const hasPlayVerb = /(lagao|laga|chalao|chala|bajao|baja|play|suno|sunao|start|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|सुनाओ|सुनो)/i.test(l);
+      const hasMusicWord = /(gaana|gana|gaane|song|songs|music|audio|गीत|गाना|गाने|सॉन्ग|सॉंग|म्यूजिक|म्यूज़िक|ऑडियो)/i.test(l);
+      const hasPlayVerb = /(lagao|laga|chalao|chala|bajao|baja|play|suno|sunao|start|karo|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|चालू|सुनाओ|सुनो|करो)/i.test(l);
+      const isMusicKnowledgeQ = /(kisne\s*(gaya|banaya|likha)|kaun\s*(hai|gaya)|meaning|matlab|lyrics|who\s*sang|history|किसने\s*(गाया|बनाया|लिखा)|कौन\s*है|मतलब|लिरिक्स)/i.test(l);
       const hasLocalSignal = /(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|phone\s*mein|phone\s*me|फोन\s*में|फ़ोन\s*में|storage|स्टोरेज|offline|ऑफलाइन)/i.test(l);
       const hasSleepSignal = /(\d{1,3}\s*(ghante|ghanta|hour|hours|hr|hrs|घंटे|घंटा|घन्टे|minute|minutes|min|mins|मिनट|मीनिट)|ek\s*ghant[ae]|one\s*hour|एक\s*घंटे|एक\s*घंटा|aadha\s*ghant[ae]|half\s*hour|आधा\s*घंटा|do\s*ghant[ae]|दो\s*घंटे|khud\s*band|खुद\s*बंद|sleep\s*timer|स्लीप\s*टाइमर|so\s*jau|so\s*jaunga|so\s*jaungi|सो\s*जाऊं)/i.test(l);
       const parsedSleepMins = parseSleepMinutesJs(normRaw);
+      const musicActiveNow = !!(window.AndroidBridge && typeof window.AndroidBridge.isMusicPlaying === 'function' && window.AndroidBridge.isMusicPlaying());
       const isCancelUniversalSleep = /((cancel|hatao|band|off|stop|radd|रद्द|हटाओ|बंद|रोक).*(sleep\s*timer|स्लीप\s*टाइमर)|(sleep\s*)?timer\s*(?:ko\s*)?(cancel|hatao|band|off|stop|radd|रद्द|हटाओ|बंद)|(cancel|hatao)\s*(?:the\s*)?timer)/i.test(l);
-      const isStopLocalMusic = !isCancelUniversalSleep && parsedSleepMins === 0 && /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग)\s*(band|stop|off|rok|roko|बंद|रोक|रोको|ऑफ)|(stop|band\s*karo|band\s*kar|roko|बंद\s*करो|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग))/i.test(l)
-        && !(hasPlayVerb && (hasSleepSignal || hasLocalSignal));
+      const isStopLocalMusic = !isCancelUniversalSleep && parsedSleepMins === 0 && (
+        /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\s*(band(?:\s*kar(?:\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\s*कर(?:\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\s*kar(?:\s*do)?)?|rok|roko|पॉज़\s*करो|पॉज\s*करो|बंद\s*कर(?:\s*दो)?|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग))/i.test(l) ||
+        (musicActiveNow && /^(?:hinata\s*,?\s*|हिनाता\s+|हीनता\s+)?(?:band\s*kar(?:\s*do|o)?|stop(?:\s*karo)?|pause(?:\s*karo)?|पॉज़\s*करो|पॉज\s*करो|बंद\s*कर\s*दो|बंद\s*करो|रोको)$/i.test(l))
+      ) && !(hasPlayVerb && (hasSleepSignal || hasLocalSignal));
+      const isPrevLocalMusic = !hasExplicitPlatform && /((pichla|pichhla|previous|prev|पिछला)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग))/i.test(l);
+      const isNextLocalMusic = !hasExplicitPlatform && /((dusra|doosra|agla|next|change|badlo|badal|naya|another|दूसरा|अगला|नेक्स्ट|नया)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\s+(?:ko|को))?\s*(change(?:\s*kar(?:\s*do|o)?)?|badlo|badal\s*do|next|aage|चेंज(?:\s*करो)?|बदलो|बदल\s*दो))/i.test(l);
+      const isLiveTimeQuery = /(kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) && !/(alarm|timer|sleep|अलार्म|टाइमर|स्लीप)/i.test(l);
       const hasUniversalSleepCue = /(sleep\s*timer|स्लीप\s*टाइमर|is\s*platform|इस\s*प्लेटफॉर्म|screen\s*lock|स्क्रीन\s*लॉक|sab\s*band|सब\s*बंद|(gaana|music|song|video|media|गाना|म्यूजिक|वीडियो)\s*(band|stop|बंद)|band\s*kar\s*(dena|de|do)|बंद\s*कर\s*(देना|दे|दो)|spotify|youtube|chrome|instagram|jiosaavn|saavn|mx\s*player|स्पॉटिफाई|यूट्यूब)/i.test(l)
         && /(timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक|stop)/i.test(l);
       const replyMatch = normRaw.match(/^(?:hinata\s*,?\s*)?(?:reply\s*(?:karo|kar|de|do)|jawab\s*(?:bhej\s*do|de\s*do|do|bhejo)|message\s*reply\s*(?:karo|do)|रिप्लाई\s*करो|जवाब\s*(?:भेज\s*दो|दो))\s+(.+)$/i);
@@ -4989,13 +5083,19 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'cancel_universal_sleep_timer';
       } else if (isStopLocalMusic) {
         action = 'stop_local_music';
-      } else if (!hasExplicitPlatform && hasMusicWord && (hasLocalSignal || (hasSleepSignal && (hasPlayVerb || !/(band\s*kar\s*dena|बंद\s*कर\s*देना|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक)/i.test(l))))) {
+      } else if (isPrevLocalMusic) {
+        action = 'prev_local_music';
+      } else if (isNextLocalMusic) {
+        action = 'next_local_music';
+      } else if (!hasExplicitPlatform && hasMusicWord && !isMusicKnowledgeQ && (hasPlayVerb || hasLocalSignal || (hasSleepSignal && !/(band\s*kar\s*dena|बंद\s*कर\s*देना|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक)/i.test(l)))) {
         action = 'local_music';
         sleepMinutes = parsedSleepMins;
         cleanQuery = stripLocalMusicFillerJs(normRaw);
       } else if (parsedSleepMins > 0 && hasUniversalSleepCue) {
         action = 'set_universal_sleep_timer';
         sleepMinutes = parsedSleepMins;
+      } else if (isLiveTimeQuery) {
+        action = 'live_time';
       } else if (/(niche\s*(karo|kar|do)|neeche\s*(karo|kar|do)|thoda\s*(sa\s*)?(niche|neeche)|screen\s*(thoda\s*(sa\s*)?)?(niche|neeche)|pichli\s*reel|previous\s*reel|prev\s*reel|scroll\s*down|swipe\s*down|upar\s*se\s*niche|पिछली\s*रील|ऊपर\s*से\s*नीचे|नीचे\s*(करो|कर|दो)|थोड़ा\s*(सा\s*)?नीचे|स्क्रॉल\s*डाउन)/i.test(l)) {
         action = 'swipe_down_scroll';
       } else if (/(upar\s*(karo|kar|do)|thoda\s*(sa\s*)?upar|screen\s*(thoda\s*(sa\s*)?)?upar|niche\s*ka\s*dikhao|neeche\s*ka\s*dikhao|agli\s*reel|next\s*reel|scroll\s*up|swipe\s*up|upar\s*scroll|niche\s*se\s*upar|neeche\s*se\s*upar|reel\s*scroll|अगली\s*रील|नीचे\s*से\s*ऊपर|नीचे\s*का\s*दिखाओ|रील\s*स्क्रॉल|ऊपर\s*स्क्रॉल|ऊपर\s*(करो|कर|दो)|थोड़ा\s*(सा\s*)?ऊपर|\bscroll(\s*karo|\s*kar|\s*do)?\b|स्क्रॉल)/i.test(l)) {
@@ -5057,7 +5157,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       } else if (/(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब)/i.test(l)) {
         action = 'youtube';
         cleanQuery = fallbackExtractPayload(raw, 'youtube') || '';
-      } else if (/(spotify|स्पॉटिफाई|स्पाटिफाई)/i.test(l) || (/(gaana|गाना|song|music)/i.test(l) && /(search|bajao|chalao|play|सर्च|बजाओ|चलाओ|प्ले)/i.test(l))) {
+      } else if (/(spotify|स्पॉटिफाई|स्पाटिफाई)/i.test(l)) {
         action = 'spotify';
         cleanQuery = fallbackExtractPayload(raw, 'spotify');
       } else if (/(whatsapp|व्हाट्सएप|वॉट्सएप)/i.test(l) && /(message|likho|bhejo|msg|bolo|kaho|bol do|send|मैसेज|लिखो|भेजो|बोलो|कहो|सेंड|कि|\bki\b)/i.test(l)) {
@@ -5074,9 +5174,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'none';
       } else if (/(jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime video|amazon prime)/i.test(l)) {
         action = 'none';
-      } else if (/(whatsapp|व्हाट्सएप|वॉट्सएप|chrome|क्रोम|gemini|spotify|स्पॉटिफाई|instagram|इंस्टाग्राम|maps|play store|settings|सेटिंग|gpay|google pay|phonepe|paytm|telegram|टेलीग्राम|facebook|snapchat)/i.test(l) && /(kholo|open|on karo|chalu|खोलो|खोल|ओपन)/i.test(l)) {
+      } else if (/(kholo|khol|open|on\s*karo|chalu\s*karo|chalao|chala|ओपन|खोलो|खोल|ऑन|चालू|चलाओ)/i.test(l) && !/(kaise|kya\s+hai|why|how|कैसे|क्या\s+है)/i.test(l)) {
         action = 'open_app';
-        cleanQuery = l;
+        cleanQuery = stripAppOpenFillerJs(normRaw);
       }
 
       // Only ask AI if local fast parser couldn't identify the action (with 2.5s cap + cancellation guard)
@@ -5364,10 +5464,40 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (action === 'stop_local_music') {
         if (window.AndroidBridge && typeof window.AndroidBridge.stopLocalMusic === 'function') {
           const stopMsg = window.AndroidBridge.stopLocalMusic();
-          addBubble('Hinata', `${prefix}${escapeHtml(stopMsg || 'Music band kar diya.')}`);
+          addBubble('Hinata', `${prefix}${escapeHtml(stopMsg || 'Music band kar diya!')}`);
         } else {
           addBubble('Hinata', `${prefix}Local music control sirf Android APK mein chalta hai.`);
         }
+        return true;
+      }
+
+      if (action === 'next_local_music') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.nextLocalMusic === 'function') {
+          const nextMsg = window.AndroidBridge.nextLocalMusic();
+          addBubble('Hinata', `${prefix}${escapeHtml(nextMsg || 'Agla gaana chala diya!')}`);
+        } else {
+          addBubble('Hinata', `${prefix}Local music skip sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'prev_local_music') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.prevLocalMusic === 'function') {
+          const prevMsg = window.AndroidBridge.prevLocalMusic();
+          addBubble('Hinata', `${prefix}${escapeHtml(prevMsg || 'Pichhla gaana chala diya!')}`);
+        } else {
+          addBubble('Hinata', `${prefix}Local music skip sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'live_time') {
+        const now = new Date();
+        const hr = now.getHours();
+        const bucket = hr < 4 ? 'raat ke' : (hr < 12 ? 'subah ke' : (hr < 17 ? 'dopahar ke' : (hr < 21 ? 'shaam ke' : 'raat ke')));
+        const tStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const dStr = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+        addBubble('Hinata', `${prefix}Abhi ${bucket} <strong>${escapeHtml(tStr)}</strong> baj rahe hain (${escapeHtml(dStr)}).`);
         return true;
       }
 
@@ -5480,13 +5610,26 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'open_app') {
-        if (window.AndroidBridge && typeof window.AndroidBridge.openAppByName === 'function') {
-          const ok = window.AndroidBridge.openAppByName(cleanQuery || l);
-          if (ok) {
-            addBubble('Hinata', `${prefix}App turant open kar rahi hoon!`);
-            return true;
-          }
+        if (!cleanQuery) {
+          addBubble('Hinata', `${prefix}Kaun sa app open karna hai? Bas naam bolein jaise "WhatsApp open karo" ya "Notes kholo".`);
+          return true;
         }
+        const openFn = (window.AndroidBridge && typeof window.AndroidBridge.openApp === 'function')
+          ? (q) => window.AndroidBridge.openApp(q)
+          : ((window.AndroidBridge && typeof window.AndroidBridge.openAppByName === 'function')
+              ? (q) => window.AndroidBridge.openAppByName(q)
+              : null);
+        if (openFn) {
+          const ok = openFn(cleanQuery);
+          if (ok) {
+            addBubble('Hinata', `${prefix}<strong>${escapeHtml(cleanQuery)}</strong> open kar rahi hoon!`);
+          } else {
+            addBubble('Hinata', `${prefix}Phone mein <strong>"${escapeHtml(cleanQuery)}"</strong> app nahi mila.`);
+          }
+          return true;
+        }
+        addBubble('Hinata', `${prefix}App launch sirf Android APK mein chalta hai.`);
+        return true;
       }
       return false;
     }
@@ -5934,22 +6077,64 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
       const liveBadge = document.getElementById('liveWakeEngineBadge');
       const liveText = document.getElementById('liveWakeResultText');
+      const micBadge = document.getElementById('diagMicPermBadge');
+      const micGrantBtn = document.getElementById('diagMicGrantBtn');
+      const micBar = document.getElementById('diagMicSignalBar');
+      const micNum = document.getElementById('diagMicLevelNum');
+      const wakeErrEl = document.getElementById('diagWakeErrorText');
+      const accBadge = document.getElementById('diagAccBadge');
+
+      if (micBadge) {
+        const hasMic = typeof st.hasMicPermission === 'boolean'
+          ? st.hasMicPermission
+          : !!(window.AndroidBridge?.hasMicPermission && window.AndroidBridge.hasMicPermission());
+        micBadge.textContent = hasMic ? 'Granted ✓' : 'Missing ✗';
+        micBadge.className = hasMic
+          ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium'
+          : 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
+        if (micGrantBtn) micGrantBtn.classList.toggle('hidden', hasMic);
+      }
+      if (accBadge) {
+        const accOk = typeof st.accessibilityEnabled === 'boolean'
+          ? st.accessibilityEnabled
+          : !!(window.AndroidBridge?.isAccessibilityEnabled && window.AndroidBridge.isAccessibilityEnabled());
+        accBadge.textContent = accOk ? 'ON ✓' : 'OFF ✗';
+        accBadge.className = accOk
+          ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium'
+          : 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
+      }
+      const curLevel = Math.max(0, Math.min(100, Number(st.liveMicLevel || 0)));
+      if (micBar) micBar.style.width = curLevel + '%';
+      if (micNum) micNum.textContent = curLevel + '%';
+      if (wakeErrEl) {
+        if (st.wakeEngineError) {
+          wakeErrEl.textContent = 'Engine Error: ' + st.wakeEngineError;
+          wakeErrEl.classList.remove('hidden');
+        } else {
+          wakeErrEl.classList.add('hidden');
+        }
+      }
+
       if (liveBadge) {
         if (st.downloading) {
           liveBadge.textContent = `Downloading Model ${st.percent || 0}%`;
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#4285F4]/20 text-[#8AB4F8] text-[10px] font-medium';
+        } else if (st.wakeEngineState === 'Error' || st.wakeEngineError) {
+          liveBadge.textContent = 'Error';
+          liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         } else if (st.ready && st.wakeEnabled) {
-          liveBadge.textContent = 'Listening Ready';
+          liveBadge.textContent = (st.wakeEngineState === 'Listening') ? 'Listening ✓' : 'Ready ✓';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
         } else if (st.ready) {
           liveBadge.textContent = 'Ready (Wake OFF)';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
         } else {
-          liveBadge.textContent = 'OFF';
+          liveBadge.textContent = st.wakeEngineState || 'OFF';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-medium';
         }
       }
       if (liveText) {
+        const heardStr = st.liveHeardText || st.lastHeard || '';
         if (st.lastHeard) {
           const scoreStr = (typeof st.lastScorePct === 'number' && st.lastScorePct >= 0)
             ? ` • Match: ${st.lastScorePct}% ${st.lastPassed ? '✓' : '✗'}`
@@ -5958,11 +6143,68 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           liveText.className = st.lastPassed
             ? 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#34A853]/40 text-xs text-[#6EE7B7] break-words'
             : 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#D94B4B]/40 text-xs text-[#FCA5A5] break-words';
+        } else if (heardStr) {
+          liveText.textContent = `Hearing: "${heardStr}"`;
+          liveText.className = 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#4285F4]/40 text-xs text-[#8AB4F8] break-words';
         } else if (st.wakeEnabled && st.ready) {
           liveText.textContent = `Listening Ready — ab "${savedWakeName}" bolkar test karein...`;
           liveText.className = 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs text-[var(--text-secondary)] break-words';
         }
       }
+    }
+
+    window.onLiveMicUpdate = function(level, heardText, engineState, errMsg) {
+      const clamped = Math.max(0, Math.min(100, Number(level || 0)));
+      const micBar = document.getElementById('diagMicSignalBar');
+      const micNum = document.getElementById('diagMicLevelNum');
+      const liveText = document.getElementById('liveWakeResultText');
+      const wakeErrEl = document.getElementById('diagWakeErrorText');
+      const liveBadge = document.getElementById('liveWakeEngineBadge');
+      if (micBar) micBar.style.width = clamped + '%';
+      if (micNum) micNum.textContent = clamped + '%';
+      if (heardText && liveText) {
+        liveText.textContent = `Hearing: "${heardText}"`;
+        liveText.className = 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#4285F4]/40 text-xs text-[#8AB4F8] break-words';
+      }
+      if (wakeErrEl) {
+        if (errMsg) {
+          wakeErrEl.textContent = 'Engine Error: ' + errMsg;
+          wakeErrEl.classList.remove('hidden');
+        } else if (engineState === 'Listening') {
+          wakeErrEl.classList.add('hidden');
+        }
+      }
+      if (liveBadge && engineState) {
+        if (engineState === 'Error' || errMsg) {
+          liveBadge.textContent = 'Error';
+          liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
+        } else if (engineState === 'Listening') {
+          liveBadge.textContent = 'Listening ✓';
+          liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+        }
+      }
+    };
+
+    const diagMicGrantBtnEl = document.getElementById('diagMicGrantBtn');
+    if (diagMicGrantBtnEl) {
+      diagMicGrantBtnEl.addEventListener('click', () => {
+        if (window.AndroidBridge?.requestMicPermission) {
+          window.AndroidBridge.requestMicPermission();
+          setTimeout(refreshBubbleStatus, 700);
+        } else {
+          addBubble('Hinata', 'Mic permission sirf Android APK me maangi jaati hai.');
+        }
+      });
+    }
+    const diagAccOpenBtnEl = document.getElementById('diagAccOpenBtn');
+    if (diagAccOpenBtnEl) {
+      diagAccOpenBtnEl.addEventListener('click', () => {
+        if (window.AndroidBridge?.openAccessibilitySettings) {
+          window.AndroidBridge.openAccessibilitySettings();
+        } else {
+          addBubble('Hinata', 'Accessibility Settings sirf Android APK me khulti hai.');
+        }
+      });
     }
 
     window.onWakeTestUpdate = function() {
@@ -5978,7 +6220,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             clearInterval(liveWakePollTimer);
             liveWakePollTimer = null;
           }
-        }, 1200);
+        }, 600);
       } else if (activeSettingsSubpage !== 'bubble' && liveWakePollTimer) {
         clearInterval(liveWakePollTimer);
         liveWakePollTimer = null;

@@ -20,16 +20,19 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Manages auto-download of the default lightweight 3D VRM avatar and streaming import of
- * user-selected custom .vrm files up to 50 MB without WebView base64 OOM crashes (v39.0).
+ * user-selected custom .vrm files up to 50 MB without WebView base64 OOM crashes (v40.0).
  */
 object HinataAvatarManager {
 
     const val DEFAULT_VRM_URL =
         "https://raw.githubusercontent.com/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm"
     const val MAX_CUSTOM_VRM_BYTES = 50L * 1024L * 1024L
-    const val SERVE_ORIGIN = "https://appassets.hinata.local"
-    const val SERVE_DEFAULT_PATH = "/avatars/default_hinata.vrm"
-    const val SERVE_CUSTOM_PATH = "/avatars/custom_hinata.vrm"
+    const val SERVE_ORIGIN = "https://hinata.local"
+    const val SERVE_DEFAULT_PATH = "/avatar.vrm"
+    const val SERVE_CUSTOM_PATH = "/custom_avatar.vrm"
+    const val LEGACY_SERVE_ORIGIN = "https://appassets.hinata.local"
+    const val LEGACY_DEFAULT_PATH = "/avatars/default_hinata.vrm"
+    const val LEGACY_CUSTOM_PATH = "/avatars/custom_hinata.vrm"
     const val SERVE_DEFAULT_URL = SERVE_ORIGIN + SERVE_DEFAULT_PATH
     const val SERVE_CUSTOM_URL = SERVE_ORIGIN + SERVE_CUSTOM_PATH
 
@@ -301,8 +304,8 @@ object HinataAvatarManager {
         if (requestUrl.isNullOrBlank()) return null
         val path = Uri.parse(requestUrl).path ?: return null
         return when (path) {
-            SERVE_CUSTOM_PATH -> getCustomVrmFile(context).takeIf { it.exists() && it.length() > 1024L }
-            SERVE_DEFAULT_PATH -> getDefaultVrmFile(context).takeIf { it.exists() && it.length() > 100_000L }
+            SERVE_CUSTOM_PATH, LEGACY_CUSTOM_PATH -> getCustomVrmFile(context).takeIf { it.exists() && it.length() > 1024L }
+            SERVE_DEFAULT_PATH, LEGACY_DEFAULT_PATH -> getDefaultVrmFile(context).takeIf { it.exists() && it.length() > 100_000L }
             else -> null
         }
     }

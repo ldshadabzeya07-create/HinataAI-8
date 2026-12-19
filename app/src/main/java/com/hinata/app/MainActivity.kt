@@ -408,6 +408,45 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun nextLocalMusic(): String {
+            val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(audioPerm), 103)
+                }
+                return "Local music chalane ke liye Audio/Storage permission allow karein — permission popup bhej diya hai, Allow karke dobara bolein."
+            }
+            val (_, msg) = HinataMusicPlayer.nextTrack(this@MainActivity)
+            return msg
+        }
+
+        @JavascriptInterface
+        fun prevLocalMusic(): String {
+            val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(audioPerm), 103)
+                }
+                return "Local music chalane ke liye Audio/Storage permission allow karein — permission popup bhej diya hai, Allow karke dobara bolein."
+            }
+            val (_, msg) = HinataMusicPlayer.previousTrack(this@MainActivity)
+            return msg
+        }
+
+        @JavascriptInterface
+        fun isMusicPlaying(): Boolean {
+            return HinataMusicPlayer.isPlaying()
+        }
+
+        @JavascriptInterface
         fun getGestureSafetyBlockReason(): String {
             return HinataAccessibilityService.getGestureSafetyBlockReason().orEmpty()
         }
@@ -1203,9 +1242,38 @@ class MainActivity : AppCompatActivity() {
             status.put("lastVoiceMatchUsed", vm.optBoolean("lastVoiceMatchUsed", false))
             status.put("lastPassed", vm.optBoolean("lastPassed", false))
             status.put("lastTestAtMs", vm.optLong("lastTestAtMs", 0L))
+            status.put("hasMicPermission", ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            status.put("accessibilityEnabled", HinataAccessibilityService.instance != null)
+            status.put("liveMicLevel", vm.optInt("liveMicLevel", 0))
+            status.put("liveHeardText", vm.optString("liveHeardText", vm.optString("lastHeard", "")))
+            status.put("wakeEngineState", vm.optString("wakeEngineState", "Idle"))
+            status.put("wakeEngineError", vm.optString("wakeEngineError", ""))
             status.put("wakeEnabled", isWakeWordEnabled())
             status.put("wakeName", getWakeWordName())
             return status.toString()
+        }
+
+        @JavascriptInterface
+        fun hasMicPermission(): Boolean {
+            return ContextCompat.checkSelfPermission(
+                this@MainActivity, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        @JavascriptInterface
+        fun requestMicPermission(): Boolean {
+            return try {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(
+                        this@MainActivity,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        101
+                    )
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
         @JavascriptInterface
@@ -1347,6 +1415,9 @@ class MainActivity : AppCompatActivity() {
             }
             return clean
         }
+
+        @JavascriptInterface
+        fun openApp(name: String): Boolean = openAppByName(name)
 
         @JavascriptInterface
         fun openAppByName(name: String): Boolean {
@@ -1760,7 +1831,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val url = request?.url?.toString().orEmpty()
-                if (url.startsWith(HinataAvatarManager.SERVE_ORIGIN)) {
+                if (url.startsWith(HinataAvatarManager.SERVE_ORIGIN) || url.startsWith(HinataAvatarManager.LEGACY_SERVE_ORIGIN)) {
                     val corsHeaders = mapOf(
                         "Access-Control-Allow-Origin" to "*",
                         "Access-Control-Allow-Methods" to "GET, OPTIONS",
@@ -1781,7 +1852,7 @@ class MainActivity : AppCompatActivity() {
                     if (file != null && file.exists()) {
                         return try {
                             WebResourceResponse(
-                                "model/gltf-binary",
+                                "application/octet-stream",
                                 null,
                                 200,
                                 "OK",
@@ -1868,6 +1939,7 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             HinataVoicePrintEngine.onWakeTestListener = null
+            HinataVoicePrintEngine.onLiveMicListener = null
             filePathCallback?.onReceiveValue(null)
         } catch (_: Exception) {}
         filePathCallback = null
@@ -1971,11 +2043,26 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        HinataVoicePrintEngine.onLiveMicListener = {
+            val lvl = HinataVoicePrintEngine.liveMicLevel
+            val heard = JSONObject.quote(HinataVoicePrintEngine.liveHeardText.ifEmpty { HinataVoicePrintEngine.lastHeardPhrase })
+            val state = JSONObject.quote(HinataVoicePrintEngine.wakeEngineState)
+            val err = JSONObject.quote(HinataVoicePrintEngine.wakeEngineError)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript(
+                        "window.onLiveMicUpdate && window.onLiveMicUpdate($lvl, $heard, $state, $err);",
+                        null
+                    )
+                }
+            }
+        }
     }
 
     override fun onPause() {
         isAppInForeground = false
         HinataVoicePrintEngine.onWakeTestListener = null
+        HinataVoicePrintEngine.onLiveMicListener = null
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")

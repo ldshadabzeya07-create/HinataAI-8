@@ -119,6 +119,10 @@ class HinataAccessibilityService : AccessibilityService() {
             }
         }
 
+        fun scrollUp(gentle: Boolean = false): Boolean = swipeUpScroll(gentle)
+
+        fun scrollDown(gentle: Boolean = false): Boolean = swipeDownScroll(gentle)
+
         private fun dispatchVerticalSwipe(startPctY: Float, endPctY: Float, durationMs: Long): Boolean {
             val svc = instance ?: return false
             if (getGestureSafetyBlockReason() != null) return false

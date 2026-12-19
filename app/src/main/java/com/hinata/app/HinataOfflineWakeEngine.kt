@@ -17,11 +17,10 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Continuous Zero-Disturbance Offline Wake Engine (v39.0).
- * - Uses passive AudioRecord (VOICE_RECOGNITION) WITHOUT requestAudioFocus() so YouTube, Reels, and music stay untouched.
- * - Initializes Vosk Recognizer in open/unrestricted mode (ZERO OOV drop for "hinata").
- * - Matches partial & final transcripts against phonetic fuzzy wake variants + captures inline commands in the same breath.
- * - Reports Live Wake Test phrases & MFCC similarity scores cleanly to Settings UI.
+ * Continuous Zero-Disturbance Offline Wake Engine (v40.0).
+ * - Uses passive AudioRecord (MIC primary with VOICE_RECOGNITION fallback) WITHOUT requestAudioFocus() so YouTube, Reels, and music stay untouched.
+ * - Publishes real-time RMS audio level (0-100), engine status, and live heard Vosk text to Settings 5-Point Diagnostics.
+ * - Initializes Vosk Recognizer in open/unrestricted mode (ZERO OOV drop for "hinata") + captures inline commands in the same breath.
  */
 class HinataOfflineWakeEngine(
     private val context: Context,
@@ -92,11 +91,14 @@ class HinataOfflineWakeEngine(
             currentWakeName = wakeName.trim().ifEmpty { "Hinata" }.take(28)
             if (running) return true
             if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                HinataVoicePrintEngine.setWakeEngineStatus("Permission Needed", "Microphone permission missing")
                 return false
             }
             if (!HinataWakeModelManager.isModelReady(appContext)) {
+                HinataVoicePrintEngine.setWakeEngineStatus("Model Missing", "Offline model download pending")
                 return false
             }
+            HinataVoicePrintEngine.setWakeEngineStatus("Initializing", "")
             running = true
             val t = Thread({ runWakeLoop() }, "HinataOfflineWakeThread")
             t.priority = Thread.NORM_PRIORITY
@@ -116,6 +118,7 @@ class HinataOfflineWakeEngine(
         if (t != null && Thread.currentThread() !== t) {
             try { t.join(500L) } catch (_: Exception) {}
         }
+        HinataVoicePrintEngine.updateLiveMicStats(level = 0, engineState = "Stopped")
     }
 
     fun release() {
@@ -258,6 +261,39 @@ class HinataOfflineWakeEngine(
     }
 
     @SuppressLint("MissingPermission")
+    private fun createInitializedAudioRecord(bufBytes: Int): Pair<AudioRecord?, String> {
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        )
+        var lastReason = "AudioRecord initialize nahi hua"
+        for (src in sources) {
+            var candidate: AudioRecord? = null
+            try {
+                candidate = AudioRecord(
+                    src,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufBytes
+                )
+                if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    return candidate to ""
+                }
+                lastReason = "AudioSource $src state=${candidate.state}"
+                candidate.release()
+            } catch (e: SecurityException) {
+                try { candidate?.release() } catch (_: Exception) {}
+                lastReason = "Mic permission blocked (${e.message ?: "SecurityException"})"
+            } catch (e: Exception) {
+                try { candidate?.release() } catch (_: Exception) {}
+                lastReason = e.message ?: "AudioRecord init failed ($src)"
+            }
+        }
+        return null to lastReason
+    }
+
+    @SuppressLint("MissingPermission")
     private fun runWakeLoop() {
         var audioRecord: AudioRecord? = null
         var recognizer: Recognizer? = null
@@ -274,25 +310,22 @@ class HinataOfflineWakeEngine(
             ).coerceAtLeast(CHUNK_SAMPLES * 2)
             val bufBytes = maxOf(minBufBytes * 2, CHUNK_SAMPLES * 4)
 
-            val ar = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufBytes
-            )
-            if (ar.state != AudioRecord.STATE_INITIALIZED) {
-                ar.release()
+            val (createdAr, initErr) = createInitializedAudioRecord(bufBytes)
+            if (createdAr == null) {
                 running = false
-                mainHandler.post { onEngineError("Microphone AudioRecord initialize nahi hua") }
+                val msg = initErr.ifBlank { "Microphone AudioRecord initialize nahi hua" }
+                HinataVoicePrintEngine.setWakeEngineStatus("Error", msg)
+                mainHandler.post { onEngineError(msg) }
                 return
             }
+            val ar = createdAr
             audioRecord = ar
             clearRing()
             ar.startRecording()
+            HinataVoicePrintEngine.setWakeEngineStatus("Listening", "")
 
             val chunk = ShortArray(CHUNK_SAMPLES)
-            var noiseFloorRms = 110f
+            var noiseFloorRms = 95f
             var hangover = 0
             var fedSinceReset = false
 
@@ -303,13 +336,19 @@ class HinataOfflineWakeEngine(
             while (running) {
                 val read = ar.read(chunk, 0, CHUNK_SAMPLES)
                 if (read <= 0) {
-                    if (read < 0) break
+                    if (read < 0) {
+                        HinataVoicePrintEngine.setWakeEngineStatus("Error", "AudioRecord read error ($read)")
+                        break
+                    }
                     continue
                 }
                 appendRing(chunk, read)
 
                 val (rms, zcr) = computeChunkStats(chunk, read)
-                val gateOpen = rms > maxOf(noiseFloorRms * 1.40f, 135f) && zcr in 0.01f..0.55f
+                val level = ((rms / 2200f) * 100f).toInt().coerceIn(0, 100)
+                HinataVoicePrintEngine.updateLiveMicStats(level = level, engineState = "Listening")
+
+                val gateOpen = rms > maxOf(noiseFloorRms * 1.32f, 95f) && zcr in 0.005f..0.65f
 
                 if (gateOpen) {
                     hangover = VAD_HANGOVER_CHUNKS
@@ -318,12 +357,15 @@ class HinataOfflineWakeEngine(
                     hangover--
                     if (pendingMatch != null) quietAfterWakeChunks++
                 } else {
-                    noiseFloorRms = (noiseFloorRms * 0.94f + rms * 0.06f).coerceIn(55f, 650f)
+                    noiseFloorRms = (noiseFloorRms * 0.94f + rms * 0.06f).coerceIn(50f, 620f)
                     if (pendingMatch != null) {
                         quietAfterWakeChunks += 2
                     } else if (fedSinceReset) {
                         val tailFinal = extractRecognizedText(try { recognizer.finalResult } catch (_: Exception) { "" }, "text")
                         fedSinceReset = false
+                        if (tailFinal.isNotBlank()) {
+                            HinataVoicePrintEngine.updateLiveMicStats(level = level, heardText = tailFinal, engineState = "Listening")
+                        }
                         val tailMatch = extractWakeMatch(tailFinal, currentWakeName)
                         if (tailMatch.matched) {
                             pendingMatch = tailMatch
@@ -344,6 +386,9 @@ class HinataOfflineWakeEngine(
                         extractRecognizedText(recognizer.result, "text")
                     } else {
                         extractRecognizedText(recognizer.partialResult, "partial")
+                    }
+                    if (spoken.isNotBlank()) {
+                        HinataVoicePrintEngine.updateLiveMicStats(level = level, heardText = spoken, engineState = "Listening")
                     }
                     val curMatch = extractWakeMatch(spoken, currentWakeName)
                     if (curMatch.matched) {
@@ -423,24 +468,29 @@ class HinataOfflineWakeEngine(
                 break
             }
         } catch (ex: Exception) {
+            val err = ex.message ?: "Offline wake error"
+            HinataVoicePrintEngine.setWakeEngineStatus("Error", err)
             if (running) {
                 running = false
-                mainHandler.post { onEngineError(ex.message ?: "Offline wake error") }
+                mainHandler.post { onEngineError(err) }
             }
         } finally {
             try { audioRecord?.stop() } catch (_: Exception) {}
             try { audioRecord?.release() } catch (_: Exception) {}
             try { recognizer?.close() } catch (_: Exception) {}
+            if (!running) {
+                HinataVoicePrintEngine.updateLiveMicStats(level = 0)
+            }
         }
     }
 
     /**
-     * Zero-Activity one-shot command capture via offline Vosk (used only as in-service fallback
-     * if system SpeechRecognizer is unavailable or blocked in background on OEM ROMs).
+     * Zero-Activity one-shot command capture via offline Vosk (used as in-service fallback
+     * if system SpeechRecognizer fails or is blocked in background on OEM ROMs).
      */
     @SuppressLint("MissingPermission")
     fun captureOneShotViaVoskAsync(
-        timeoutMs: Long = 3800L,
+        timeoutMs: Long = 4500L,
         onPartial: (String) -> Unit,
         onComplete: (String) -> Unit
     ) {
@@ -463,17 +513,12 @@ class HinataOfflineWakeEngine(
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT
                 ).coerceAtLeast(CHUNK_SAMPLES * 2)
-                ar = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minBuf * 2, CHUNK_SAMPLES * 4)
-                )
-                if (ar.state != AudioRecord.STATE_INITIALIZED) {
+                val (createdAr, _) = createInitializedAudioRecord(maxOf(minBuf * 2, CHUNK_SAMPLES * 4))
+                if (createdAr == null) {
                     mainHandler.post { onComplete("") }
                     return@Thread
                 }
+                ar = createdAr
                 ar.startRecording()
                 val buf = ShortArray(CHUNK_SAMPLES)
                 val startMs = System.currentTimeMillis()
@@ -483,7 +528,9 @@ class HinataOfflineWakeEngine(
                     val read = ar.read(buf, 0, CHUNK_SAMPLES)
                     if (read <= 0) break
                     val (rms, _) = computeChunkStats(buf, read)
-                    if (rms > 180f) {
+                    val level = ((rms / 2200f) * 100f).toInt().coerceIn(0, 100)
+                    HinataVoicePrintEngine.updateLiveMicStats(level = level)
+                    if (rms > 140f) {
                         heardSpeech = true
                         lastSpeechMs = System.currentTimeMillis()
                     }
@@ -493,11 +540,14 @@ class HinataOfflineWakeEngine(
                     } else {
                         extractRecognizedText(rec.partialResult, "partial")
                     }
+                    if (cur.isNotBlank()) {
+                        HinataVoicePrintEngine.updateLiveMicStats(level = level, heardText = cur)
+                    }
                     if (cur.isNotBlank() && cur != bestText) {
                         bestText = cur
                         mainHandler.post { onPartial(cur) }
                     }
-                    if (heardSpeech && System.currentTimeMillis() - lastSpeechMs > 1100L && bestText.isNotBlank()) {
+                    if (heardSpeech && System.currentTimeMillis() - lastSpeechMs > 1250L && bestText.isNotBlank()) {
                         break
                     }
                 }
@@ -508,6 +558,7 @@ class HinataOfflineWakeEngine(
                 try { ar?.stop() } catch (_: Exception) {}
                 try { ar?.release() } catch (_: Exception) {}
                 try { rec?.close() } catch (_: Exception) {}
+                HinataVoicePrintEngine.updateLiveMicStats(level = 0)
             }
             val clean = bestText.trim()
             mainHandler.post { onComplete(clean) }

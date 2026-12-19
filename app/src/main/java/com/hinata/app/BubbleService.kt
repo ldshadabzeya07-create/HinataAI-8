@@ -221,6 +221,8 @@ class BubbleService : Service() {
     private var screenStateReceiver: BroadcastReceiver? = null
     @Volatile
     private var isServiceDestroyed: Boolean = false
+    @Volatile
+    private var hasPromotedMicFgs: Boolean = false
     private val ioExecutor = Executors.newFixedThreadPool(2)
 
     private val wakeResumeRunnable = Runnable { startOfflineWakeIfEligible() }
@@ -452,6 +454,7 @@ class BubbleService : Service() {
             return
         }
         if (!HinataWakeModelManager.isModelReady(this)) return
+        ensureMicrophoneForegroundService()
 
         if (offlineWakeEngine == null) {
             offlineWakeEngine = HinataOfflineWakeEngine(
@@ -479,18 +482,27 @@ class BubbleService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(28L, VibrationEffect.DEFAULT_AMPLITUDE))
+                vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
                 val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib.vibrate(VibrationEffect.createOneShot(28L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    vib.vibrate(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
                 } else {
                     @Suppress("DEPRECATION")
-                    vib.vibrate(28L)
+                    vib.vibrate(40L)
                 }
             }
         } catch (_: Exception) {}
+    }
+
+    private fun ensureMicrophoneForegroundService() {
+        if (!hasPromotedMicFgs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (hasMic) {
+                startForegroundNotification()
+            }
+        }
     }
 
     private fun destroyOneShotCommandRecognizer() {
@@ -548,18 +560,24 @@ class BubbleService : Service() {
             finishOneShotCommandCapture("")
             return
         }
-        showListeningPillNearBubble("Sun rahi hoon...")
+        ensureMicrophoneForegroundService()
+        showListeningPillNearBubble("🎤 Sun rahi hoon...")
         eng.captureOneShotViaVoskAsync(
-            timeoutMs = 3800L,
+            timeoutMs = 4500L,
             onPartial = { txt ->
                 if (isOneShotCommandActive && txt.isNotBlank()) {
                     oneShotPartialCmd = txt
-                    showListeningPillNearBubble(txt)
+                    showListeningPillNearBubble("🎤 $txt")
                 }
             },
             onComplete = { finalTxt ->
                 if (isOneShotCommandActive) {
-                    finishOneShotCommandCapture(finalTxt.ifBlank { oneShotPartialCmd.trim() })
+                    val resolved = finalTxt.ifBlank { oneShotPartialCmd.trim() }
+                    finishOneShotCommandCapture(resolved)
+                    if (resolved.isBlank()) {
+                        showListeningPillNearBubble("Kuch sunai nahi diya — fir tap karein")
+                        schedulePopupAutoHide(1800L)
+                    }
                 }
             }
         )
@@ -583,12 +601,13 @@ class BubbleService : Service() {
             speakHindi("Sir, mic permission allow kar dijiye.")
             return
         }
+        ensureMicrophoneForegroundService()
 
         isOneShotCommandActive = true
         isManualVoiceActive = true
         oneShotPartialCmd = ""
         setBubbleListeningGlow(true)
-        showListeningPillNearBubble("Sun rahi hoon...")
+        showListeningPillNearBubble("🎤 Sun rahi hoon...")
 
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             fallbackCaptureViaOfflineVosk()
@@ -615,7 +634,14 @@ class BubbleService : Service() {
                     val partial = oneShotPartialCmd.trim()
                     if (partial.length >= 2) {
                         finishOneShotCommandCapture(partial)
-                    } else if ((error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) &&
+                    } else if ((error == SpeechRecognizer.ERROR_CLIENT ||
+                                error == SpeechRecognizer.ERROR_AUDIO ||
+                                error == SpeechRecognizer.ERROR_SERVER ||
+                                error == SpeechRecognizer.ERROR_NETWORK ||
+                                error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                                error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
                         HinataWakeModelManager.isModelReady(this@BubbleService)
                     ) {
                         destroyOneShotCommandRecognizer()
@@ -638,7 +664,7 @@ class BubbleService : Service() {
                         ?.firstOrNull()?.trim().orEmpty()
                     if (txt.isNotEmpty() && isOneShotCommandActive) {
                         oneShotPartialCmd = txt
-                        showListeningPillNearBubble(txt)
+                        showListeningPillNearBubble("🎤 $txt")
                         mainHandler.removeCallbacks(commandTimeoutRunnable)
                         mainHandler.postDelayed(commandTimeoutRunnable, 4200L)
                     }
@@ -734,16 +760,19 @@ class BubbleService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val fgsType = if (hasMic) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             }
             try {
                 startForeground(1001, notif, fgsType)
+                if (hasMic) hasPromotedMicFgs = true
             } catch (_: Exception) {
+                hasPromotedMicFgs = false
                 startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             }
         } else {
+            hasPromotedMicFgs = true
             startForeground(1001, notif)
         }
     }
@@ -823,7 +852,7 @@ class BubbleService : Service() {
         var touchY = 0f
         var downTimeMs = 0L
         var moved = false
-        val tapSlopPx = dp(14).toFloat()
+        val tapSlopPx = dp(18).toFloat()
 
         wrapper.setOnTouchListener { _, event ->
             when (event.action) {
@@ -870,7 +899,7 @@ class BubbleService : Service() {
                     val totalDy = abs(event.rawY - touchY)
                     val isCleanTap = event.action == MotionEvent.ACTION_UP &&
                         totalDx < tapSlopPx && totalDy < tapSlopPx &&
-                        (pressDuration < 350L || !moved)
+                        (pressDuration < 400L || !moved)
                     if (isCleanTap) {
                         onBubbleTapped()
                     } else if (moved) {
@@ -1130,6 +1159,41 @@ class BubbleService : Service() {
         if (speakStep) speakHindi(finalMsg)
     }
 
+    private fun executeNextLocalMusic(prefix: String = "", speakStep: Boolean = true) {
+        HinataMusicPlayer.nextTrackAsync(this) { ok, msg ->
+            if (isServiceDestroyed) return@nextTrackAsync
+            showPopup(if (ok) "⏭️ Next Song" else "Hinata Music", "$prefix$msg", autoHide = true, hideDelayMs = 3000L)
+            if (speakStep) speakHindi(if (ok) "Ji Sir! $msg" else msg)
+            if (ok) notifyDone(msg)
+        }
+    }
+
+    private fun executePrevLocalMusic(prefix: String = "", speakStep: Boolean = true) {
+        HinataMusicPlayer.previousTrackAsync(this) { ok, msg ->
+            if (isServiceDestroyed) return@previousTrackAsync
+            showPopup(if (ok) "⏮️ Previous Song" else "Hinata Music", "$prefix$msg", autoHide = true, hideDelayMs = 3000L)
+            if (speakStep) speakHindi(if (ok) "Ji Sir! $msg" else msg)
+            if (ok) notifyDone(msg)
+        }
+    }
+
+    private fun executeLiveTimeCheck(prefix: String = "", speakStep: Boolean = true) {
+        val now = java.util.Date()
+        val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH).format(now)
+        val dayStr = java.text.SimpleDateFormat("EEEE, d MMM", java.util.Locale.ENGLISH).format(now)
+        val hr = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val bucket = when {
+            hr < 4 -> "raat ke"
+            hr < 12 -> "subah ke"
+            hr < 17 -> "dopahar ke"
+            hr < 21 -> "shaam ke"
+            else -> "raat ke"
+        }
+        val msg = "Abhi $bucket $timeStr baj rahe hain ($dayStr)."
+        showPopup("🕒 Live Time", "$prefix$msg", autoHide = true, hideDelayMs = 3200L)
+        if (speakStep) speakHindi("Sir, abhi $bucket $timeStr baj rahe hain.")
+    }
+
     private fun executeGoodNight(
         alarmHour: Int?,
         alarmMinute: Int?,
@@ -1180,12 +1244,23 @@ class BubbleService : Service() {
             return
         }
         if (HinataAccessibilityService.instance == null) {
-            val msg = "Sir, screen scroll ke liye Accessibility mein Hinata AI ko ON kar dijiye."
-            showPopup("Hinata Accessibility", "$prefix$msg", autoHide = true, hideDelayMs = 3600L)
+            val msg = "Scroll ke liye Settings mein Accessibility ON karein"
+            showPopup(
+                "Hinata Accessibility",
+                "$prefix$msg (Tap karein)",
+                autoHide = true,
+                hideDelayMs = 4500L,
+                onPopupClick = {
+                    removePopup(stopAudio = false)
+                    try {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {}
+                }
+            )
             if (speakStep) speakHindi(msg)
             return
         }
-        val ok = if (isUp) HinataAccessibilityService.swipeUpScroll(gentle) else HinataAccessibilityService.swipeDownScroll(gentle)
+        val ok = if (isUp) HinataAccessibilityService.scrollUp(gentle) else HinataAccessibilityService.scrollDown(gentle)
         if (ok) {
             val label = if (isUp) (if (gentle) "⬆️ Thoda Upar" else "⬆️ Next / Scroll Up") else (if (gentle) "⬇️ Thoda Niche" else "⬇️ Previous / Scroll Down")
             showPopup("Hinata Gesture", "$prefix$label", autoHide = true, hideDelayMs = 1500L)
@@ -1491,6 +1566,15 @@ class BubbleService : Service() {
             }
             is ParsedCommand.StopLocalMusic -> {
                 executeStopLocalMusic()
+            }
+            is ParsedCommand.NextLocalMusic -> {
+                executeNextLocalMusic()
+            }
+            is ParsedCommand.PrevLocalMusic -> {
+                executePrevLocalMusic()
+            }
+            is ParsedCommand.CheckLiveTime -> {
+                executeLiveTimeCheck()
             }
             is ParsedCommand.PlayLocalMusic -> {
                 executePlayLocalMusic(cmd.query, cmd.sleepMinutes, cmd.lockScreenOnEnd)
@@ -1908,7 +1992,13 @@ class BubbleService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun showPopup(title: String, bodyText: String, autoHide: Boolean = true, hideDelayMs: Long = 2600L) {
+    private fun showPopup(
+        title: String,
+        bodyText: String,
+        autoHide: Boolean = true,
+        hideDelayMs: Long = 2600L,
+        onPopupClick: (() -> Unit)? = null
+    ) {
         if (!Settings.canDrawOverlays(this)) return
         val inGameNow = CommandParser.isGamePackage(HinataAccessibilityService.getCurrentForegroundPackage())
         val effectiveAutoHide = if (inGameNow) true else autoHide
@@ -1919,6 +2009,13 @@ class BubbleService : Service() {
             popupView?.alpha = 1f
             popupView?.translationY = 0f
             popupBodyView?.text = bodyText
+            if (onPopupClick != null) {
+                popupView?.setOnClickListener { onPopupClick() }
+                popupBodyView?.setOnClickListener { onPopupClick() }
+            } else {
+                popupView?.setOnClickListener(null)
+                popupBodyView?.setOnClickListener(null)
+            }
             if (effectiveAutoHide) schedulePopupAutoHide(effectiveDelay)
             if (inGameNow) scheduleGameBubbleDim()
             return
@@ -2007,6 +2104,10 @@ class BubbleService : Service() {
         container.addView(cmdBtn)
         container.addView(bodyView)
         container.addView(cornerCloseBtn)
+        if (onPopupClick != null) {
+            container.setOnClickListener { onPopupClick() }
+            bodyView.setOnClickListener { onPopupClick() }
+        }
 
         popupTitleView = titleView
         popupBodyView = bodyView
@@ -2246,6 +2347,15 @@ class BubbleService : Service() {
             }
             "stop_local_music" -> {
                 executeStopLocalMusic(prefix = prefix, speakStep = speakStep)
+            }
+            "next_local_music" -> {
+                executeNextLocalMusic(prefix = prefix, speakStep = speakStep)
+            }
+            "prev_local_music" -> {
+                executePrevLocalMusic(prefix = prefix, speakStep = speakStep)
+            }
+            "check_live_time" -> {
+                executeLiveTimeCheck(prefix = prefix, speakStep = speakStep)
             }
             "play_local_music" -> {
                 val sleepMins = SLEEP_INT_RX.find(d.whenText)?.groupValues?.get(1)?.toIntOrNull() ?: 0

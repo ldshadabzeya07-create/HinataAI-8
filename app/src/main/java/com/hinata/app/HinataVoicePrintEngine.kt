@@ -86,8 +86,66 @@ object HinataVoicePrintEngine {
     @Volatile
     var onWakeTestListener: (() -> Unit)? = null
 
+    @Volatile
+    var liveMicLevel: Int = 0
+        private set
+
+    @Volatile
+    var liveHeardText: String = ""
+        private set
+
+    @Volatile
+    var wakeEngineState: String = "Idle"
+        private set
+
+    @Volatile
+    var wakeEngineError: String = ""
+        private set
+
+    @Volatile
+    private var lastLiveMicNotifyMs: Long = 0L
+
+    @Volatile
+    var onLiveMicListener: (() -> Unit)? = null
+
+    fun updateLiveMicStats(
+        level: Int,
+        heardText: String? = null,
+        engineState: String? = null,
+        errorMsg: String? = null
+    ) {
+        liveMicLevel = level.coerceIn(0, 100)
+        if (!heardText.isNullOrBlank()) {
+            liveHeardText = heardText.trim().take(72)
+        }
+        if (engineState != null) {
+            wakeEngineState = engineState
+        }
+        if (errorMsg != null) {
+            wakeEngineError = errorMsg.trim().take(120)
+        }
+        val now = System.currentTimeMillis()
+        val listener = onLiveMicListener
+        if (listener != null && (now - lastLiveMicNotifyMs >= 95L || !heardText.isNullOrBlank() || errorMsg != null || engineState != null)) {
+            lastLiveMicNotifyMs = now
+            mainHandler.post { try { listener() } catch (_: Exception) {} }
+        }
+    }
+
+    fun setWakeEngineStatus(state: String, errorMsg: String = "") {
+        wakeEngineState = state
+        wakeEngineError = errorMsg.trim().take(120)
+        val listener = onLiveMicListener
+        if (listener != null) {
+            mainHandler.post { try { listener() } catch (_: Exception) {} }
+        }
+    }
+
     fun recordWakeTest(heard: String, score: Float, voiceMatchUsed: Boolean, passed: Boolean) {
         lastHeardPhrase = heard.trim().take(64)
+        if (lastHeardPhrase.isNotEmpty()) {
+            liveHeardText = lastHeardPhrase
+        }
         lastMatchScore = score
         lastVoiceMatchUsed = voiceMatchUsed
         lastMatchPassed = passed
@@ -181,6 +239,10 @@ object HinataVoicePrintEngine {
             put("lastVoiceMatchUsed", lastVoiceMatchUsed)
             put("lastPassed", lastMatchPassed)
             put("lastTestAtMs", lastWakeTestAtMs)
+            put("liveMicLevel", liveMicLevel)
+            put("liveHeardText", liveHeardText.ifEmpty { lastHeardPhrase })
+            put("wakeEngineState", wakeEngineState)
+            put("wakeEngineError", wakeEngineError)
         }
     }
 

@@ -41,6 +41,9 @@ sealed class ParsedCommand {
     object CloseMiniPlayer : ParsedCommand()
     data class PlayLocalMusic(val query: String, val sleepMinutes: Int, val lockScreenOnEnd: Boolean = false) : ParsedCommand()
     object StopLocalMusic : ParsedCommand()
+    object NextLocalMusic : ParsedCommand()
+    object PrevLocalMusic : ParsedCommand()
+    object CheckLiveTime : ParsedCommand()
     object ReturnToHinataApp : ParsedCommand()
     data class ToggleWakeWord(val enable: Boolean) : ParsedCommand()
     data class CameraVisionScan(val question: String) : ParsedCommand()
@@ -268,11 +271,15 @@ object CommandParser {
     private val WAKE_WORD_RX = Regex("(wake\\s*word|hands\\s*free|auto\\s*listen|बिना\\s*टैप|ऑटो\\s*सुन)", RegexOption.IGNORE_CASE)
     private val TURN_OFF_RX = Regex("(off|band|stop|disable|बंद|ऑफ)", RegexOption.IGNORE_CASE)
 
-    private val STOP_MUSIC_RX = Regex("((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग)\\s*(band|stop|off|rok|roko|बंद|रोक|रोको|ऑफ)|(stop|band\\s*karo|band\\s*kar|roko|बंद\\s*करो|रोको)\\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग))", RegexOption.IGNORE_CASE)
+    private val STOP_MUSIC_RX = Regex("((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\\s*(band(?:\\s*kar(?:\\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\\s*कर(?:\\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\\s*kar(?:\\s*do)?)?|rok|roko|पॉज़\\s*करो|पॉज\\s*करो|बंद\\s*कर(?:\\s*दो)?|रोको)\\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग))", RegexOption.IGNORE_CASE)
+    private val GENERIC_STOP_PAUSE_RX = Regex("^(?:hinata\\s*,?\\s*|हिनाता\\s+|हीनता\\s+)?(?:band\\s*kar\\s*do|band\\s*karo|stop|pause\\s*karo|पॉज\\s*करो|पॉज़\\s*करो|बंद\\s*कर\\s*दो|बंद\\s*करो)$", RegexOption.IGNORE_CASE)
+    private val NEXT_SONG_RX = Regex("((dusra|doosra|agla|next|change|badlo|badal|naya|another|दूसरा|अगला|नेक्स्ट|नया)\\s*(?:wala\\s*|वाला\\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\\s+(?:ko|को))?\\s*(change(?:\\s*kar(?:\\s*do|\\s*o)?)?|badlo|badal\\s*do|next|aage|चेंज(?:\\s*करो)?|बदलो|बदल\\s*दो))", RegexOption.IGNORE_CASE)
+    private val PREV_SONG_RX = Regex("((pichla|pichhla|previous|prev|पिछला)\\s*(?:wala\\s*|वाला\\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग))", RegexOption.IGNORE_CASE)
+    private val LIVE_TIME_RX = Regex("(kitna\\s*baj\\s*rah|kya\\s*time|time\\s*kya\\s*hua|samay\\s*kya|what\\s*time\\s*is\\s*it|current\\s*time|abhi\\s*kya\\s*time|कितना\\s*बज\\s*रहा|टाइम\\s*क्या\\s*हुआ|क्या\\s*टाइम|समय\\s*क्या\\s*हुआ)", RegexOption.IGNORE_CASE)
     private val SLEEP_MIN_RX = Regex("(\\d{1,3})\\s*(ghante|ghanta|hour|hours|hr|hrs|घंटे|घंटा|घन्टे|minute|minutes|min|mins|मिनट|मीनिट)", RegexOption.IGNORE_CASE)
-    private val LOCAL_MUSIC_KEYWORD_RX = Regex("(gaana|gana|gaane|song|songs|music|audio|local\\s*music|local\\s*song|mono\\s*music|random\\s*song|random\\s*gaana|sleep\\s*timer|गाना|गाने|गीत|सॉन्ग|म्यूजिक|म्यूज़िक|ऑडियो|रैंडम|लोकल)", RegexOption.IGNORE_CASE)
+    private val LOCAL_MUSIC_KEYWORD_RX = Regex("(gaana|gana|gaane|song|songs|music|audio|local\\s*music|local\\s*song|mono\\s*music|random\\s*song|random\\s*gaana|sleep\\s*timer|गाना|गाने|गीत|सॉन्ग|सॉंग|म्यूजिक|म्यूज़िक|ऑडियो|रैंडम|लोकल)", RegexOption.IGNORE_CASE)
     private val LOCAL_SIGNAL_RX = Regex("(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|phone\\s*mein|phone\\s*me|फोन\\s*में|फ़ोन\\s*में|storage|स्टोरेज|offline|ऑफलाइन|sleep\\s*timer|खुद\\s*बंद|so\\s*jau|सो\\s*जाऊं)", RegexOption.IGNORE_CASE)
-    private val MUSIC_PLAY_VERB_RX = Regex("(lagao|laga|chalao|chala|bajao|baja|play|suno|sunao|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|सुनाओ|सुनो|start)", RegexOption.IGNORE_CASE)
+    private val MUSIC_PLAY_VERB_RX = Regex("(lagao|laga|chalao|chala|bajao|baja|play|suno|sunao|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|सुनाओ|सुनो|start|करो|karo)", RegexOption.IGNORE_CASE)
     private val MINI_WINDOW_RX = Regex("(chhote\\s*window|chhota\\s*window|mini\\s*window|mini\\s*player|floating|small\\s*window|छोटे\\s*विंडो|छोटा\\s*विंडो|मिनी\\s*विंडो)", RegexOption.IGNORE_CASE)
     private val YT_WORD_RX = Regex("(youtube|youtub|utube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\\s*ट्यूब)", RegexOption.IGNORE_CASE)
     private val SPOTIFY_WORD_RX = Regex("(spotify|स्पॉटिफाई|स्पाटिफाई)", RegexOption.IGNORE_CASE)
@@ -280,7 +287,7 @@ object CommandParser {
     private val HALF_HOUR_RX = Regex("(aadha\\s*ghanta|half\\s*hour|आधा\\s*घंटा)", RegexOption.IGNORE_CASE)
     private val EXPLICIT_SLEEP_LOCK_RX = Regex("(sleep\\s*timer|sleep\\s*time|sleep\\s*mode|screen\\s*lock|screen\\s*band|phone\\s*lock|phone\\s*band|so\\s*raha(\\s*hoon|\\s*hu|\\s*hun)?|so\\s*rahi(\\s*hoon|\\s*hu|\\s*hun)?|sone\\s*ja\\s*raha|sone\\s*ja\\s*rahi|good\\s*night|स्लीप\\s*टाइम|स्लीप\\s*टाइमर|स्लीप\\s*मोड|स्क्रीन\\s*लॉक|स्क्रीन\\s*बंद|फोन\\s*लॉक|फोन\\s*बंद|सो\\s*रहा|सोने\\s*जा\\s*रहा|गुड\\s*नाइट)", RegexOption.IGNORE_CASE)
     private val LOCAL_MUSIC_STRIP_EN_RX = Regex("(hinata|heena|mere|liye|for|ek|koi|bhi|random|local|mono|music|song|songs|gaana|gana|gaane|audio|file|files|storage|phone|offline|mein|me|se|ka|ki|ke|ko|pe|par|jo|jakar|jaakar|jake|jaake|lagao|laga|chalao|chala|bajao|baja|play|suno|sunao|start|please|sleep|mode|timer|time|baje|uske|baad|khud|band|ho|jaye|jaaye|kar|karo|do|de|aur|so|jaunga|jaungi|jaao|so\\s*jau|ghante|ghanta|hour|hours|hr|hrs|min|mins|minute|minutes)", RegexOption.IGNORE_CASE)
-    private val LOCAL_MUSIC_STRIP_HI_RX = Regex("(हिनाता|हीनता|मेरे|लिए|एक|कोई|भी|रैंडम|लोकल|मोनो|म्यूजिक|म्यूज़िक|ऑडियो|गाना|गाने|गीत|सॉन्ग|फाइल|फ़ाइल|स्टोरेज|फोन|फ़ोन|ऑफलाइन|में|से|का|की|के|को|पे|पर|जो|जाकर|जाके|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|सुनाओ|सुनो|स्लीप|टाइमर|टाइम|मोड|बजे|उसके|बाद|खुद|बंद|हो|जाए|जाएँ|कर|करो|दो|दे|और|सो|जाऊं|जाऊंगा|जाऊंगी|आधा|घंटा|घंटे|घन्टे|मिनट|मीनिट)")
+    private val LOCAL_MUSIC_STRIP_HI_RX = Regex("(हिनाता|हीनता|मेरे|लिए|एक|कोई|भी|रैंडम|लोकल|मोनो|म्यूजिक|म्यूज़िक|ऑडियो|गाना|गाने|गीत|सॉन्ग|सॉंग|फाइल|फ़ाइल|स्टोरेज|फोन|फ़ोन|ऑफलाइन|में|से|का|की|के|को|पे|पर|जो|जाकर|जाके|लगाओ|लगा|चलाओ|चला|बजाओ|बजा|प्ले|चालू|जरा|अभी|दें|देना|यार|चलो|सुनाओ|सुनो|स्लीप|टाइमर|टाइम|मोड|बजे|उसके|बाद|खुद|बंद|हो|जाए|जाएँ|कर|करो|दो|दे|और|सो|जाऊं|जाऊंगा|जाऊंगी|आधा|घंटा|घंटे|घन्टे|मिनट|मीनिट)")
 
     fun isExplicitSleepLockRequest(raw: String): Boolean = EXPLICIT_SLEEP_LOCK_RX.containsMatchIn(raw)
 
@@ -629,13 +636,37 @@ object CommandParser {
             return ParsedCommand.ToggleWakeWord(!turnOff)
         }
 
+        // Instant Offline Live Clock Check
+        if (LIVE_TIME_RX.containsMatchIn(l) &&
+            !l.contains("alarm") && !l.contains("अलार्म") &&
+            !l.contains("timer") && !l.contains("टाइमर") &&
+            !l.contains("sleep") && !l.contains("स्लीप")
+        ) {
+            return ParsedCommand.CheckLiveTime
+        }
+
         // Local Music + Sleep Timer (auto random song if unnamed, locks screen on timer/playlist end)
         val sleepMatch = SLEEP_MIN_RX.find(l)
         val hasPlayVerb = MUSIC_PLAY_VERB_RX.containsMatchIn(l)
         val hasLocalSignal = LOCAL_SIGNAL_RX.containsMatchIn(l)
-        val isStopMusic = STOP_MUSIC_RX.containsMatchIn(l) && !(hasPlayVerb && (sleepMatch != null || hasLocalSignal))
+        val isStopMusic = (STOP_MUSIC_RX.containsMatchIn(l) ||
+            (HinataMusicPlayer.isPlaying() && GENERIC_STOP_PAUSE_RX.containsMatchIn(l))) &&
+            !(hasPlayVerb && (sleepMatch != null || hasLocalSignal))
         if (isStopMusic) {
             return ParsedCommand.StopLocalMusic
+        }
+
+        val explicitNoYt = !YT_WORD_RX.containsMatchIn(l)
+        val explicitNoSpotify = !SPOTIFY_WORD_RX.containsMatchIn(l)
+        val wantsMiniWindow = MINI_WINDOW_RX.containsMatchIn(l)
+
+        if (explicitNoYt && explicitNoSpotify && !wantsMiniWindow) {
+            if (PREV_SONG_RX.containsMatchIn(l)) {
+                return ParsedCommand.PrevLocalMusic
+            }
+            if (NEXT_SONG_RX.containsMatchIn(l)) {
+                return ParsedCommand.NextLocalMusic
+            }
         }
 
         // Media Play/Pause (checked after StopLocalMusic so "music band karo" stops local music, while "pause karo" / "वीडियो रोको" toggles play/pause)
@@ -644,9 +675,6 @@ object CommandParser {
         }
 
         val wantsMusicKeyword = LOCAL_MUSIC_KEYWORD_RX.containsMatchIn(l)
-        val wantsMiniWindow = MINI_WINDOW_RX.containsMatchIn(l)
-        val explicitNoYt = !YT_WORD_RX.containsMatchIn(l)
-        val explicitNoSpotify = !SPOTIFY_WORD_RX.containsMatchIn(l)
         val hasWordDuration = ONE_HOUR_RX.containsMatchIn(l) || HALF_HOUR_RX.containsMatchIn(l)
         if (explicitNoYt && explicitNoSpotify && !wantsMiniWindow && wantsMusicKeyword &&
             (sleepMatch != null || hasPlayVerb || hasLocalSignal || hasWordDuration)
