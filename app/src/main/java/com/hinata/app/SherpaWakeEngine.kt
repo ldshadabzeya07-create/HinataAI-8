@@ -96,9 +96,13 @@ class SherpaWakeEngine(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Any()
+    private val audioRecordLock = Any()
 
     private var spotter: KeywordSpotter? = null
     private var workerThread: Thread? = null
+
+    @Volatile
+    private var activeAudioRecord: AudioRecord? = null
 
     @Volatile
     private var wakeWordName: String = "Hinata"
@@ -178,7 +182,16 @@ class SherpaWakeEngine(
         synchronized(stateLock) {
             paused = true
             running = false
-            stopWorkerLocked(joinMs = 500L)
+            val arToStop = synchronized(audioRecordLock) { activeAudioRecord }
+            if (arToStop != null) {
+                try {
+                    if (arToStop.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        arToStop.stop()
+                    }
+                } catch (_: Exception) {}
+            }
+            stopWorkerLocked(joinMs = 300L)
+            releaseActiveAudioRecordSafely()
         }
     }
 
@@ -192,13 +205,43 @@ class SherpaWakeEngine(
             released = true
             paused = true
             running = false
-            stopWorkerLocked(joinMs = 500L)
+            val arToStop = synchronized(audioRecordLock) { activeAudioRecord }
+            if (arToStop != null) {
+                try {
+                    if (arToStop.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        arToStop.stop()
+                    }
+                } catch (_: Exception) {}
+            }
+            stopWorkerLocked(joinMs = 300L)
+            releaseActiveAudioRecordSafely()
             try {
                 spotter?.release()
             } catch (_: Exception) {
             } finally {
                 spotter = null
             }
+        }
+    }
+
+    private fun releaseActiveAudioRecordSafely() {
+        synchronized(audioRecordLock) {
+            val ar = activeAudioRecord ?: return
+            activeAudioRecord = null
+            val prevId = activeSessionId
+            activeSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE
+            if (prevId != AudioManager.AUDIO_SESSION_ID_GENERATE) {
+                lastClosedSessionId = prevId
+            }
+            try {
+                if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    ar.stop()
+                }
+            } catch (_: Exception) {}
+            try {
+                ar.release()
+            } catch (_: Exception) {}
+            lastReleasedAtMs = SystemClock.elapsedRealtime()
         }
     }
 
@@ -307,6 +350,14 @@ class SherpaWakeEngine(
             return
         }
 
+        synchronized(audioRecordLock) {
+            if (!running || paused || released) {
+                try { ar.release() } catch (_: Exception) {}
+                return
+            }
+            activeAudioRecord = ar
+        }
+
         var stream: OnlineStream? = null
         var aec: AcousticEchoCanceler? = null
         var ns: NoiseSuppressor? = null
@@ -401,19 +452,7 @@ class SherpaWakeEngine(
             try { stream?.release() } catch (_: Exception) {}
             try { aec?.release() } catch (_: Exception) {}
             try { ns?.release() } catch (_: Exception) {}
-            try {
-                if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                    ar.stop()
-                }
-            } catch (_: Exception) {}
-            try { ar.release() } catch (_: Exception) {}
-
-            val prevId = activeSessionId
-            activeSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE
-            if (prevId != AudioManager.AUDIO_SESSION_ID_GENERATE) {
-                lastClosedSessionId = prevId
-            }
-            lastReleasedAtMs = SystemClock.elapsedRealtime()
+            releaseActiveAudioRecordSafely()
             if (workerThread === Thread.currentThread()) {
                 workerThread = null
             }

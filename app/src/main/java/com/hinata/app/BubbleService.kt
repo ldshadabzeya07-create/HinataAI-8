@@ -889,11 +889,11 @@ class BubbleService : Service() {
 
         val now = SystemClock.elapsedRealtime()
         val kwsReleaseMs = sherpaWakeEngine?.getLastReleasedAtMs() ?: 0L
-        val kwsSettle = if (kwsReleaseMs > 0L) (150L - (now - kwsReleaseMs)).coerceAtLeast(0L) else 0L
+        val kwsSettle = if (kwsReleaseMs > 0L) (450L - (now - kwsReleaseMs)).coerceAtLeast(0L) else 0L
         val srSettle = (220L - (now - lastRecognizerDestroyedAtMs)).coerceAtLeast(0L)
         val ttsSettle = if (wasSpeaking) 140L else 0L
         val handoffSettle = if (tappedInsideHinata) 220L else 0L
-        val settleDelay = max(max(kwsSettle, handoffSettle), max(srSettle, ttsSettle)).coerceIn(0L, 420L)
+        val settleDelay = max(max(kwsSettle, handoffSettle), max(srSettle, ttsSettle)).coerceIn(0L, 650L)
 
         val starter = Runnable {
             pendingCommandDispatchRunnable = null
@@ -915,10 +915,9 @@ class BubbleService : Service() {
         try { sherpaWakeEngine?.pauseForCommand() } catch (_: Exception) {}
         destroyOneShotCommandRecognizer()
         commandStartedAtMs = SystemClock.elapsedRealtime()
-        commandStartedAtMs = SystemClock.elapsedRealtime()
 
         try {
-            val cr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+            val cr = SpeechRecognizer.createSpeechRecognizer(this@BubbleService)
             commandRecognizer = cr
             cr.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
@@ -953,17 +952,18 @@ class BubbleService : Service() {
                     )
                     val isLocaleErr = error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
                         error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-                    val isTransientErr = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                    val isInstantFailureErr = error == SpeechRecognizer.ERROR_AUDIO ||
                         error == SpeechRecognizer.ERROR_CLIENT ||
-                        error == SpeechRecognizer.ERROR_AUDIO ||
-                        error == SpeechRecognizer.ERROR_SERVER ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
                         error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
-                        (error == SpeechRecognizer.ERROR_NO_MATCH && elapsed < 1200L)
+                        error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
-                    if ((isLocaleErr || isTransientErr) && oneShotRetryCount < 2) {
-                        oneShotRetryCount++
+                    if (oneShotRetryCount == 0 && ((elapsed < 1200L && isInstantFailureErr) || isLocaleErr)) {
+                        oneShotRetryCount = 1
                         if (isLocaleErr) oneShotUseFallbackLocale = !oneShotUseFallbackLocale
                         destroyOneShotCommandRecognizer()
+                        showListeningPillNearBubble("Sun rahi hoon...")
                         val retryTask = Runnable {
                             pendingCommandDispatchRunnable = null
                             if (!isServiceDestroyed && state == BubbleVoiceState.COMMAND_LISTENING && captureToken == token) {
@@ -971,22 +971,12 @@ class BubbleService : Service() {
                             }
                         }
                         pendingCommandDispatchRunnable = retryTask
-                        mainHandler.postDelayed(retryTask, 280L)
+                        mainHandler.postDelayed(retryTask, 450L)
                         return
                     }
 
-                    val manualTapAtErr = currentCaptureIsManualTap
                     finishOneShotCommandCapture("")
-                    if (manualTapAtErr) {
-                        val errHint = when (error) {
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission allow karein"
-                            SpeechRecognizer.ERROR_NETWORK,
-                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network ya Offline Speech pack check karein"
-                            else -> "Kuch sunai nahi diya — fir tap karein"
-                        }
-                        showListeningPillNearBubble(errHint)
-                        schedulePopupAutoHide(2100L)
-                    }
+                    showListeningPillNearBubble("Mic Err $error", autoHideMs = 2000L)
                 }
                 override fun onResults(results: Bundle?) {
                     if (state != BubbleVoiceState.COMMAND_LISTENING || commandRecognizer !== cr || captureToken != token) return
@@ -1021,6 +1011,7 @@ class BubbleService : Service() {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             }
+            commandStartedAtMs = SystemClock.elapsedRealtime()
             mainHandler.postDelayed(commandTimeoutRunnable, 10500L)
             cr.startListening(cmdIntent)
         } catch (ex: Exception) {
@@ -1030,9 +1021,10 @@ class BubbleService : Service() {
                 "CMD_INIT_EX",
                 ex.message ?: "Command SpeechRecognizer init failed"
             )
-            if (oneShotRetryCount < 2) {
-                oneShotRetryCount++
+            if (oneShotRetryCount == 0) {
+                oneShotRetryCount = 1
                 destroyOneShotCommandRecognizer()
+                showListeningPillNearBubble("Sun rahi hoon...")
                 val retryTask = Runnable {
                     pendingCommandDispatchRunnable = null
                     if (!isServiceDestroyed && state == BubbleVoiceState.COMMAND_LISTENING && captureToken == token) {
@@ -1040,16 +1032,12 @@ class BubbleService : Service() {
                     }
                 }
                 pendingCommandDispatchRunnable = retryTask
-                mainHandler.postDelayed(retryTask, 280L)
+                mainHandler.postDelayed(retryTask, 450L)
                 return
             }
-            val manualTapAtCatch = currentCaptureIsManualTap
             destroyOneShotCommandRecognizer()
             finishOneShotCommandCapture("")
-            if (manualTapAtCatch) {
-                showListeningPillNearBubble("Mic busy tha — fir tap karein")
-                schedulePopupAutoHide(1900L)
-            }
+            showListeningPillNearBubble("Mic Err -1", autoHideMs = 2000L)
         }
     }
 
