@@ -11,6 +11,7 @@ sealed class ParsedCommand {
         val raw: String
     ) : ParsedCommand()
     data class FocusModeRoutine(val timerSeconds: Int, val raw: String) : ParsedCommand()
+    object MorningBriefRoutine : ParsedCommand()
     data class SetDefaultMorningAlarm(val hour: Int, val minute: Int) : ParsedCommand()
     data class SetUniversalSleepTimer(val minutes: Int) : ParsedCommand()
     object CancelUniversalSleepTimer : ParsedCommand()

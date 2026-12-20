@@ -62,6 +62,37 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         var isAppInForeground: Boolean = false
 
+        @Volatile
+        var isMainActivityForeground: Boolean = false
+
+        @Volatile
+        var lastInAppAudioSessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
+
+        @Volatile
+        var lastHandoffFromMainAtMs: Long = 0L
+
+        @Volatile
+        var isBubbleManualCaptureActive: Boolean = false
+
+        @Volatile
+        private var activeMainRef: java.lang.ref.WeakReference<MainActivity>? = null
+
+        fun notifyBubbleManualCaptureStarted() {
+            isBubbleManualCaptureActive = true
+            val act = activeMainRef?.get() ?: return
+            act.runOnUiThread {
+                act.pauseInAppMicForBubbleTap()
+            }
+        }
+
+        fun notifyBubbleManualCaptureFinished() {
+            isBubbleManualCaptureActive = false
+            val act = activeMainRef?.get() ?: return
+            act.runOnUiThread {
+                act.resumeInAppMicAfterBubbleTap()
+            }
+        }
+
         const val EXTRA_OPEN_DOC_READER = "extra_open_doc_reader"
         const val EXTRA_REQUEST_IMAGES_PERM = "extra_request_images_perm"
 
@@ -219,8 +250,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopNativeMic() {
             runOnUiThread {
+                cancelPendingNativeMicStart()
                 isManualNativeMicActive = false
-                try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
+                if (nativeSpeechRecognizer == null) {
+                    nativeMicSessionId++
+                } else {
+                    try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
+                }
                 scheduleInAppWakeResume(650L)
             }
         }
@@ -251,8 +287,11 @@ class MainActivity : AppCompatActivity() {
                 return false
             }
             runOnUiThread {
+                nativeMicSessionId++
+                cancelPendingNativeMicStart()
+                isManualNativeMicActive = false
                 try { voiceHelper?.stop() } catch (_: Exception) {}
-                try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
+                destroyNativeSpeechRecognizer()
                 if (liveCallHelper == null) {
                     liveCallHelper = HinataLiveCallHelper(this@MainActivity) { state, detail ->
                         val s = JSONObject.quote(state)
@@ -690,6 +729,19 @@ class MainActivity : AppCompatActivity() {
                     HinataRoutines.saveDefaultMorningAlarm(this@MainActivity, parsed.hour, parsed.minute)
                     "Default morning alarm ${HinataRoutines.formatTime12h(parsed.hour, parsed.minute)} save kar diya hai!"
                 }
+                is ParsedCommand.MorningBriefRoutine -> {
+                    HinataRoutines.buildMorningBriefAsync(this@MainActivity) { outcome ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                val t = JSONObject.quote(outcome.title)
+                                val p = JSONObject.quote(outcome.popupText)
+                                val s = JSONObject.quote(outcome.speakText)
+                                webView.evaluateJavascript("window.onHinataRoutineResult && window.onHinataRoutineResult($t, $p, $s);", null)
+                            }
+                        }
+                    }
+                    "__ASYNC__"
+                }
                 is ParsedCommand.FocusModeRoutine -> {
                     val outcome = HinataRoutines.runFocusModeRoutine(
                         context = this@MainActivity,
@@ -699,16 +751,6 @@ class MainActivity : AppCompatActivity() {
                     outcome.speakText
                 }
                 is ParsedCommand.GoodNightRoutine -> {
-                    val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        Manifest.permission.READ_MEDIA_AUDIO
-                    } else {
-                        Manifest.permission.READ_EXTERNAL_STORAGE
-                    }
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) != PackageManager.PERMISSION_GRANTED) {
-                        runOnUiThread {
-                            ActivityCompat.requestPermissions(this@MainActivity, arrayOf(audioPerm), 103)
-                        }
-                    }
                     HinataRoutines.runGoodNightRoutineAsync(
                         context = this@MainActivity,
                         memoryDb = memoryDb,
@@ -716,6 +758,7 @@ class MainActivity : AppCompatActivity() {
                         alarmMinute = parsed.alarmMinute,
                         sleepMinutes = parsed.sleepMinutes,
                         inGame = false,
+                        rawCommand = parsed.raw,
                         onMusicAutoStopped = { stopMsg ->
                             HinataTaskNotifier.notifyTaskCompleted(this@MainActivity, "Good Night Sleep Timer", stopMsg)
                         }
@@ -1873,6 +1916,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun isAppInForeground(): Boolean = isMainActivityForeground && MainActivity.isAppInForeground
+
+        @JavascriptInterface
+        fun notifyAiReplyReady(preview: String) {
+            if (!requireTrusted()) return
+            HinataTaskNotifier.notifyQuietReplyReady(this@MainActivity, preview)
+        }
+
+        @JavascriptInterface
         fun fetchFinanceNewsBriefNow(): Boolean {
             if (!requireTrusted()) return false
             HinataFinanceNewsManager.fetchAndSummarizeBriefAsync(this@MainActivity, forceRefresh = true) { brief ->
@@ -2389,6 +2441,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val inAppWakeHandler = Handler(Looper.getMainLooper())
+    @Volatile private var nativeMicSessionId = 0
     @Volatile private var isManualNativeMicActive = false
     @Volatile private var isInAppWakePausedByUi = false
     @Volatile private var isInAppGateRunning = false
@@ -2396,6 +2449,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var inAppWakeTriggered = false
     @Volatile private var lastInAppAudioReleasedAtMs = 0L
     @Volatile private var lastInAppSrDestroyedAtMs = 0L
+    private var pendingNativeMicRunnable: Runnable? = null
     private var inAppWakeGateThread: Thread? = null
     private var inAppWakeRecognizer: SpeechRecognizer? = null
     private var inAppWakeInlineCmd = ""
@@ -2423,6 +2477,20 @@ class MainActivity : AppCompatActivity() {
             .getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
     }
 
+    private fun destroyNativeSpeechRecognizer() {
+        val sr = nativeSpeechRecognizer ?: return
+        nativeSpeechRecognizer = null
+        try { sr.setRecognitionListener(null) } catch (_: Exception) {}
+        try { sr.cancel() } catch (_: Exception) {}
+        try { sr.destroy() } catch (_: Exception) {}
+        lastInAppSrDestroyedAtMs = SystemClock.elapsedRealtime()
+    }
+
+    private fun cancelPendingNativeMicStart() {
+        pendingNativeMicRunnable?.let { inAppWakeHandler.removeCallbacks(it) }
+        pendingNativeMicRunnable = null
+    }
+
     private fun startNativeMicInternal(requireTrusted: Boolean = false) {
         if (isFinishing || isDestroyed) return
         if (requireTrusted && !isTrustedWebOrigin) return
@@ -2430,84 +2498,143 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
             return
         }
+        cancelPendingNativeMicStart()
+        val sid = ++nativeMicSessionId
+        val wakeWasRunning = inAppWakeRecognizer != null ||
+            isInAppWakeChecking ||
+            isInAppGateRunning ||
+            inAppWakeGateThread != null
+
         isManualNativeMicActive = true
+        destroyNativeSpeechRecognizer()
         stopInAppWakeListener()
         voiceHelper?.stop()
 
         val now = SystemClock.elapsedRealtime()
         val audioSettle = (100L - (now - lastInAppAudioReleasedAtMs)).coerceAtLeast(0L)
         val srSettle = (220L - (now - lastInAppSrDestroyedAtMs)).coerceAtLeast(0L)
-        val waitMs = max(audioSettle, srSettle).coerceIn(0L, 260L)
+        val baseWaitMs = max(audioSettle, srSettle).coerceIn(0L, 260L)
+        // Give Google RecognitionService/AudioFlinger ~150ms to finish tearing down active wake recognizer
+        val waitMs = if (wakeWasRunning) max(baseWaitMs, 150L) else baseWaitMs
 
-        inAppWakeHandler.postDelayed({
-            if (isFinishing || isDestroyed || !isManualNativeMicActive) return@postDelayed
-            try {
-                try {
-                    nativeSpeechRecognizer?.setRecognitionListener(null)
-                    nativeSpeechRecognizer?.destroy()
-                } catch (_: Exception) {}
-                if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
-                    isManualNativeMicActive = false
-                    webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
-                    scheduleInAppWakeResume(900L)
-                    return@postDelayed
-                }
-                nativeSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
-                nativeSpeechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        webView.evaluateJavascript("window.onNativeSpeechReady && window.onNativeSpeechReady()", null)
-                    }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) {
-                        isManualNativeMicActive = false
-                        if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                            HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
-                        }
-                        webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
-                        scheduleInAppWakeResume(800L)
-                    }
-                    override fun onResults(results: Bundle?) {
-                        isManualNativeMicActive = false
-                        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                        val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
-                        val safe = JSONObject.quote(txt)
-                        webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
-                        scheduleInAppWakeResume(950L)
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                        val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
-                        if (txt.isNotEmpty()) {
-                            val safe = JSONObject.quote(txt)
-                            webView.evaluateJavascript("window.onNativeSpeechPartial && window.onNativeSpeechPartial($safe)", null)
-                        }
-                    }
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
-                }
-                nativeSpeechRecognizer?.startListening(intent)
-            } catch (_: Exception) {
+        val startTask = Runnable {
+            pendingNativeMicRunnable = null
+            launchNativeSpeechAttempt(sid, attempt = 0)
+        }
+        pendingNativeMicRunnable = startTask
+        inAppWakeHandler.postDelayed(startTask, waitMs)
+    }
+
+    private fun launchNativeSpeechAttempt(sid: Int, attempt: Int) {
+        if (isFinishing || isDestroyed || !isManualNativeMicActive || sid != nativeMicSessionId) return
+        try {
+            destroyNativeSpeechRecognizer()
+            if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
                 isManualNativeMicActive = false
-                webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
+                webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
                 scheduleInAppWakeResume(900L)
+                return
             }
-        }, waitMs)
+            val sr = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
+            nativeSpeechRecognizer = sr
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (sid != nativeMicSessionId) return
+                    webView.evaluateJavascript("window.onNativeSpeechReady && window.onNativeSpeechReady()", null)
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    if (sid != nativeMicSessionId || !isManualNativeMicActive) return
+                    destroyNativeSpeechRecognizer()
+                    if (attempt == 0 && (
+                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                        )
+                    ) {
+                        val retryTask = Runnable {
+                            pendingNativeMicRunnable = null
+                            launchNativeSpeechAttempt(sid, attempt = 1)
+                        }
+                        pendingNativeMicRunnable = retryTask
+                        inAppWakeHandler.postDelayed(retryTask, 250L)
+                        return
+                    }
+                    isManualNativeMicActive = false
+                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
+                    }
+                    webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
+                    scheduleInAppWakeResume(800L)
+                }
+                override fun onResults(results: Bundle?) {
+                    if (sid != nativeMicSessionId) return
+                    isManualNativeMicActive = false
+                    destroyNativeSpeechRecognizer()
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+                    val safe = JSONObject.quote(txt)
+                    webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
+                    scheduleInAppWakeResume(950L)
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (sid != nativeMicSessionId || !isManualNativeMicActive) return
+                    val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+                    if (txt.isNotEmpty()) {
+                        val safe = JSONObject.quote(txt)
+                        webView.evaluateJavascript("window.onNativeSpeechPartial && window.onNativeSpeechPartial($safe)", null)
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+            }
+            sr.startListening(intent)
+        } catch (_: Exception) {
+            destroyNativeSpeechRecognizer()
+            if (attempt == 0 && isManualNativeMicActive && sid == nativeMicSessionId) {
+                val retryTask = Runnable {
+                    pendingNativeMicRunnable = null
+                    launchNativeSpeechAttempt(sid, attempt = 1)
+                }
+                pendingNativeMicRunnable = retryTask
+                inAppWakeHandler.postDelayed(retryTask, 250L)
+                return
+            }
+            isManualNativeMicActive = false
+            webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
+            scheduleInAppWakeResume(900L)
+        }
+    }
+
+    fun pauseInAppMicForBubbleTap() {
+        nativeMicSessionId++
+        cancelPendingNativeMicStart()
+        stopInAppWakeListener()
+        isManualNativeMicActive = false
+        destroyNativeSpeechRecognizer()
+    }
+
+    fun resumeInAppMicAfterBubbleTap() {
+        if (isMainActivityForeground && !isFinishing && !isDestroyed) {
+            scheduleInAppWakeResume(450L)
+        }
     }
 
     private fun isInAppWakeEligible(): Boolean {
-        if (isFinishing || isDestroyed || !isAppInForeground) return false
+        if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground) return false
+        if (isBubbleManualCaptureActive) return false
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("in_app_wake_enabled", false)) return false
         if (isManualNativeMicActive || isInAppWakePausedByUi) return false
@@ -2613,6 +2740,7 @@ class MainActivity : AppCompatActivity() {
 
             var aec: AcousticEchoCanceler? = null
             var ns: NoiseSuppressor? = null
+            lastInAppAudioSessionId = ar.audioSessionId
             try {
                 if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(ar.audioSessionId)?.apply { enabled = true }
             } catch (_: Exception) {}
@@ -2675,7 +2803,8 @@ class MainActivity : AppCompatActivity() {
                 try { ns?.release() } catch (_: Exception) {}
                 try { if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) ar.stop() } catch (_: Exception) {}
                 try { ar.release() } catch (_: Exception) {}
-                lastInAppAudioReleasedAtMs = SystemClock.elapsedRealtime()
+                lastHandoffFromMainAtMs = SystemClock.elapsedRealtime()
+                lastInAppAudioReleasedAtMs = lastHandoffFromMainAtMs
                 isInAppGateRunning = false
                 if (inAppWakeGateThread === Thread.currentThread()) inAppWakeGateThread = null
             }
@@ -2891,9 +3020,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isAppInForeground = false
+        isMainActivityForeground = false
+        if (activeMainRef?.get() === this) activeMainRef = null
+        lastHandoffFromMainAtMs = SystemClock.elapsedRealtime()
+        nativeMicSessionId++
+        cancelPendingNativeMicStart()
         stopInAppWakeListener()
         inAppWakeHandler.removeCallbacksAndMessages(null)
         isManualNativeMicActive = false
+        destroyNativeSpeechRecognizer()
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")
@@ -3007,7 +3142,23 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isMainActivityForeground = true
         isAppInForeground = true
+        activeMainRef = java.lang.ref.WeakReference(this)
+        HinataTaskNotifier.clearQuietReplyNotification(this)
+        if (!isResumedForNotifier) {
+            isResumedForNotifier = true
+            HinataTaskNotifier.onActivityResumed("MainActivity")
+        } else {
+            HinataTaskNotifier.isMainForeground = true
+        }
+        if (BubbleService.isServiceRunning) {
+            try {
+                startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_PAUSE_WAKE_FOR_APP
+                })
+            } catch (_: Exception) {}
+        }
         HinataFinanceScheduler.ensureScheduled(this)
         if (pendingFinanceBriefForWeb.isNotEmpty() && ::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
             webView.post {
@@ -3021,10 +3172,6 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
-        }
-        if (!isResumedForNotifier) {
-            isResumedForNotifier = true
-            HinataTaskNotifier.onActivityResumed("MainActivity")
         }
         HinataVoicePrintEngine.onWakeTestListener = {
             runOnUiThread {
@@ -3047,13 +3194,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        if (BubbleService.isServiceRunning) {
-            try {
-                startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                    action = BubbleService.ACTION_PAUSE_WAKE_FOR_APP
-                })
-            } catch (_: Exception) {}
-        }
         if (::webView.isInitialized && isUrlTrustedForBridge(webView.url) && HinataMemoryDb.isCreatorUnlocked(this)) {
             webView.post {
                 if (!isFinishing && !isDestroyed) {
@@ -3061,7 +3201,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        scheduleInAppWakeResume(500L)
+        scheduleInAppWakeResume(450L)
     }
 
     @Volatile
@@ -3109,21 +3249,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun stopInAppTtsImmediately() {
+        try { voiceHelper?.stop() } catch (_: Exception) {}
+        try {
+            if (::webView.isInitialized && !isDestroyed && isUrlTrustedForBridge(webView.url)) {
+                webView.evaluateJavascript("window.onHinataHostPause && window.onHinataHostPause();", null)
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun onPause() {
+        isMainActivityForeground = false
         isAppInForeground = false
-        stopInAppWakeListener()
-        if (isManualNativeMicActive) {
-            isManualNativeMicActive = false
-            try { nativeSpeechRecognizer?.cancel() } catch (_: Exception) {}
-            try { nativeSpeechRecognizer?.destroy() } catch (_: Exception) {}
-            nativeSpeechRecognizer = null
-        }
-        HinataVoicePrintEngine.onWakeTestListener = null
-        HinataVoicePrintEngine.onLiveMicListener = null
+        stopInAppTtsImmediately()
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")
+        } else {
+            HinataTaskNotifier.isMainForeground = false
         }
+        nativeMicSessionId++
+        cancelPendingNativeMicStart()
+        stopInAppWakeListener()
+        isManualNativeMicActive = false
+        destroyNativeSpeechRecognizer()
+        isBubbleManualCaptureActive = false
+        lastHandoffFromMainAtMs = SystemClock.elapsedRealtime()
+        HinataVoicePrintEngine.onWakeTestListener = null
+        HinataVoicePrintEngine.onLiveMicListener = null
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         if (BubbleService.isServiceRunning &&
             prefs.getBoolean("floating_bubble_enabled", false) &&
@@ -3136,6 +3289,13 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
         super.onPause()
+    }
+
+    override fun onStop() {
+        isMainActivityForeground = false
+        isAppInForeground = false
+        stopInAppTtsImmediately()
+        super.onStop()
     }
 
 }

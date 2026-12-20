@@ -3,7 +3,11 @@ package com.hinata.app
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executors
 
 data class RoutineOutcome(
@@ -29,8 +33,16 @@ object HinataRoutines {
         "(good\\s*night|गुड\\s*नाइट(\\s*रूटीन)?|sone\\s*ja\\s*raha|sone\\s*ja\\s*rahi|सोने\\s*जा\\s*रहा(\\s*हूं|\\s*हूँ)?|सोने\\s*जा\\s*रही(\\s*हूं|\\s*हूँ)?|night\\s*routine|sleep\\s*routine)",
         RegexOption.IGNORE_CASE
     )
+    private val EXPLICIT_LOCK_ONLY_RX = Regex(
+        "(screen\\s*lock|phone\\s*lock|screen\\s*band|phone\\s*band|lock\\s*kar|स्क्रीन\\s*लॉक|फोन\\s*लॉक|स्क्रीन\\s*बंद|फोन\\s*बंद)",
+        RegexOption.IGNORE_CASE
+    )
+    private val MORNING_BRIEF_REGEX = Regex(
+        "(?:^|\\b)(morning\\s*brief(?:ing)?|subah\\s*k[aei]\\s*brief(?:ing)?|good\\s*morning\\s*brief(?:ing)?|मॉर्निंग\\s*ब्रीफ|सुबह\\s*क[ाेी]\\s*ब्रीफ)(?:\\b|$)",
+        RegexOption.IGNORE_CASE
+    )
     private val FOCUS_MODE_REGEX = Regex(
-        "(focus\\s*mode|study\\s*mode|padhai\\s*mode|पढ़ाई\\s*मोड|फोकस\\s*मोड|स्टडी\\s*मोड)",
+        "(focus\\s*mode|study\\s*mode|padhai\\s*mode|padhai\\s*(?:shuru|start)(?:\\s*karo)?|study\\s*(?:shuru|start)(?:\\s*karo)?|पढ़ाई\\s*(?:मोड|शुरू(?:\\s*करो)?)|फोकस\\s*मोड|स्टडी\\s*(?:मोड|शुरू(?:\\s*करो)?))",
         RegexOption.IGNORE_CASE
     )
     private val DEFAULT_ALARM_SET_REGEX = Regex(
@@ -65,9 +77,13 @@ object HinataRoutines {
             }
         }
 
+        if (MORNING_BRIEF_REGEX.containsMatchIn(l)) {
+            return ParsedCommand.MorningBriefRoutine
+        }
+
         if (GOOD_NIGHT_REGEX.containsMatchIn(l)) {
             val alarmPair = extractAlarmTime(raw, l)
-            val sleepMins = extractMinutes(l, defaultMinutes = 30).coerceIn(1, 240)
+            val sleepMins = extractMinutes(l, defaultMinutes = 15).coerceIn(1, 240)
             return ParsedCommand.GoodNightRoutine(
                 alarmHour = alarmPair?.first,
                 alarmMinute = alarmPair?.second,
@@ -161,44 +177,111 @@ object HinataRoutines {
         return "${h12}:${"%02d".format(minute)} $ampm"
     }
 
+    fun buildMorningBriefAsync(
+        context: Context,
+        onComplete: (RoutineOutcome) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        bgExecutor.execute {
+            val istTz = TimeZone.getTimeZone("Asia/Kolkata")
+            val now = Date()
+            val timeStr = SimpleDateFormat("h:mm a", Locale.ENGLISH).apply { timeZone = istTz }.format(now)
+            val dateStr = SimpleDateFormat("EEEE, d MMM yyyy", Locale.ENGLISH).apply { timeZone = istTz }.format(now)
+            val batt = HinataBatteryMonitor.getBatteryCompactText(appCtx)
+
+            val freshCached = HinataFinanceNewsManager.getCachedHeadlines(appCtx, allowStale = false).take(3)
+            val headlines = if (freshCached.isNotEmpty()) {
+                freshCached
+            } else {
+                HinataFinanceNewsManager.fetchHeadlinesBlocking(appCtx, forceRefresh = false, maxWallMs = 4200L).take(3)
+            }
+            val creator = HinataMemoryDb.isCreatorUnlocked(appCtx)
+            val greet = if (creator) "Good morning LD Sir!" else "Morning Brief ready!"
+
+            val popupText = buildString {
+                append("🕒 $dateStr • $timeStr IST\n")
+                append("🔋 Battery: $batt\n")
+                if (headlines.isNotEmpty()) {
+                    append("📈 Top Finance Updates:\n")
+                    headlines.forEachIndexed { idx, h ->
+                        append("${idx + 1}. ${h.title} (${h.source})\n")
+                    }
+                } else {
+                    append("📈 Finance News: Offline (cached headlines unavailable)")
+                }
+            }.trim()
+
+            val speakText = buildString {
+                append("$greet Abhi IST time $timeStr hai, aur phone ki battery $batt hai. ")
+                if (headlines.isNotEmpty()) {
+                    append("Aaj ki top ${headlines.size} finance headlines: ")
+                    headlines.forEachIndexed { idx, h ->
+                        append("${idx + 1}, ${h.source} ke mutabik ${h.title}. ")
+                    }
+                } else {
+                    append("Abhi live finance headlines offline hain.")
+                }
+            }.trim()
+
+            mainHandler.post {
+                onComplete(
+                    RoutineOutcome(
+                        title = "☀️ Morning Brief",
+                        popupText = popupText,
+                        speakText = speakText
+                    )
+                )
+            }
+        }
+    }
+
     fun runGoodNightRoutineAsync(
         context: Context,
         memoryDb: HinataMemoryDb?,
         alarmHour: Int?,
         alarmMinute: Int?,
-        sleepMinutes: Int = 30,
+        sleepMinutes: Int = 15,
         inGame: Boolean = false,
+        rawCommand: String = "",
         onMusicAutoStopped: ((String) -> Unit)? = null,
         onComplete: (RoutineOutcome) -> Unit
     ) {
         val appCtx = context.applicationContext
         val db = memoryDb ?: HinataMemoryDb(appCtx)
         bgExecutor.execute {
-            // 1. Resolve alarm time (explicit or saved default morning alarm)
             val resolvedAlarm = if (alarmHour != null && alarmMinute != null) {
                 alarmHour.coerceIn(0, 23) to alarmMinute.coerceIn(0, 59)
             } else {
-                getDefaultMorningAlarm(appCtx)
+                null
             }
 
-            // 2. Save today's quick daily journal note in HinataMemoryDb
+            // 1. Save today's quick daily journal note in HinataMemoryDb cleanly
             val journalText = db.buildTodayJournalText()
             db.rememberWithStatus("daily_journal", journalText)
 
-            // 3. Start random local music with explicit Good Night sleep timer (protected by Game Booyah Guard)
+            // 2. If local music IS already playing, set a clean sleep timer (default 15 min, NO forced screen lock unless asked!)
             val mins = sleepMinutes.coerceIn(1, 240)
-            val (musicOk, musicMsg) = HinataMusicPlayer.playLocalMusic(
-                appCtx,
-                query = "",
-                sleepMinutes = mins,
-                lockScreenOnEnd = true,
-                onFinishedCallback = onMusicAutoStopped
-            )
+            val explicitLock = rawCommand.isNotBlank() && EXPLICIT_LOCK_ONLY_RX.containsMatchIn(rawCommand)
+            val timerApplied = if (HinataMusicPlayer.isPlaying()) {
+                HinataMusicPlayer.applySleepTimerToCurrentPlayback(
+                    minutes = mins,
+                    lockScreenOnEnd = explicitLock,
+                    onFinishedCallback = onMusicAutoStopped
+                )
+            } else {
+                false
+            }
+
+            // 3. Confirm tomorrow's Daily Finance Brief time (defaults to 8:30 AM IST)
+            HinataFinanceScheduler.ensureScheduled(appCtx)
+            val briefHour = HinataFinanceScheduler.getHour(appCtx)
+            val briefMin = HinataFinanceScheduler.getMinute(appCtx)
+            val briefTimeStr = formatTime12h(briefHour, briefMin)
+            val briefEnabled = HinataFinanceScheduler.isEnabled(appCtx)
+            val creator = HinataMemoryDb.isCreatorUnlocked(appCtx)
 
             mainHandler.post {
-                // 1b. Schedule alarm cleanly on main thread if configured/requested
                 var alarmNote = ""
-                var askAlarm = false
                 if (resolvedAlarm != null) {
                     val (ah, am) = resolvedAlarm
                     val timeStr = formatTime12h(ah, am)
@@ -232,31 +315,42 @@ object HinataRoutines {
                             alarmNote = "Alarm $timeStr reminder set"
                         }
                     }
-                } else {
-                    askAlarm = true
                 }
 
                 val popupParts = mutableListOf<String>()
+                if (timerApplied) {
+                    popupParts.add("🎵 ${mins}m music sleep timer set${if (explicitLock) " + lock" else ""}")
+                }
+                if (briefEnabled) {
+                    popupParts.add("📈 Tomorrow's $briefTimeStr Finance Brief ready")
+                }
                 if (alarmNote.isNotEmpty()) popupParts.add("⏰ $alarmNote")
-                popupParts.add("📝 Daily note saved")
-                popupParts.add(if (musicOk) "🎵 $musicMsg" else "🎵 $musicMsg")
-                if (askAlarm) popupParts.add("Subah alarm ke liye time bolein")
+                popupParts.add("Good night!")
 
+                val warmLine = if (creator) {
+                    "Good night LD Sir!"
+                } else {
+                    "Good night!"
+                }
                 val speakText = buildString {
-                    append("Good night Sir! ")
-                    if (alarmNote.isNotEmpty()) append("$alarmNote kar diya hai. ")
-                    append("Aaj ka daily note save kar liya hai. ")
-                    if (musicOk) {
-                        append("$mins minute sleep timer ke saath music chalu hai, khatam hote hi screen lock ho jayegi. ")
-                    } else {
-                        append("$musicMsg ")
+                    append(warmLine)
+                    if (timerApplied) {
+                        append(" Aapka music $mins minute baad band ho jayega")
+                        if (explicitLock) append(" aur screen lock ho jayegi")
+                        append(".")
                     }
-                    if (askAlarm) append("Subah ka alarm chahiye to time bata dein.")
+                    if (briefEnabled) {
+                        append(" Kal subah $briefTimeStr ka Finance Brief scheduled hai.")
+                    }
+                    if (alarmNote.isNotEmpty()) {
+                        append(" $alarmNote kar diya hai.")
+                    }
+                    append(" Aaram se so jaiye!")
                 }.trim()
 
                 onComplete(
                     RoutineOutcome(
-                        title = "🌙 Good Night Routine",
+                        title = "🌙 Good Night",
                         popupText = popupParts.joinToString(" • "),
                         speakText = speakText
                     )

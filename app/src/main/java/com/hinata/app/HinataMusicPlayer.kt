@@ -145,6 +145,43 @@ object HinataMusicPlayer {
         handlePlaybackEnded(isTimerExpiry = true)
     }
 
+    private val AUDIO_EXT_RX = Regex("\\.(mp3|m4a|wav|aac|flac|ogg|opus|wma|3gp)$", RegexOption.IGNORE_CASE)
+    private val BITRATE_PAREN_RX = Regex("\\(\\s*(?:\\d{2,4}\\s*k(?:bps)?|mp3|aac|flac|hq|hd)\\s*\\)", RegexOption.IGNORE_CASE)
+    private val BITRATE_BRACKET_RX = Regex("\\[\\s*(?:\\d{2,4}\\s*k(?:bps)?|mp3|aac|flac|hq|hd)\\s*\\]", RegexOption.IGNORE_CASE)
+    private val BITRATE_BARE_RX = Regex("\\b\\d{2,4}\\s*kbps\\b", RegexOption.IGNORE_CASE)
+    private val UNDERSCORE_RX = Regex("_+")
+    private val MULTISPACE_RX = Regex("\\s{2,}")
+
+    fun cleanDisplayTitle(raw: String): String {
+        val cleaned = raw
+            .replace(AUDIO_EXT_RX, "")
+            .replace(BITRATE_PAREN_RX, " ")
+            .replace(BITRATE_BRACKET_RX, " ")
+            .replace(BITRATE_BARE_RX, " ")
+            .replace(UNDERSCORE_RX, " ")
+            .replace(MULTISPACE_RX, " ")
+            .trim(' ', '-', '_', '.')
+        return cleaned.ifEmpty { raw.trim().ifEmpty { "Unknown Song" } }
+    }
+
+    fun applySleepTimerToCurrentPlayback(
+        minutes: Int,
+        lockScreenOnEnd: Boolean = false,
+        onFinishedCallback: ((String) -> Unit)? = null
+    ): Boolean {
+        if (!isPlayingState || minutes <= 0) return false
+        val clampedMins = minutes.coerceIn(1, 240)
+        handler.removeCallbacks(sleepStopRunnable)
+        shouldLockScreenOnEnd = lockScreenOnEnd
+        if (onFinishedCallback != null) {
+            onAutoStopped = onFinishedCallback
+        }
+        val ms = clampedMins * 60_000L
+        sleepDeadlineMs = System.currentTimeMillis() + ms
+        handler.postDelayed(sleepStopRunnable, ms)
+        return true
+    }
+
     fun isActiveGameInForeground(context: Context? = appContext): Boolean {
         val svc = HinataAccessibilityService.instance
         val rootPkg = try { svc?.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
@@ -264,10 +301,12 @@ object HinataMusicPlayer {
         }
         cachedSongs = allSongs
 
-        val cleanQ = query.trim().lowercase()
+        val cleanQ = cleanDisplayTitle(query).lowercase()
         val chosen = if (cleanQ.length >= 2) {
             val matched = allSongs.filter {
-                it.title.lowercase().contains(cleanQ) || it.artist.lowercase().contains(cleanQ)
+                it.title.lowercase().contains(cleanQ) ||
+                    cleanDisplayTitle(it.title).lowercase().contains(cleanQ) ||
+                    it.artist.lowercase().contains(cleanQ)
             }
             if (matched.isNotEmpty()) {
                 val matchedIds = matched.mapTo(HashSet()) { it.id }
@@ -307,7 +346,8 @@ object HinataMusicPlayer {
             }
         }
 
-        val firstTitle = playlist.getOrNull(currentIndex)?.title ?: playlist[0].title
+        val rawFirstTitle = playlist.getOrNull(currentIndex)?.title ?: playlist[0].title
+        val firstTitle = cleanDisplayTitle(rawFirstTitle)
         HinataAudioService.startOrUpdate(appCtx, firstTitle)
         val timerText = if (clampedMins > 0) {
             if (lockScreenOnEnd) " ($clampedMins min sleep lock timer)" else " ($clampedMins min timer)"
@@ -515,7 +555,8 @@ object HinataMusicPlayer {
             return false to "Agla gaana play nahi ho saka — audio file check karein."
         }
 
-        val activeTitle = playlist.getOrNull(currentIndex)?.title ?: pool[targetIndex].title
+        val rawActiveTitle = playlist.getOrNull(currentIndex)?.title ?: pool[targetIndex].title
+        val activeTitle = cleanDisplayTitle(rawActiveTitle)
         HinataAudioService.startOrUpdate(appCtx, activeTitle)
         val dirLabel = if (delta >= 0) "Agla gaana chalu" else "Pichhla gaana chalu"
         return if (pool.size == 1) {

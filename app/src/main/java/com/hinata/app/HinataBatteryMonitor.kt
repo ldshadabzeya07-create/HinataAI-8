@@ -32,6 +32,23 @@ object HinataBatteryMonitor {
         }
     }
 
+    fun getBatteryCompactText(context: Context): String {
+        val batteryStatus = try {
+            context.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Exception) {
+            null
+        } ?: return "Battery unknown"
+        val level = batteryStatus.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = batteryStatus.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val pctText = if (level >= 0 && scale > 0) "${(level * 100) / scale}%" else "unknown"
+        val status = batteryStatus.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        return when (status) {
+            BatteryManager.BATTERY_STATUS_FULL -> "$pctText (Full)"
+            BatteryManager.BATTERY_STATUS_CHARGING -> "$pctText (Charging)"
+            else -> pctText
+        }
+    }
+
     private fun queryStatusBlocking(context: Context): String {
         val batteryStatus = try {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))

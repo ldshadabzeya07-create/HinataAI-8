@@ -13,6 +13,9 @@ object HinataTaskNotifier {
 
     private const val CHANNEL_ID = "hinata_task_done_channel"
     private const val CHANNEL_NAME = "Hinata Task Completed"
+    private const val CHANNEL_QUIET_ID = "hinata_reply_ready_quiet"
+    private const val CHANNEL_QUIET_NAME = "Hinata Replies (Silent)"
+    private const val QUIET_REPLY_NOTIF_ID = 4901
     const val EXTRA_TASK_COMMAND = "extra_task_command"
     const val EXTRA_TASK_RESULT = "extra_task_result"
     const val EXTRA_OPEN_FINANCE_BRIEF = "extra_open_finance_brief"
@@ -43,7 +46,8 @@ object HinataTaskNotifier {
     }
 
     fun isAnyHinataScreenActive(): Boolean {
-        return MainActivity.isAppInForeground ||
+        return MainActivity.isMainActivityForeground ||
+            MainActivity.isAppInForeground ||
             isMainForeground ||
             isCameraVisionForeground ||
             activeHinataActivities.get() > 0
@@ -93,6 +97,52 @@ object HinataTaskNotifier {
                 .build()
 
             nm.notify(id, notif)
+        } catch (_: Exception) {}
+    }
+
+    fun notifyQuietReplyReady(context: Context, replyPreview: String) {
+        if (isAnyHinataScreenActive()) return
+        val preview = replyPreview.trim().ifEmpty { "Tap karke chat mein jawab dekhein." }
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    CHANNEL_QUIET_ID,
+                    CHANNEL_QUIET_NAME,
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Quiet alert when Hinata finishes a reply after you minimize the app."
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val pi = PendingIntent.getActivity(context, QUIET_REPLY_NOTIF_ID, openIntent, flags)
+
+            val notif = NotificationCompat.Builder(context, CHANNEL_QUIET_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setContentTitle("Hinata: Jawab taiyar hai")
+                .setContentText(preview)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+                .setSilent(true)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+
+            nm.notify(QUIET_REPLY_NOTIF_ID, notif)
+        } catch (_: Exception) {}
+    }
+
+    fun clearQuietReplyNotification(context: Context) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(QUIET_REPLY_NOTIF_ID)
         } catch (_: Exception) {}
     }
 }

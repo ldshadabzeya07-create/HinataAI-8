@@ -1661,7 +1661,7 @@
     const testStopAudioBtn = document.getElementById('testStopAudioBtn');
     if (testLocalMusicBtn) testLocalMusicBtn.addEventListener('click', () => {
       const m = window.AndroidBridge?.playLocalMusic ? window.AndroidBridge.playLocalMusic('', 0) : 'Local music sirf Android APK me chalta hai.';
-      showVoiceTestNotice(m);
+      showVoiceTestNotice(cleanMusicTitleDisplay(m) || m);
     });
     if (testSleep10Btn) testSleep10Btn.addEventListener('click', () => {
       const m = window.AndroidBridge?.setUniversalSleepTimer ? window.AndroidBridge.setUniversalSleepTimer(10) : 'Sleep timer sirf Android APK me chalta hai.';
@@ -3642,7 +3642,47 @@
 
     function speakText(text) { return speak(text); }
 
+    function cleanMusicTitleDisplay(raw) {
+      return String(raw || '')
+        .replace(/\.(mp3|m4a|wav|aac|flac|ogg|opus|wma|3gp)\b/gi, '')
+        .replace(/\(\s*(?:\d{2,4}\s*k(?:bps)?|mp3|aac|flac|hq|hd)\s*\)/gi, ' ')
+        .replace(/\[\s*(?:\d{2,4}\s*k(?:bps)?|mp3|aac|flac|hq|hd)\s*\]/gi, ' ')
+        .replace(/\b\d{2,4}\s*kbps\b/gi, ' ')
+        .replace(/_+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[\s\-_.]+|[\s\-_.]+$/g, '');
+    }
+
+    function isHinataAppHidden() {
+      try {
+        if (document.hidden) return true;
+        if (window.AndroidBridge && typeof window.AndroidBridge.isAppInForeground === 'function') {
+          return !window.AndroidBridge.isAppInForeground();
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function stopInAppSpeechOnly() {
+      try { if (window.AndroidBridge && window.AndroidBridge.stopSpeaking) window.AndroidBridge.stopSpeaking(); } catch (e) {}
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
+      if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
+      try { HinataLipSyncEngine.stop(); } catch (e) {}
+      if (isAiSpeaking) {
+        isAiSpeaking = false;
+        setAvatarState('idle');
+      }
+    }
+
+    window.onHinataHostPause = stopInAppSpeechOnly;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopInAppSpeechOnly();
+    });
+    window.addEventListener('pagehide', stopInAppSpeechOnly);
+
     function speak(text, btnEl) {
+      if (isHinataAppHidden()) return;
       if (stageCaption && text && hinataStage3D && hinataStage3D.classList.contains('stage-open')) streamJarvisHudText(text);
       if (!soundOn) return;
       const clean = cleanForSpeech(text);
@@ -5340,13 +5380,28 @@
     checkBirthdayBanner();
 
     const QUIZ_STATE_KEY = 'hinata_quiz_active_v2';
+    const STUDY_HELPER_KEY = 'hinata_study_helper_v1';
     const QUIZ_MAX_AGE_MS = 30 * 60 * 1000;
+    const STUDY_MAX_AGE_MS = 45 * 60 * 1000;
+    function setExplicitStudyMode(enable) {
+      try {
+        if (enable) {
+          localStorage.setItem(STUDY_HELPER_KEY, JSON.stringify({ active: true, ts: Date.now() }));
+        } else {
+          localStorage.removeItem(STUDY_HELPER_KEY);
+        }
+      } catch (e) {}
+    }
     function updateQuizModeFromMessage(msg) {
       const m = String(msg || '').toLowerCase();
       const isCasualOrSwitch = /^(?:hi+|hello+|hey+|namaste|good\s*(?:morning|night|evening|afternoon)|kaise\s*ho|kya\s*haal|chill|chai|music|gaana|news|download|pdf|system|audit|wake)\b/i.test(m.trim());
-      if (isCasualOrSwitch || /quiz\s*(band|stop|khatam|off|chhodo)|padhai\s*(band|stop|chhodo)|क्विज़\s*(बंद|खत्म|छोड़ो)/.test(m)) {
+      if (isCasualOrSwitch || /quiz\s*(band|stop|khatam|off|chhodo)|padhai\s*(band|stop|chhodo)|study\s*(?:mode\s*)?(band|stop|off|khatam)|क्विज़\s*(बंद|खत्म|छोड़ो)|पढ़ाई\s*(बंद|खत्म)/i.test(m)) {
         try { localStorage.removeItem(QUIZ_STATE_KEY); localStorage.removeItem('hinata_quiz_active_v1'); } catch (e) {}
+        setExplicitStudyMode(false);
         return false;
+      }
+      if (/(focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू))/i.test(m)) {
+        setExplicitStudyMode(true);
       }
       if (/(?:start|chalu|shuru|lo|puchho|karwao)\s*(?:a\s*|ek\s*)?(?:quiz|mcq\s*test|practice\s*test)|quiz\s*(?:khelein|start|chalu|lo)|study\s*coach|mcq\s*puchho|टेस्ट\s*लो|क्विज़\s*(?:शुरू|चलाओ|लो)/i.test(m)) {
         try { localStorage.setItem(QUIZ_STATE_KEY, JSON.stringify({ active: true, ts: Date.now() })); } catch (e) {}
@@ -5365,13 +5420,23 @@
     }
 
     function getQuizModePrompt() {
-      let active = false;
+      let quizActive = false;
+      let studyActive = false;
       try {
         const parsed = JSON.parse(localStorage.getItem(QUIZ_STATE_KEY) || 'null');
-        active = !!(parsed && parsed.active && (Date.now() - (parsed.ts || 0)) <= QUIZ_MAX_AGE_MS);
+        quizActive = !!(parsed && parsed.active && (Date.now() - (parsed.ts || 0)) <= QUIZ_MAX_AGE_MS);
       } catch (e) {}
-      if (!active) return '';
-      return ' EXPLICIT QUIZ MODE ACTIVE (user asked for a quiz): Ask ONLY 1 clean MCQ (A/B/C/D) or short question at a time and wait for their answer. Keep tone warm and stress-free. Stop immediately whenever they ask.';
+      try {
+        const parsedStudy = JSON.parse(localStorage.getItem(STUDY_HELPER_KEY) || 'null');
+        studyActive = !!(parsedStudy && parsedStudy.active && (Date.now() - (parsedStudy.ts || 0)) <= STUDY_MAX_AGE_MS);
+      } catch (e) {}
+      if (quizActive) {
+        return ' EXPLICIT QUIZ MODE ACTIVE (user asked for a quiz): Ask ONLY 1 clean MCQ (A/B/C/D) or short question at a time and wait for their answer. Keep tone warm and stress-free. Stop immediately whenever they ask.';
+      }
+      if (studyActive) {
+        return ' EXPLICIT STUDY MODE ACTIVE (user asked to study): Give clear, calm, focused study/board-exam help when they ask academic questions, with zero nagging.';
+      }
+      return '';
     }
 
     const HABIT_KEY = 'hinata_habit_profile_v1';
@@ -6086,11 +6151,18 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     window.onHinataRoutineResult = function(title, popupText, speakText) {
       window.__skipImmediateRoutineSpeak = false;
-      const outText = speakText || popupText || title;
-      if (outText) {
-        addBubble('Hinata', `<strong>${escapeHtml(title || 'Routine')}</strong><br>${escapeHtml(outText)}`);
-        if (stageCaption) stageCaption.textContent = outText;
-        speak(outText);
+      const shownText = String(popupText || speakText || title || '').trim();
+      const spokenText = String(speakText || popupText || title || '').trim();
+      if (shownText) {
+        addBubble('Hinata', `<strong>${escapeHtml(title || 'Routine')}</strong><br>${escapeHtml(shownText).replace(/\n/g, '<br>')}`);
+        if (stageCaption) stageCaption.textContent = shownText.slice(0, 180);
+        if (spokenText) {
+          if (isHinataAppHidden()) {
+            try { window.AndroidBridge?.notifyAiReplyReady?.(spokenText.slice(0, 140)); } catch (e) {}
+          } else {
+            speak(spokenText);
+          }
+        }
       }
       setTimeout(() => closeHinataStage3D(), 2200);
     };
@@ -6105,7 +6177,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const headerTag = '<strong>📈 Hinata Daily Finance Brief</strong><br>';
         addBubble('Hinata', headerTag + formatRichReplyHtml(cleanBrief, []));
         if (stageCaption) stageCaption.textContent = cleanBrief.slice(0, 180);
-        if (autoSpeak && typeof speak === 'function') speak(cleanBrief);
+        if (isHinataAppHidden()) {
+          try { window.AndroidBridge?.notifyAiReplyReady?.(cleanBrief.slice(0, 140)); } catch (e) {}
+        } else if (autoSpeak && typeof speak === 'function') {
+          speak(cleanBrief);
+        }
       } catch (e) {}
     };
 
@@ -6121,7 +6197,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const header = title ? `<strong>${escapeHtml(title)}</strong><br>` : '';
       addBubble('Hinata', `${header}${escapeHtml(msg)}`);
       if (stageCaption) stageCaption.textContent = msg;
-      if (shouldSpeak !== false) speak(msg);
+      if (isHinataAppHidden()) {
+        try { window.AndroidBridge?.notifyAiReplyReady?.(msg.slice(0, 140)); } catch (e) {}
+      } else if (shouldSpeak !== false) {
+        speak(msg);
+      }
       setTimeout(() => closeHinataStage3D(), 2200);
     };
 
@@ -6133,7 +6213,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
-        /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|पढ़ाई\s*मोड|फोकस\s*मोड|स्टडी\s*मोड|default\s*(morning\s*)?alarm)/i.test(l) ||
+        /(?:^|\b)(morning\s*brief(?:ing)?|subah\s*k[aei]\s*brief(?:ing)?|good\s*morning\s*brief(?:ing)?|मॉर्निंग\s*ब्रीफ|सुबह\s*क[ाेी]\s*ब्रीफ)(?:\b|$)/i.test(l) ||
+        /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू)|default\s*(morning\s*)?alarm)/i.test(l) ||
         /(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l) ||
         /(?:(?:download|downloading)\s*link|direct\s*(?:download|link)|(?:pdf|vrm|zip|epub|apk)\s*(?:download|link|chahiye|bhejo|do|de\s*do|nikalo|dhundho|find|search)|\.(?:pdf|vrm|zip|epub|apk)\b|पीडीएफ\s*(?:डाउनलोड|लिंक|चाहिए|भेजो|दो)|डाउनलोड\s*लिंक)/i.test(l) ||
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
@@ -6159,8 +6240,24 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.AndroidBridge.setFullVolume();
       }
 
-      // 0. Fast Local Routine Engine (Good Night / Focus Mode / Default Morning Alarm)
-      if (/(good\s*night|गुड\s*नाइट|sone\s*ja\s*rah|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|पढ़ाई\s*मोड|फोकस\s*मोड|स्टडी\s*मोड|default\s*(morning\s*)?alarm|morning\s*alarm\s*default)/i.test(l)) {
+      // 0. Fast Local Routine Engine (Morning Brief / Good Night / Study & Focus Mode / Default Morning Alarm)
+      if (/(?:^|\b)(morning\s*brief(?:ing)?|subah\s*k[aei]\s*brief(?:ing)?|good\s*morning\s*brief(?:ing)?|मॉर्निंग\s*ब्रीफ|सुबह\s*क[ाेी]\s*ब्रीफ)(?:\b|$)/i.test(l)) {
+        if (window.AndroidBridge && typeof window.AndroidBridge.runLocalRoutine === 'function') {
+          const briefOut = window.AndroidBridge.runLocalRoutine(normRaw);
+          if (briefOut === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            return true;
+          }
+          if (briefOut) {
+            addBubble('Hinata', `<strong>☀️ Morning Brief</strong><br>${escapeHtml(briefOut).replace(/\n/g, '<br>')}`);
+            return true;
+          }
+        }
+      }
+      if (/(good\s*night|गुड\s*नाइट|sone\s*ja\s*rah|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू)|default\s*(morning\s*)?alarm|morning\s*alarm\s*default)/i.test(l)) {
+        const isStudyActivate = /(focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू))/i.test(l);
+        if (isStudyActivate) setExplicitStudyMode(true);
+        else setExplicitStudyMode(false);
         if (window.AndroidBridge && typeof window.AndroidBridge.runLocalRoutine === 'function') {
           const routineOut = window.AndroidBridge.runLocalRoutine(normRaw);
           if (routineOut === '__ASYNC__') {
@@ -6651,9 +6748,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'next_local_music') {
+        window.__skipImmediateRoutineSpeak = true;
         if (window.AndroidBridge && typeof window.AndroidBridge.nextLocalMusic === 'function') {
-          const nextMsg = window.AndroidBridge.nextLocalMusic();
-          addBubble('Hinata', `${prefix}${escapeHtml(nextMsg || 'Agla gaana chala diya!')}`);
+          const nextMsg = cleanMusicTitleDisplay(window.AndroidBridge.nextLocalMusic() || 'Agla gaana chala diya!');
+          addBubble('Hinata', `${prefix}${escapeHtml(nextMsg)}`);
         } else {
           addBubble('Hinata', `${prefix}Local music skip sirf Android APK mein chalta hai.`);
         }
@@ -6661,9 +6759,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'prev_local_music') {
+        window.__skipImmediateRoutineSpeak = true;
         if (window.AndroidBridge && typeof window.AndroidBridge.prevLocalMusic === 'function') {
-          const prevMsg = window.AndroidBridge.prevLocalMusic();
-          addBubble('Hinata', `${prefix}${escapeHtml(prevMsg || 'Pichhla gaana chala diya!')}`);
+          const prevMsg = cleanMusicTitleDisplay(window.AndroidBridge.prevLocalMusic() || 'Pichhla gaana chala diya!');
+          addBubble('Hinata', `${prefix}${escapeHtml(prevMsg)}`);
         } else {
           addBubble('Hinata', `${prefix}Local music skip sirf Android APK mein chalta hai.`);
         }
@@ -6688,13 +6787,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'local_music') {
+        window.__skipImmediateRoutineSpeak = true;
         const wantsExplicitSleepLock = /(sleep\s*timer|sleep\s*time|sleep\s*mode|screen\s*lock|screen\s*band|phone\s*lock|phone\s*band|so\s*raha|so\s*rahi|sone\s*ja|good\s*night|स्लीप\s*टाइम|स्लीप\s*टाइमर|स्लीप\s*मोड|स्क्रीन\s*लॉक|स्क्रीन\s*बंद|फोन\s*लॉक|फोन\s*बंद|सो\s*रहा|सोने\s*जा|गुड\s*नाइट)/i.test(l);
         if (window.AndroidBridge && typeof window.AndroidBridge.playLocalMusicWithOptions === 'function') {
-          const playMsg = window.AndroidBridge.playLocalMusicWithOptions(cleanQuery || '', sleepMinutes || 0, wantsExplicitSleepLock);
-          addBubble('Hinata', `${prefix}${escapeHtml(playMsg || 'Local music chala rahi hoon!')}`);
+          const playMsg = cleanMusicTitleDisplay(window.AndroidBridge.playLocalMusicWithOptions(cleanQuery || '', sleepMinutes || 0, wantsExplicitSleepLock) || 'Local music chala rahi hoon!');
+          addBubble('Hinata', `${prefix}${escapeHtml(playMsg)}`);
         } else if (window.AndroidBridge && typeof window.AndroidBridge.playLocalMusic === 'function') {
-          const playMsg = window.AndroidBridge.playLocalMusic(cleanQuery || '', sleepMinutes || 0);
-          addBubble('Hinata', `${prefix}${escapeHtml(playMsg || 'Local music chala rahi hoon!')}`);
+          const playMsg = cleanMusicTitleDisplay(window.AndroidBridge.playLocalMusic(cleanQuery || '', sleepMinutes || 0) || 'Local music chala rahi hoon!');
+          addBubble('Hinata', `${prefix}${escapeHtml(playMsg)}`);
         } else {
           addBubble('Hinata', `${prefix}Phone ke local songs sirf Android APK mein chalte hain.`);
         }
@@ -6927,6 +7027,29 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             isPrivate: false
           });
           renderMemoryUI();
+        } else if (ownerUnlocked && !isScreenReadCommand(clean) && clean.length >= 10 && clean.length <= 220) {
+          try {
+            let autoCat = null;
+            let autoImp = 3;
+            if (/(?:mujhe|muje|i)\s+(?:bahut\s+)?(?:pasand\s+hai|love|like|fav(?:ou?rite)?|nafrat|nahi\s*pasand|dislike)|mera\s+fav(?:ou?rite)?\s+.+/i.test(clean)) {
+              autoCat = 'PEOPLE_PREF';
+            } else if (/(?:mera|meri|mere|my)\s+(?:board\s*)?(?:exam|paper|pariksha|birthday|bday|janamdin|deadline|interview|test)\b.*(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|kal|parso|next)/i.test(clean)) {
+              autoCat = 'IMPORTANT_DATE';
+              autoImp = 5;
+            } else if (/(?:mera\s+(?:naam|goal|target|dream|plan|business|kaam)\s+.+\bhai|main\s+[a-z\u0900-\u097F\s]{2,25}\s+me[in]*\s+rehta|i\s+(?:live\s+in|am\s+from|want\s+to\s+become)\s+.+)/i.test(clean)) {
+              autoCat = 'PERSONAL_FACT';
+            }
+            if (autoCat) {
+              HinataMemoryClient.save({
+                category: autoCat,
+                title: clean.slice(0, 48),
+                content: clean,
+                keywords: 'creator auto memory',
+                importance: autoImp,
+                isPrivate: false
+              });
+            }
+          } catch (e) {}
         }
         const clkNow = getLiveClockInfo();
         const memMaxChars = ownerUnlocked ? 1800 : 900;
@@ -7291,11 +7414,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               });
               setAvatarState('idle');
               voiceStatus.textContent = `${model} • ${(out.latencyMs / 1000).toFixed(1)}s`;
-              setTimeout(() => {
+              if (isHinataAppHidden()) {
                 try {
-                  if (myRunId === activeChatRunId && typeof speak === 'function') speak(cleanReplyText);
+                  if (window.AndroidBridge && typeof window.AndroidBridge.notifyAiReplyReady === 'function') {
+                    const preview = (cleanForSpeech(cleanReplyText) || cleanReplyText).slice(0, 140);
+                    window.AndroidBridge.notifyAiReplyReady(preview);
+                  }
                 } catch (e) {}
-              }, 0);
+              } else {
+                setTimeout(() => {
+                  try {
+                    if (myRunId === activeChatRunId && typeof speak === 'function') speak(cleanReplyText);
+                  } catch (e) {}
+                }, 0);
+              }
               return;
             }
 
