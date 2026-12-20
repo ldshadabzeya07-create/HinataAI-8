@@ -684,7 +684,7 @@
               <div class="min-w-0 pr-2">
                 <div class="flex items-center gap-2">
                   <span class="text-[14px] font-medium">Hands-Free Wake Word</span>
-                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Speech Ready</span>
+                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Sherpa KWS</span>
                 </div>
                 <div id="wakeWordSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">OFF by default — mic stays off until tapped</div>
               </div>
@@ -737,7 +737,7 @@
                 </div>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[var(--text-secondary)]">3. Speech Wake Engine:</span>
+                <span class="text-[var(--text-secondary)]">3. Sherpa KWS Engine:</span>
                 <span id="liveWakeEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF</span>
               </div>
               <div id="diagWakeErrorText" class="hidden px-2.5 py-1.5 rounded-lg bg-[#D94B4B]/12 border border-[#D94B4B]/35 text-[11px] text-[#FCA5A5] break-words"></div>
@@ -7680,10 +7680,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     function syncVoiceMatchUI(st) {
       if (!st) return;
       if (offlineEngineBadge) {
-        const speechOk = (st.speechAvailable ?? st.ready ?? true);
-        if (speechOk) {
-          offlineEngineBadge.textContent = 'Speech Ready';
+        const kwsOk = (st.kwsAssetsReady ?? st.ready ?? false);
+        const speechOk = (st.speechAvailable ?? true);
+        if (kwsOk) {
+          offlineEngineBadge.textContent = 'Sherpa-ONNX KWS ✓';
           offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+        } else if (speechOk) {
+          offlineEngineBadge.textContent = 'KWS Model Pending';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FCD34D] text-[10px] font-medium';
         } else {
           offlineEngineBadge.textContent = 'Unavailable';
           offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
@@ -7758,8 +7762,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           liveBadge.textContent = wState.startsWith('Paused') ? wState : 'Error';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         } else if (st.ready && st.wakeEnabled) {
-          if (wState === 'Listening' || wState === 'Standby (Quiet)') {
-            liveBadge.textContent = (wState === 'Listening') ? 'Listening ✓' : 'Quiet Standby ✓';
+          if (wState === 'Listening' || wState === 'Standby (Silent KWS)' || wState === 'Standby (Quiet)') {
+            liveBadge.textContent = (wState === 'Listening') ? 'Listening ✓' : 'Silent KWS ✓';
             liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
           } else {
             liveBadge.textContent = wState || 'Ready ✓';
@@ -7814,7 +7818,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (errMsg) {
           wakeErrEl.textContent = 'Engine Error: ' + errMsg;
           wakeErrEl.classList.remove('hidden');
-        } else if (engineState === 'Listening' || engineState === 'Standby (Quiet)') {
+        } else if (engineState === 'Listening' || engineState === 'Standby (Silent KWS)' || engineState === 'Standby (Quiet)') {
           wakeErrEl.classList.add('hidden');
         }
       }
@@ -7825,8 +7829,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         } else if (engineState === 'Listening') {
           liveBadge.textContent = 'Listening ✓';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
-        } else if (engineState === 'Standby (Quiet)') {
-          liveBadge.textContent = 'Quiet Standby ✓';
+        } else if (engineState === 'Standby (Silent KWS)' || engineState === 'Standby (Quiet)') {
+          liveBadge.textContent = 'Silent KWS ✓';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
         }
       }

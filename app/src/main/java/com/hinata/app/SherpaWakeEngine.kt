@@ -1,0 +1,455 @@
+package com.hinata.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * 100% silent, offline always-on Keyword Spotter powered by Sherpa-ONNX KWS + AudioRecord.
+ * Reads 16kHz mono PCM in 100ms chunks with zero SpeechRecognizer start/stop beeps,
+ * and completely stops & releases AudioRecord before invoking onWakeDetected.
+ */
+class SherpaWakeEngine(
+    context: Context,
+    private val onWakeDetected: (detectedName: String) -> Unit,
+    private val onErrorOrBlocked: ((reason: String, isOsZeroBlock: Boolean) -> Unit)? = null
+) {
+    companion object {
+        private const val SAMPLE_RATE = 16000
+        private const val FRAME_SAMPLES = 1600 // 100ms at 16kHz
+        private const val KWS_ASSET_DIR = "kws"
+        private val REQUIRED_ASSETS = listOf(
+            "encoder.int8.onnx",
+            "decoder.onnx",
+            "joiner.int8.onnx",
+            "tokens.txt",
+            "keywords.txt"
+        )
+        private val NORM_RX = Regex("[\\s._\\-]+")
+
+        fun areModelAssetsPresent(context: Context): Boolean {
+            return try {
+                val files = context.applicationContext.assets.list(KWS_ASSET_DIR)?.toSet() ?: return false
+                REQUIRED_ASSETS.all { it in files }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun normalizeWakeKey(raw: String): String {
+            return raw.trim()
+                .removePrefix("@")
+                .lowercase(Locale.ROOT)
+                .replace(NORM_RX, "")
+        }
+
+        fun matchesSelectedWakeWord(detectedTag: String, selectedWakeName: String): Boolean {
+            val tag = normalizeWakeKey(detectedTag)
+            if (tag.isEmpty()) return false
+            // Always accept HINATA as reliable fallback wake name
+            if (tag == "hinata") return true
+
+            val target = normalizeWakeKey(selectedWakeName).ifEmpty { "hinata" }
+            val expectedTag = when {
+                target == "ld" || target in setOf("eldi", "aldi", "eld", "led", "ldee") -> "ld"
+                target.contains("jarvis") -> "jarvis"
+                target.contains("lucy") -> "lucy"
+                target.contains("mary") -> "mary"
+                target.contains("hinata") -> "hinata"
+                else -> target
+            }
+            return tag == expectedTag
+        }
+
+        fun displayNameForTag(tag: String, selectedWakeName: String): String {
+            val norm = normalizeWakeKey(tag)
+            return when (norm) {
+                "ld" -> "LD"
+                "jarvis" -> "Jarvis"
+                "lucy" -> "Lucy"
+                "mary" -> "Mary"
+                "hinata" -> "Hinata"
+                else -> selectedWakeName.ifBlank { "Hinata" }
+            }
+        }
+    }
+
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val stateLock = Any()
+
+    private var spotter: KeywordSpotter? = null
+    private var workerThread: Thread? = null
+
+    @Volatile
+    private var wakeWordName: String = "Hinata"
+
+    @Volatile
+    private var running: Boolean = false
+
+    @Volatile
+    private var paused: Boolean = false
+
+    @Volatile
+    private var released: Boolean = false
+
+    @Volatile
+    private var activeSessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
+
+    @Volatile
+    private var lastClosedSessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
+
+    @Volatile
+    private var lastReleasedAtMs: Long = 0L
+
+    @Volatile
+    private var lastInitError: String = ""
+
+    fun updateWakeWordName(name: String) {
+        wakeWordName = name.trim().ifEmpty { "Hinata" }.take(28)
+    }
+
+    fun isActivelyListening(): Boolean = running && !paused && !released
+
+    fun getActiveAudioSessionId(): Int = activeSessionId
+
+    fun getLastClosedAudioSessionId(): Int = lastClosedSessionId
+
+    fun getLastReleasedAtMs(): Long = lastReleasedAtMs
+
+    fun getLastError(): String = lastInitError
+
+    fun start(currentWakeName: String? = null): Boolean {
+        if (!currentWakeName.isNullOrBlank()) {
+            updateWakeWordName(currentWakeName)
+        }
+        synchronized(stateLock) {
+            if (released) return false
+            if (running && !paused && workerThread?.isAlive == true) {
+                return true
+            }
+            if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                lastInitError = "Microphone permission missing"
+                HinataVoicePrintEngine.setWakeEngineStatus("Permission Needed", "Microphone permission allow karein")
+                return false
+            }
+            if (!areModelAssetsPresent(appContext)) {
+                lastInitError = "KWS model assets missing in APK"
+                HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "ASSETS_MISSING", "assets/kws/* files not bundled")
+                HinataVoicePrintEngine.setWakeEngineStatus("Unavailable", "KWS model files missing")
+                return false
+            }
+            stopWorkerLocked(joinMs = 450L)
+            paused = false
+            running = true
+            lastInitError = ""
+
+            val t = Thread({
+                runKwsLoop()
+            }, "Hinata-SherpaKWS").apply {
+                isDaemon = true
+            }
+            workerThread = t
+            t.start()
+            return true
+        }
+    }
+
+    fun pauseForCommand() {
+        synchronized(stateLock) {
+            paused = true
+            running = false
+            stopWorkerLocked(joinMs = 500L)
+        }
+    }
+
+    fun resumeAfterCommand(currentWakeName: String? = null): Boolean {
+        if (released) return false
+        return start(currentWakeName)
+    }
+
+    fun release() {
+        synchronized(stateLock) {
+            released = true
+            paused = true
+            running = false
+            stopWorkerLocked(joinMs = 500L)
+            try {
+                spotter?.release()
+            } catch (_: Exception) {
+            } finally {
+                spotter = null
+            }
+        }
+    }
+
+    private fun stopWorkerLocked(joinMs: Long) {
+        val t = workerThread
+        workerThread = null
+        if (t != null && t.isAlive && Thread.currentThread() !== t) {
+            try {
+                t.interrupt()
+            } catch (_: Exception) {
+            }
+            try {
+                t.join(joinMs)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun ensureSpotterInitialized(): KeywordSpotter? {
+        spotter?.let { return it }
+        return try {
+            val config = KeywordSpotterConfig(
+                featConfig = FeatureConfig(
+                    sampleRate = SAMPLE_RATE,
+                    featureDim = 80
+                ),
+                modelConfig = OnlineModelConfig(
+                    transducer = OnlineTransducerModelConfig(
+                        encoder = "$KWS_ASSET_DIR/encoder.int8.onnx",
+                        decoder = "$KWS_ASSET_DIR/decoder.onnx",
+                        joiner = "$KWS_ASSET_DIR/joiner.int8.onnx"
+                    ),
+                    tokens = "$KWS_ASSET_DIR/tokens.txt",
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu"
+                ),
+                keywordsFile = "$KWS_ASSET_DIR/keywords.txt"
+            )
+            val created = KeywordSpotter(assetManager = appContext.assets, config = config)
+            synchronized(stateLock) {
+                if (released) {
+                    try { created.release() } catch (_: Exception) {}
+                    return null
+                }
+                spotter = created
+            }
+            created
+        } catch (t: Throwable) {
+            val msg = t.message ?: t.javaClass.simpleName
+            lastInitError = msg
+            HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "INIT_ERR", msg)
+            HinataVoicePrintEngine.setWakeEngineStatus("Error", "Sherpa KWS init failed: $msg")
+            mainHandler.post {
+                onErrorOrBlocked?.invoke(msg, false)
+            }
+            null
+        }
+    }
+
+    private fun openAudioRecord(): AudioRecord? {
+        val minBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(FRAME_SAMPLES * 2)
+        val bufBytes = max(minBuf, FRAME_SAMPLES * 2 * 4)
+        val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+        for (src in sources) {
+            try {
+                val ar = AudioRecord(
+                    src,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufBytes
+                )
+                if (ar.state == AudioRecord.STATE_INITIALIZED) {
+                    return ar
+                }
+                try { ar.release() } catch (_: Exception) {}
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    private fun runKwsLoop() {
+        val kws = ensureSpotterInitialized()
+        if (kws == null) {
+            running = false
+            return
+        }
+
+        val ar = openAudioRecord()
+        if (ar == null) {
+            running = false
+            lastInitError = "AudioRecord unavailable"
+            HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "MIC_OPEN_FAIL", "Could not open AudioRecord")
+            HinataVoicePrintEngine.setWakeEngineStatus("Error", "Mic busy ya OS restriction")
+            mainHandler.post {
+                onErrorOrBlocked?.invoke("Mic unavailable", false)
+            }
+            return
+        }
+
+        var stream: OnlineStream? = null
+        var aec: AcousticEchoCanceler? = null
+        var ns: NoiseSuppressor? = null
+        var detectedWakeTag: String? = null
+        var osZeroBlocked = false
+        var readErrorReason: String? = null
+
+        try {
+            activeSessionId = ar.audioSessionId
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(ar.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (_: Exception) {}
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = NoiseSuppressor.create(ar.audioSessionId)?.apply { enabled = true }
+                }
+            } catch (_: Exception) {}
+
+            stream = kws.createStream()
+            ar.startRecording()
+            if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("AudioRecord state=${ar.recordingState}")
+            }
+
+            HinataVoicePrintEngine.setWakeEngineStatus("Standby (Silent KWS)", "")
+
+            val shortBuf = ShortArray(FRAME_SAMPLES)
+            var frameCount = 0
+            var zeroFrames = 0
+
+            while (running && !paused && !released && !Thread.currentThread().isInterrupted) {
+                val n = ar.read(shortBuf, 0, FRAME_SAMPLES)
+                if (n < 0) {
+                    readErrorReason = "AudioRecord read error ($n)"
+                    break
+                }
+                if (n == 0) continue
+
+                frameCount++
+                var peak = 0
+                var sumSq = 0.0
+                val floatSamples = FloatArray(n)
+                for (i in 0 until n) {
+                    val s = shortBuf[i].toInt()
+                    val a = if (s < 0) -s else s
+                    if (a > peak) peak = a
+                    sumSq += s.toDouble() * s.toDouble()
+                    floatSamples[i] = shortBuf[i] / 32768.0f
+                }
+
+                if (peak == 0) {
+                    zeroFrames++
+                    if (zeroFrames >= 50) {
+                        osZeroBlocked = true
+                        HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "OS_ZERO_MIC", "AudioRecord fed 50 consecutive zero frames")
+                        break
+                    }
+                    continue
+                } else {
+                    zeroFrames = 0
+                }
+
+                if (frameCount % 3 == 0) {
+                    val rms = sqrt(sumSq / n).toFloat()
+                    val pct = ((rms / 2600f) * 100f).toInt().coerceIn(0, 100)
+                    HinataVoicePrintEngine.updateLiveMicStats(level = pct, engineState = "Standby (Silent KWS)")
+                }
+
+                stream.acceptWaveform(floatSamples, SAMPLE_RATE)
+                while (kws.isReady(stream)) {
+                    kws.decode(stream)
+                }
+
+                val kw = kws.getResult(stream).keyword.trim()
+                if (kw.isNotEmpty()) {
+                    kws.reset(stream)
+                    if (matchesSelectedWakeWord(kw, wakeWordName)) {
+                        detectedWakeTag = kw
+                        break
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+            if (running && !paused && !released) {
+                readErrorReason = ex.message ?: "Sherpa KWS loop error"
+                HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "LOOP_ERR", readErrorReason ?: "unknown")
+            }
+        } finally {
+            running = false
+            try { stream?.release() } catch (_: Exception) {}
+            try { aec?.release() } catch (_: Exception) {}
+            try { ns?.release() } catch (_: Exception) {}
+            try {
+                if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    ar.stop()
+                }
+            } catch (_: Exception) {}
+            try { ar.release() } catch (_: Exception) {}
+
+            val prevId = activeSessionId
+            activeSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE
+            if (prevId != AudioManager.AUDIO_SESSION_ID_GENERATE) {
+                lastClosedSessionId = prevId
+            }
+            lastReleasedAtMs = SystemClock.elapsedRealtime()
+            if (workerThread === Thread.currentThread()) {
+                workerThread = null
+            }
+        }
+
+        val wakeHit = detectedWakeTag
+        if (wakeHit != null && !paused && !released) {
+            val friendlyName = displayNameForTag(wakeHit, wakeWordName)
+            HinataVoicePrintEngine.recordWakeTest(
+                heard = friendlyName,
+                score = 1.0f,
+                voiceMatchUsed = false,
+                passed = true
+            )
+            mainHandler.post {
+                onWakeDetected(friendlyName)
+            }
+            return
+        }
+
+        if (osZeroBlocked && !paused && !released) {
+            HinataVoicePrintEngine.setWakeEngineStatus(
+                "Paused (OS Mic Block)",
+                "Android ne background mic silence kiya — Bubble OFF/ON karein"
+            )
+            mainHandler.post {
+                onErrorOrBlocked?.invoke("OS blocked background mic", true)
+            }
+            return
+        }
+
+        if (readErrorReason != null && !paused && !released) {
+            HinataVoicePrintEngine.setWakeEngineStatus("Retrying", readErrorReason)
+            mainHandler.post {
+                onErrorOrBlocked?.invoke(readErrorReason, false)
+            }
+        }
+    }
+}

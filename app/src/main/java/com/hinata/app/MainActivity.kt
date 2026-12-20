@@ -2017,8 +2017,8 @@ class MainActivity : AppCompatActivity() {
                 val dbStats = db.getHealthStatsJson()
 
                 val pkgInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
-                val appVerName = pkgInfo?.versionName ?: "44.0"
-                val appVerCode = if (pkgInfo == null) 44L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                val appVerName = pkgInfo?.versionName ?: "49.0"
+                val appVerCode = if (pkgInfo == null) 49L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
 
                 val apiKeyPresent = !prefs.getString("gemini_api_key", "")?.trim().isNullOrEmpty()
                 val micOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -2150,15 +2150,21 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // Overlay & Wake Word
+                val kwsAssetsOk = SherpaWakeEngine.areModelAssetsPresent(this@MainActivity)
                 if (overlayOk) {
                     workingOk.put("Floating Overlay permission granted (bubble running: ${if (bubbleEnabled && BubbleService.isServiceRunning) "YES" else "NO"})")
                 } else {
                     suggestions.put("Display Over Other Apps is OFF (needed only if you use Floating Bubble).")
                 }
+                workingOk.put("Wake Engine: Sherpa-ONNX KWS (Silent Offline) | Assets: ${if (kwsAssetsOk) "Bundled ✓" else "Missing ✗"} | Wake name: \"$wakeName\" (Bubble Wake: ${if (bubbleWakeEnabled) "ON" else "OFF"}, In-App Wake: ${if (inAppWakeEnabled) "ON" else "OFF"})")
+                if (!kwsAssetsOk) {
+                    issues.put("Sherpa-ONNX KWS model files are not bundled in assets/kws/")
+                    suggestions.put("Rebuild APK via GitHub Actions so Sherpa-ONNX KWS model files and AAR are bundled cleanly.")
+                }
                 if (speechAvail) {
-                    workingOk.put("SpeechRecognizer available | Wake name: \"$wakeName\" (Bubble Wake: ${if (bubbleWakeEnabled) "ON" else "OFF"}, In-App Wake: ${if (inAppWakeEnabled) "ON" else "OFF"})")
+                    workingOk.put("Single-shot Command SpeechRecognizer available")
                 } else {
-                    issues.put("Android SpeechRecognizer service reported unavailable")
+                    issues.put("Android SpeechRecognizer service reported unavailable (needed after wake detection)")
                     suggestions.put("Enable Google App / Speech Recognition & Synthesis on your phone.")
                 }
                 val wakeErr = HinataVoicePrintEngine.wakeEngineError.trim()

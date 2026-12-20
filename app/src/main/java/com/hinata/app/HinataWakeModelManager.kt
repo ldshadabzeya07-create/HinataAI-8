@@ -5,26 +5,40 @@ import android.speech.SpeechRecognizer
 import org.json.JSONObject
 
 /**
- * Speech Wake Engine Availability Status.
- * Uses Android's built-in SpeechRecognizer (hi-IN) instead of external offline model downloads.
+ * Wake Engine Availability Status.
+ * Passive background wake uses Sherpa-ONNX KWS (100% silent offline AudioRecord),
+ * while post-wake command capture uses single-shot Android SpeechRecognizer.
  */
 object HinataWakeModelManager {
 
     fun isModelReady(context: Context): Boolean {
         return try {
-            SpeechRecognizer.isRecognitionAvailable(context.applicationContext)
+            SherpaWakeEngine.areModelAssetsPresent(context)
         } catch (_: Exception) {
             false
         }
     }
 
     fun getStatusJson(context: Context): JSONObject {
-        val ready = isModelReady(context)
+        val kwsReady = isModelReady(context)
+        val speechOk = try {
+            SpeechRecognizer.isRecognitionAvailable(context.applicationContext)
+        } catch (_: Exception) {
+            false
+        }
+        val err = when {
+            !kwsReady -> "Sherpa-ONNX KWS model files missing in APK"
+            !speechOk -> "Device Speech Recognition unavailable for command capture"
+            else -> ""
+        }
         return JSONObject().apply {
-            put("ready", ready)
+            put("ready", kwsReady)
+            put("kwsAssetsReady", kwsReady)
+            put("speechAvailable", speechOk)
+            put("engineName", "Sherpa-ONNX KWS (Silent Offline)")
             put("downloading", false)
-            put("percent", if (ready) 100 else 0)
-            put("error", if (ready) "" else "Device Speech Recognition unavailable")
+            put("percent", if (kwsReady) 100 else 0)
+            put("error", err)
         }
     }
 }

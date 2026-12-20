@@ -11,11 +11,15 @@ android {
         applicationId = "com.hinata.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 48
-        versionName = "48.0"
+        versionCode = 49
+        versionName = "49.0"
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64", "x86")
+            abiFilters += "arm64-v8a"
         }
+    }
+
+    androidResources {
+        noCompress += listOf("onnx", "txt")
     }
 
     signingConfigs {
@@ -50,6 +54,7 @@ android {
 }
 
 dependencies {
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
