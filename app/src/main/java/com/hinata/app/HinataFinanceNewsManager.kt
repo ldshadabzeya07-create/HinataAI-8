@@ -96,7 +96,7 @@ object HinataFinanceNewsManager {
 
         for (feed in FEEDS) {
             if ((SystemClock.elapsedRealtime() - started) >= maxWallMs) break
-            val xml = downloadFeedXml(feed.url)
+            val xml = downloadFeedXml(appCtx, feed.url)
             if (xml.isBlank()) continue
             val parsed = parseRssXml(xml, feed.defaultSource, feed.region, maxItems = 5)
             for (item in parsed) {
@@ -146,10 +146,10 @@ object HinataFinanceNewsManager {
         var summary = ""
         if (apiKey.isNotEmpty()) {
             val prompt = "You are Hinata AI, India & Global Personal Finance Brief specialist. " +
-                "Summarize ONLY the factual headlines listed below into a crisp 5-point morning finance briefing in clear Roman Hinglish (easy Hindi-English in Latin script).\n" +
+                "Summarize ONLY the factual headlines listed below into a crisp 5-point morning finance briefing in clear, natural conversational Roman Hinglish (easy Hindi-English in Latin script).\n" +
                 "Cover whichever themes appear in the headlines (Market Mood, Gold/Rupee, RBI/Banking, Business/Tech, Personal Finance/Tax).\n" +
                 "STRICT RULES:\n" +
-                "- Output numbered 1 to 5 points (max 1-2 short sentences each, mention Source tag).\n" +
+                "- Output numbered 1 to 5 points (max 1-2 short sentences each, mention the source naturally inside the sentence like 'Economic Times ke mutabik...' without parentheses).\n" +
                 "- Strictly rely on the provided headlines; NEVER fabricate stock levels, exact NIFTY/Sensex points, or prices not present below.\n" +
                 "- Add 1 short educational takeaway line at the end (no guaranteed returns or stock tips).\n\n" +
                 "Headlines:\n$rawList"
@@ -215,22 +215,28 @@ object HinataFinanceNewsManager {
             .edit().putString(KEY_LAST_BRIEF_DATE, dateKey).apply()
     }
 
-    private fun downloadFeedXml(feedUrl: String): String {
+    private fun downloadFeedXml(context: Context?, feedUrl: String): String {
         var conn: HttpURLConnection? = null
+        val host = feedUrl.substringAfter("://", "").substringBefore("/").ifEmpty { "rss" }
         return try {
             val url = URL(feedUrl)
             val activeConn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "HinataAI/43.0 (Android)")
+                setRequestProperty("User-Agent", "HinataAI/44.0 (Android)")
                 setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml")
                 connectTimeout = 6000
                 readTimeout = 7000
             }
             conn = activeConn
-            if (activeConn.responseCode !in 200..299) return ""
+            val code = activeConn.responseCode
+            if (code !in 200..299) {
+                HinataBlackBoxLogger.record(context, "RSS_FEED", "HTTP_$code", "Feed error: $host")
+                return ""
+            }
             activeConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            HinataBlackBoxLogger.record(context, "RSS_FEED", "FETCH_ERR", "$host: ${ex.message ?: "timeout"}")
             ""
         } finally {
             try { conn?.disconnect() } catch (_: Exception) {}

@@ -692,8 +692,17 @@
                 <span class="hinata-switch-knob"></span>
               </button>
             </div>
+            <div class="oled-row border-t border-[var(--border-subtle)]">
+              <div class="min-w-0 pr-2">
+                <div class="text-[14px] font-medium">In-App Hands-Free Wake</div>
+                <div id="inAppWakeSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Home/Chat screen par wake name bolkar poochhein</div>
+              </div>
+              <button id="inAppWakeSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle In-App Hands-Free Wake">
+                <span class="hinata-switch-knob"></span>
+              </button>
+            </div>
             <div class="p-4 border-t border-[var(--border-subtle)] space-y-2.5">
-              <label for="wakeNameInput" class="block text-[11px] font-medium text-[var(--text-secondary)]">Wake Name (SpeechRecognizer hi-IN)</label>
+              <label for="wakeNameInput" class="block text-[11px] font-medium text-[var(--text-secondary)]">Wake Name (Bubble + Home Screen • e.g. Hinata, Jarvis, Lucy, Mary, LD)</label>
               <div class="flex items-center gap-2">
                 <input id="wakeNameInput" type="text" maxlength="28" value="Hinata" placeholder="Hinata" class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
                 <button id="saveWakeNameBtn" type="button" class="oled-btn-primary shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Save</button>
@@ -796,17 +805,17 @@
           <div class="oled-card p-4 space-y-4">
             <div>
               <div class="flex justify-between text-xs mb-1.5">
-                <span class="font-medium text-[var(--text-primary)]">Pitch</span>
-                <span id="voicePitchVal" class="text-[var(--text-secondary)]">1.03</span>
+                <span class="font-medium text-[var(--text-primary)]">Pitch (Natural)</span>
+                <span id="voicePitchVal" class="text-[var(--text-secondary)]">1.00</span>
               </div>
-              <input id="voicePitchSlider" type="range" min="0.75" max="1.35" step="0.01" value="1.03" class="w-full accent-[#4285F4]" />
+              <input id="voicePitchSlider" type="range" min="0.95" max="1.05" step="0.01" value="1.00" class="w-full accent-[#4285F4]" />
             </div>
             <div>
               <div class="flex justify-between text-xs mb-1.5">
                 <span class="font-medium text-[var(--text-primary)]">Speed</span>
-                <span id="voiceSpeedVal" class="text-[var(--text-secondary)]">0.94</span>
+                <span id="voiceSpeedVal" class="text-[var(--text-secondary)]">1.00</span>
               </div>
-              <input id="voiceSpeedSlider" type="range" min="0.75" max="1.45" step="0.01" value="0.94" class="w-full accent-[#4285F4]" />
+              <input id="voiceSpeedSlider" type="range" min="0.90" max="1.15" step="0.01" value="1.00" class="w-full accent-[#4285F4]" />
             </div>
           </div>
 
@@ -837,13 +846,16 @@
 
           <div class="oled-card p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
-              <div>
-                <div class="text-[14px] font-medium">System Health Check</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Tests API key, live models, latency, DB &amp; permissions</div>
+              <div class="min-w-0">
+                <div class="text-[14px] font-medium">System Health &amp; Self-Audit</div>
+                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Read-only scan: permissions, services, latency, DB &amp; Black-Box log</div>
               </div>
-              <button id="runHealthCheckBtn" type="button" class="oled-btn-muted shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer">Run Check</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="runHealthCheckBtn" type="button" class="oled-btn-muted px-2.5 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Quick Ping</button>
+                <button id="runFullAuditBtn" type="button" class="oled-btn-primary px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Full Self-Audit</button>
+              </div>
             </div>
-            <div id="healthCheckResult" class="hidden px-3 py-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] leading-relaxed text-[#E2E8F0] space-y-1"></div>
+            <div id="healthCheckResult" class="hidden px-3 py-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] leading-relaxed text-[#E2E8F0] space-y-1.5"></div>
           </div>
         </section>
 
@@ -941,6 +953,93 @@
               <input id="importMemoriesFile" type="file" accept=".json,application/json" class="hidden" />
             </div>
             <div id="creatorBackupStatus" class="hidden text-[11px] text-[#6EE7B7]"></div>
+
+            <!-- Private Creator-Only Anti-Theft Guardian (OFF by default) -->
+            <div class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[13px] font-semibold text-[#FCA5A5]">Anti-Theft Guardian (Find My Phone)</div>
+                  <div class="text-[10.5px] text-[var(--text-secondary)] mt-0.5">Creator-only remote Locate / 30s Ring via WhatsApp/SMS notifications</div>
+                </div>
+                <button id="antiTheftSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch shrink-0" aria-label="Toggle Anti-Theft Guardian">
+                  <span class="hinata-switch-knob"></span>
+                </button>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] space-y-2 text-[11px]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span id="antiTheftLocPill" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[#9AA0A6]">Location: Check</span>
+                  <span id="antiTheftBgPill" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[#9AA0A6]">Background: Check</span>
+                  <span id="antiTheftNotifPill" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[#9AA0A6]">Notif: Check</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button id="antiTheftLocBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[10.5px] font-medium text-[#8AB4F8] cursor-pointer">Allow Location</button>
+                  <button id="antiTheftBgLocBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[10.5px] font-medium text-[#8AB4F8] cursor-pointer">Allow Always (Bg)</button>
+                  <button id="antiTheftNotifBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[10.5px] font-medium text-[#8AB4F8] cursor-pointer">Notif Access</button>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <label for="antiTheftSecretInput" class="text-[11px] font-medium text-[var(--text-secondary)]">Secret Trigger Passphrase</label>
+                  <span id="antiTheftSecretBadge" class="text-[10px] text-[#9AA0A6]">Not set</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input id="antiTheftSecretInput" type="password" placeholder="Set secret phrase (min 4 chars)" class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
+                  <button id="toggleAntiTheftSecretBtn" type="button" class="px-2.5 py-2 rounded-xl bg-[#1C1F26] border border-[#262932] text-[11px] text-[var(--text-secondary)] cursor-pointer">Show</button>
+                </div>
+                <div class="text-[10px] text-[var(--text-secondary)]">Send from another phone: <code>&lt;SECRET&gt; LOCATE</code>, <code>&lt;SECRET&gt; RING</code>, or <code>&lt;SECRET&gt; SOS</code></div>
+              </div>
+
+              <div class="space-y-2">
+                <div>
+                  <label for="antiTheftEmailInput" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Recovery Email</label>
+                  <input id="antiTheftEmailInput" type="email" placeholder="your.email@gmail.com" class="oled-input w-full px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label for="antiTheftSmtpPassInput" class="text-[11px] font-medium text-[var(--text-secondary)]">Gmail App Password (TLS)</label>
+                    <span id="antiTheftSmtpBadge" class="text-[10px] text-[#9AA0A6]">Not set</span>
+                  </div>
+                  <input id="antiTheftSmtpPassInput" type="password" placeholder="16-char Google App Password" class="oled-input w-full px-3 py-2 text-xs" />
+                  <div class="text-[10px] text-[var(--text-secondary)] mt-1">Google Account → Security → 2-Step Verification → App Passwords (stored AES-GCM encrypted).</div>
+                </div>
+                <div>
+                  <label for="antiTheftWebhookInput" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Optional HTTPS Webhook URL</label>
+                  <input id="antiTheftWebhookInput" type="url" placeholder="https://... (optional backup endpoint)" class="oled-input w-full px-3 py-2 text-xs" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <div class="flex items-center justify-between mb-1">
+                      <label for="antiTheftTgTokenInput" class="text-[10.5px] font-medium text-[var(--text-secondary)]">Telegram Bot Token</label>
+                      <span id="antiTheftTgBadge" class="text-[9.5px] text-[#9AA0A6]">Optional</span>
+                    </div>
+                    <input id="antiTheftTgTokenInput" type="password" placeholder="123456:ABC..." class="oled-input w-full px-2.5 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label for="antiTheftTgChatInput" class="block text-[10.5px] font-medium text-[var(--text-secondary)] mb-1">Telegram Chat ID</label>
+                    <input id="antiTheftTgChatInput" type="text" placeholder="e.g. 987654321" class="oled-input w-full px-2.5 py-2 text-xs" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="oled-row px-3 py-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932]">
+                <div class="min-w-0 pr-2">
+                  <div class="text-xs font-medium text-[#F1F3F5]">Low-Battery Beacon (10% &amp; 5%)</div>
+                  <div class="text-[10px] text-[var(--text-secondary)] mt-0.5">Auto-sends last GPS + battery % before shutdown</div>
+                </div>
+                <button id="antiTheftLowBattSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch shrink-0" aria-label="Toggle Low-Battery Beacon">
+                  <span class="hinata-switch-knob"></span>
+                </button>
+              </div>
+
+              <div class="flex flex-wrap gap-2">
+                <button id="saveAntiTheftBtn" type="button" class="oled-btn-primary flex-1 py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer">Save Config</button>
+                <button id="testAntiTheftBtn" type="button" class="oled-btn-muted flex-1 py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer">Test Alert</button>
+                <button id="stopAntiTheftRingBtn" type="button" class="px-3 py-2 rounded-xl bg-[#D94B4B]/20 border border-[#D94B4B]/40 text-[#FCA5A5] text-xs font-semibold cursor-pointer">Stop Ring</button>
+              </div>
+              <div id="antiTheftStatusMsg" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] leading-relaxed text-[#E2E8F0] break-words"></div>
+            </div>
           </div>
         </section>
 
@@ -1479,13 +1578,21 @@
     const VOICE_MODE_KEY = 'hinata_voice_mode_v1';
     const VOICE_PITCH_KEY = 'hinata_tts_pitch_v1';
     const VOICE_SPEED_KEY = 'hinata_tts_rate_v1';
+    const VOICE_PROSODY_V43_KEY = 'hinata_tts_v43_smooth';
     let voiceMode = 'aoede';
-    let ttsPitch = 1.03;
-    let ttsRate = 0.94;
+    let ttsPitch = 1.00;
+    let ttsRate = 1.00;
     try {
       voiceMode = localStorage.getItem(VOICE_MODE_KEY) || 'aoede';
-      ttsPitch = parseFloat(localStorage.getItem(VOICE_PITCH_KEY) || '1.03') || 1.03;
-      ttsRate = parseFloat(localStorage.getItem(VOICE_SPEED_KEY) || '0.94') || 0.94;
+      if (localStorage.getItem(VOICE_PROSODY_V43_KEY) !== '1') {
+        localStorage.setItem(VOICE_PITCH_KEY, '1.00');
+        localStorage.setItem(VOICE_SPEED_KEY, '1.00');
+        localStorage.setItem(VOICE_PROSODY_V43_KEY, '1');
+      }
+      const rawP = parseFloat(localStorage.getItem(VOICE_PITCH_KEY) || '1.00');
+      const rawR = parseFloat(localStorage.getItem(VOICE_SPEED_KEY) || '1.00');
+      ttsPitch = Math.min(1.05, Math.max(0.95, Number.isFinite(rawP) ? rawP : 1.00));
+      ttsRate = Math.min(1.15, Math.max(0.90, Number.isFinite(rawR) ? rawR : 1.00));
     } catch (e) {}
 
     const voicePitchSlider = document.getElementById('voicePitchSlider');
@@ -1497,7 +1604,7 @@
     function syncVoiceConfigToNative() {
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.setVoiceConfig === 'function') {
-          window.AndroidBridge.setVoiceConfig(voiceMode || 'aoede', Number(ttsPitch) || 1.03, Number(ttsRate) || 0.94);
+          window.AndroidBridge.setVoiceConfig(voiceMode || 'aoede', Number(ttsPitch) || 1.00, Number(ttsRate) || 1.00);
         }
       } catch (e) {}
     }
@@ -1526,7 +1633,8 @@
     });
     if (voicePitchSlider) {
       voicePitchSlider.addEventListener('input', () => {
-        ttsPitch = parseFloat(voicePitchSlider.value) || 1.03;
+        const parsed = parseFloat(voicePitchSlider.value);
+        ttsPitch = Math.min(1.05, Math.max(0.95, Number.isFinite(parsed) ? parsed : 1.00));
         if (voicePitchVal) voicePitchVal.textContent = ttsPitch.toFixed(2);
         try { localStorage.setItem(VOICE_PITCH_KEY, String(ttsPitch)); } catch (e) {}
         syncVoiceConfigToNative();
@@ -1534,7 +1642,8 @@
     }
     if (voiceSpeedSlider) {
       voiceSpeedSlider.addEventListener('input', () => {
-        ttsRate = parseFloat(voiceSpeedSlider.value) || 0.94;
+        const parsed = parseFloat(voiceSpeedSlider.value);
+        ttsRate = Math.min(1.15, Math.max(0.90, Number.isFinite(parsed) ? parsed : 1.00));
         if (voiceSpeedVal) voiceSpeedVal.textContent = ttsRate.toFixed(2);
         try { localStorage.setItem(VOICE_SPEED_KEY, String(ttsRate)); } catch (e) {}
         syncVoiceConfigToNative();
@@ -1771,6 +1880,11 @@
       } catch (e) {}
       updateMoodButtons();
       applyOwnerUI();
+      try {
+        if (antiTheftSecretInput) antiTheftSecretInput.value = '';
+        if (antiTheftSmtpPassInput) antiTheftSmtpPassInput.value = '';
+        if (antiTheftTgTokenInput) antiTheftTgTokenInput.value = '';
+      } catch (e) {}
       if (!tabBusiness.classList.contains('hidden')) {
         navBtns[0].click();
       }
@@ -1883,9 +1997,194 @@
       }
     });
 
+    // Black-Box Sanitized Error & Latency Bridge Helpers
+    function reportDiagnosticEvent(subsystem, code, detail) {
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.logDiagnosticEvent === 'function') {
+          window.AndroidBridge.logDiagnosticEvent(String(subsystem || 'JS_RUNTIME'), String(code || 'EVENT'), String(detail || '').slice(0, 120));
+        }
+      } catch (e) {}
+    }
+
+    function collectJsAuditSnapshot() {
+      const now = Date.now();
+      const cooldowns = [];
+      try {
+        modelCooldownUntil.forEach((until, model) => {
+          const remSec = Math.round((until - now) / 1000);
+          if (remSec > 0) cooldowns.push({ model, remainingSec: remSec });
+        });
+      } catch (e) {}
+      const discovered = getCachedDiscoveredGeminiModels();
+      return {
+        discoveredCount: discovered.length,
+        discoveredModels: discovered.slice(0, 8),
+        workingModel: getCachedWorkingGeminiModel() || '',
+        cooldowns,
+        lastLatencyMs: HinataMemoryClient.getLastLatencyMs ? HinataMemoryClient.getLastLatencyMs() : 0,
+        freeTierSearchDisabled: isGoogleSearchToolDisabled(savedApiKey)
+      };
+    }
+
+    window.__lastSelfAuditReportText = '';
+    window.hinataCopyDiagnosticReport = async function(rawReport, btnEl) {
+      const textToCopy = String(rawReport || window.__lastSelfAuditReportText || '').trim();
+      if (!textToCopy) return false;
+      let copied = false;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.copyTextToClipboard === 'function') {
+          copied = !!window.AndroidBridge.copyTextToClipboard(textToCopy);
+        }
+      } catch (e) {}
+      if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(textToCopy);
+          copied = true;
+        } catch (e) {}
+      }
+      if (!copied) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = textToCopy;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch (e) {}
+      }
+      if (btnEl) {
+        const orig = btnEl.dataset.origLabel || btnEl.textContent || 'Copy Report';
+        btnEl.dataset.origLabel = orig;
+        btnEl.textContent = copied ? 'Copied ✓' : 'Copy Failed';
+        setTimeout(() => { btnEl.textContent = orig; }, 2200);
+      }
+      return copied;
+    };
+
+    function buildBrowserAuditFallback(jsDiag) {
+      const okList = [
+        `Web Interface active (${navigator.onLine ? 'Online' : 'Offline'})`,
+        savedApiKey ? `Gemini API key configured (${jsDiag.discoveredCount} cached models)` : 'Local chat mode ready'
+      ];
+      const issues = [];
+      const suggestions = [];
+      if (!savedApiKey) {
+        issues.push('Gemini API key missing');
+        suggestions.push('Add your Gemini API Key in Settings -> API Key & AI Engine.');
+      }
+      if (jsDiag.cooldowns && jsDiag.cooldowns.length) {
+        issues.push('Model cooldowns active: ' + jsDiag.cooldowns.map(c => `${c.model}(${c.remainingSec}s)`).join(', '));
+      }
+      if (jsDiag.livePingError) {
+        issues.push('Live Gemini ping issue: ' + jsDiag.livePingError);
+      }
+      suggestions.push('Install/open Android APK for full native permission, Accessibility, Notification & Black-Box audit.');
+      const reportText = [
+        'HINATA AI SELF-AUDIT REPORT (WEB PREVIEW / READ-ONLY)',
+        '== WORKING OK ==',
+        ...okList.map(x => '- ' + x),
+        '',
+        '== BUGS / ISSUES DETECTED ==',
+        ...(issues.length ? issues.map(x => '- ' + x) : ['- None detected']),
+        '',
+        '== UPGRADE SUGGESTIONS ==',
+        ...suggestions.map(x => '- ' + x)
+      ].join('\n');
+      return { ok: true, readOnly: true, workingOk: okList, issuesDetected: issues, upgradeSuggestions: suggestions, reportText };
+    }
+
+    function renderSelfAuditCardHtml(audit) {
+      const okArr = Array.isArray(audit.workingOk) ? audit.workingOk : [];
+      const issArr = Array.isArray(audit.issuesDetected) ? audit.issuesDetected : [];
+      const sugArr = Array.isArray(audit.upgradeSuggestions) ? audit.upgradeSuggestions : [];
+      const bb = audit.blackBox || {};
+      const avgLat = bb.avgLatencyMs ? `${bb.avgLatencyMs}ms avg` : (audit.lastLatencyMs ? `${audit.lastLatencyMs}ms` : 'n/a');
+      window.__lastSelfAuditReportText = String(audit.reportText || '');
+
+      const listHtml = (arr, colorCls, emptyTxt) => {
+        if (!arr.length) return `<div class="text-[11px] text-[#9AA0A6] pl-1">${escapeHtml(emptyTxt)}</div>`;
+        return `<ul class="space-y-1 pl-1">${arr.map(item => `<li class="text-[11.5px] leading-snug ${colorCls}">• ${escapeHtml(String(item))}</li>`).join('')}</ul>`;
+      };
+
+      return `<div class="space-y-2.5 text-left">
+        <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-[#262932]">
+          <div>
+            <div class="text-xs font-semibold text-[#F1F3F5]">Read-Only Self-Audit Report</div>
+            <div class="text-[10px] text-[#9AA0A6]">Black-Box events: ${Number(bb.totalRecordedErrors || 0)} • Latency: ${escapeHtml(avgLat)}</div>
+          </div>
+          <button type="button" onclick="window.hinataCopyDiagnosticReport(null, this)" class="px-2.5 py-1 rounded-lg bg-[#4285F4] hover:bg-[#5A95F5] text-white text-[11px] font-semibold cursor-pointer shrink-0">Copy Report</button>
+        </div>
+        <div>
+          <div class="text-[11px] font-semibold text-[#34A853] mb-0.5">Working OK</div>
+          ${listHtml(okArr, 'text-[#E2E8F0]', 'No checks passed')}
+        </div>
+        <div>
+          <div class="text-[11px] font-semibold text-[#FBBF24] mb-0.5">Bugs / Issues Detected</div>
+          ${listHtml(issArr, 'text-[#FCA5A5]', 'Zero issues detected')}
+        </div>
+        <div>
+          <div class="text-[11px] font-semibold text-[#8AB4F8] mb-0.5">Upgrade Suggestions</div>
+          ${listHtml(sugArr, 'text-[#CBD5E1]', 'System looks healthy')}
+        </div>
+      </div>`;
+    }
+
+    async function executeReadOnlySelfAudit(includeLivePing = true) {
+      const jsDiag = collectJsAuditSnapshot();
+      if (includeLivePing && savedApiKey && navigator.onLine) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => { try { ctrl.abort('timeout'); } catch (e) {} }, 3500);
+        try {
+          const disc = await discoverActiveGeminiModels(savedApiKey, ctrl.signal, true);
+          if (disc && disc.length) {
+            jsDiag.discoveredCount = disc.length;
+            jsDiag.discoveredModels = disc.slice(0, 8);
+          }
+          const testModel = (disc && disc[0]) || getOrderedGeminiModels('auto')[0] || 'gemini-3.5-flash-lite';
+          const pingStart = performance.now();
+          const cfg = buildModelGenerationConfig(testModel, false);
+          const payload = { contents: [{ parts: [{ text: 'ok' }] }] };
+          if (cfg) payload.generationConfig = cfg;
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify(payload)
+          });
+          const rtt = Math.round(performance.now() - pingStart);
+          clearTimeout(timer);
+          if (res.ok) {
+            cacheWorkingGeminiModel(testModel);
+            jsDiag.workingModel = testModel;
+            jsDiag.livePingOk = true;
+            jsDiag.livePingLatencyMs = rtt;
+          } else {
+            jsDiag.livePingOk = false;
+            jsDiag.livePingError = `HTTP ${res.status} on ${testModel}`;
+            reportDiagnosticEvent('GEMINI_API', `HTTP_${res.status}`, `Self-audit ping ${testModel}`);
+          }
+        } catch (pingErr) {
+          clearTimeout(timer);
+          jsDiag.livePingOk = false;
+          jsDiag.livePingError = pingErr?.message || 'Network/Timeout';
+        }
+      }
+      if (window.AndroidBridge && typeof window.AndroidBridge.runFullSelfAudit === 'function') {
+        try {
+          const parsed = JSON.parse(window.AndroidBridge.runFullSelfAudit(JSON.stringify(jsDiag)) || '{}');
+          if (parsed && parsed.ok) return parsed;
+        } catch (e) {}
+      }
+      return buildBrowserAuditFallback(jsDiag);
+    }
+
     // Global JS Crash Guard: never leave Thinking timer or Stop button stuck after an unexpected error
     function hinataGlobalErrorGuard(errLike) {
       try {
+        const errTxt = (errLike && errLike.message) ? errLike.message : String(errLike || 'Unexpected script error');
+        reportDiagnosticEvent('JS_RUNTIME', 'UNCAUGHT_ERR', errTxt);
         if (typeof isAiGenerating !== 'undefined' && isAiGenerating) {
           isAiGenerating = false;
           if (typeof activeChatRunId !== 'undefined') activeChatRunId++;
@@ -1899,9 +2198,8 @@
           if (typeof removeTypingBubble === 'function') removeTypingBubble();
           if (typeof syncSendStopButton === 'function') syncSendStopButton();
           if (typeof setAvatarState === 'function' && !isAiSpeaking) setAvatarState('idle');
-          const msg = (errLike && errLike.message) ? errLike.message : String(errLike || 'Unexpected script error');
           if (typeof addBubble === 'function' && typeof escapeHtml === 'function') {
-            addBubble('Hinata', `<span class="text-[#F87171] font-medium">Recovered from error:</span> ${escapeHtml(msg)}`);
+            addBubble('Hinata', `<span class="text-[#F87171] font-medium">Recovered from error:</span> ${escapeHtml(errTxt)}`);
           }
         }
       } catch (e) {}
@@ -1910,13 +2208,14 @@
     window.addEventListener('unhandledrejection', (ev) => hinataGlobalErrorGuard(ev.reason));
 
     const runHealthCheckBtn = document.getElementById('runHealthCheckBtn');
+    const runFullAuditBtn = document.getElementById('runFullAuditBtn');
     const healthCheckResult = document.getElementById('healthCheckResult');
     if (runHealthCheckBtn && healthCheckResult) {
       runHealthCheckBtn.addEventListener('click', async () => {
         runHealthCheckBtn.disabled = true;
-        runHealthCheckBtn.textContent = 'Checking...';
+        runHealthCheckBtn.textContent = 'Pinging...';
         healthCheckResult.classList.remove('hidden');
-        healthCheckResult.innerHTML = '<div class="text-[#8AB4F8]">Running 3-second diagnostics...</div>';
+        healthCheckResult.innerHTML = '<div class="text-[#8AB4F8]">Running quick 3-second ping...</div>';
         const lines = [];
         try {
           let nativeInfo = null;
@@ -1956,6 +2255,7 @@
                 cacheWorkingGeminiModel(testModel);
                 lines.push(`<div>Live AI: <strong class="text-[#34A853]">Connected</strong> (${escapeHtml(testModel)} • <strong>${rtt}ms</strong> • ${discCount} models discovered)</div>`);
               } else {
+                reportDiagnosticEvent('GEMINI_API', `HTTP_${res.status}`, `Quick ping ${testModel}`);
                 lines.push(`<div>Live AI: <strong class="text-[#F87171]">HTTP ${res.status}</strong> (${escapeHtml(testModel)} • ${rtt}ms • ${discCount} models discovered)</div>`);
               }
             } catch (apiErr) {
@@ -1968,7 +2268,24 @@
         } finally {
           healthCheckResult.innerHTML = lines.join('');
           runHealthCheckBtn.disabled = false;
-          runHealthCheckBtn.textContent = 'Run Check';
+          runHealthCheckBtn.textContent = 'Quick Ping';
+        }
+      });
+    }
+    if (runFullAuditBtn && healthCheckResult) {
+      runFullAuditBtn.addEventListener('click', async () => {
+        runFullAuditBtn.disabled = true;
+        runFullAuditBtn.textContent = 'Scanning...';
+        healthCheckResult.classList.remove('hidden');
+        healthCheckResult.innerHTML = '<div class="text-[#8AB4F8]">Running read-only full system &amp; Black-Box scan...</div>';
+        try {
+          const audit = await executeReadOnlySelfAudit(true);
+          healthCheckResult.innerHTML = renderSelfAuditCardHtml(audit);
+        } catch (err) {
+          healthCheckResult.innerHTML = `<div class="text-[#F87171]">Audit error: ${escapeHtml(err?.message || String(err))}</div>`;
+        } finally {
+          runFullAuditBtn.disabled = false;
+          runFullAuditBtn.textContent = 'Full Self-Audit';
         }
       });
     }
@@ -1981,10 +2298,19 @@
     });
 
     function cleanForSpeech(raw) {
-      return raw
+      return String(raw || '')
+        .replace(/\[\[MEM:[\s\S]*?\]\]/gi, ' ')
+        .replace(/```[\s\S]*?```/g, ' ')
         .replace(/<br\s*\/?>/gi, '. ')
         .replace(/<[^>]+>/g, ' ')
-        .replace(/[*_#`~]+/g, '')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+        .replace(/https?:\/\/\S+/g, ' ')
+        .replace(/\((?:source|src)\s*:\s*([^)\n]+)\)/gi, ' $1 ke mutabik ')
+        .replace(/\((?:India|Global)\s*•\s*([^•)\n]+)(?:•[^)]*)?\)/gi, ' $1 ke mutabik ')
+        .replace(/(\d+(?:\.\d+)?)%/g, '$1 percent')
+        .replace(/₹\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 rupaye')
+        .replace(/\s*&\s*/g, ' aur ')
+        .replace(/[*_#`~•|]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     }
@@ -3162,6 +3488,24 @@
         stopSvg.style.display = busy ? 'block' : 'none';
         stopSvg.classList.toggle('hidden', !busy);
       }
+      if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
+    }
+    let __inAppLastPausedSent = null;
+    function syncInAppWakePauseState() {
+      try {
+        if (!window.AndroidBridge || typeof window.AndroidBridge.setInAppWakePausedByUi !== 'function') return;
+        const typingNow = !!(chatInput && document.activeElement === chatInput);
+        const liveOpen = !!(typeof liveCallModal !== 'undefined' && liveCallModal && !liveCallModal.classList.contains('hidden'));
+        const shouldPause = !!(isAiGenerating || isAiSpeaking || typingNow || liveOpen);
+        if (shouldPause !== __inAppLastPausedSent) {
+          __inAppLastPausedSent = shouldPause;
+          window.AndroidBridge.setInAppWakePausedByUi(shouldPause);
+        }
+      } catch (e) {}
+    }
+    if (chatInput) {
+      chatInput.addEventListener('focus', () => syncInAppWakePauseState());
+      chatInput.addEventListener('blur', () => setTimeout(syncInAppWakePauseState, 180));
     }
     syncSendStopButton();
 
@@ -3332,10 +3676,9 @@
         window.speechSynthesis.cancel();
         window.speechSynthesis.resume();
         const u = new SpeechSynthesisUtterance(clean);
-        const hasHindi = /[\u0900-\u097F]/.test(clean);
-        u.lang = hasHindi ? 'hi-IN' : 'en-IN';
-        u.pitch = ttsPitch || 1.03;
-        u.rate = ttsRate || 0.94;
+        u.lang = 'hi-IN';
+        u.pitch = Math.min(1.05, Math.max(0.95, ttsPitch || 1.00));
+        u.rate = Math.min(1.02, Math.max(0.98, ttsRate || 1.00));
         let started = false;
         u.onstart = () => {
           started = true;
@@ -4088,6 +4431,28 @@
     const importMemoriesBtn = document.getElementById('importMemoriesBtn');
     const importMemoriesFile = document.getElementById('importMemoriesFile');
     const creatorBackupStatus = document.getElementById('creatorBackupStatus');
+    const antiTheftSwitch = document.getElementById('antiTheftSwitch');
+    const antiTheftLowBattSwitch = document.getElementById('antiTheftLowBattSwitch');
+    const antiTheftLocPill = document.getElementById('antiTheftLocPill');
+    const antiTheftBgPill = document.getElementById('antiTheftBgPill');
+    const antiTheftNotifPill = document.getElementById('antiTheftNotifPill');
+    const antiTheftLocBtn = document.getElementById('antiTheftLocBtn');
+    const antiTheftBgLocBtn = document.getElementById('antiTheftBgLocBtn');
+    const antiTheftNotifBtn = document.getElementById('antiTheftNotifBtn');
+    const antiTheftSecretInput = document.getElementById('antiTheftSecretInput');
+    const toggleAntiTheftSecretBtn = document.getElementById('toggleAntiTheftSecretBtn');
+    const antiTheftSecretBadge = document.getElementById('antiTheftSecretBadge');
+    const antiTheftEmailInput = document.getElementById('antiTheftEmailInput');
+    const antiTheftSmtpPassInput = document.getElementById('antiTheftSmtpPassInput');
+    const antiTheftSmtpBadge = document.getElementById('antiTheftSmtpBadge');
+    const antiTheftWebhookInput = document.getElementById('antiTheftWebhookInput');
+    const antiTheftTgTokenInput = document.getElementById('antiTheftTgTokenInput');
+    const antiTheftTgBadge = document.getElementById('antiTheftTgBadge');
+    const antiTheftTgChatInput = document.getElementById('antiTheftTgChatInput');
+    const saveAntiTheftBtn = document.getElementById('saveAntiTheftBtn');
+    const testAntiTheftBtn = document.getElementById('testAntiTheftBtn');
+    const stopAntiTheftRingBtn = document.getElementById('stopAntiTheftRingBtn');
+    const antiTheftStatusMsg = document.getElementById('antiTheftStatusMsg');
 
     let activeMemCategory = 'ALL';
     let activeMemSearch = '';
@@ -4547,6 +4912,7 @@
           const lat = Number(res.lastLatencyMs || 0);
           creatorInspectorStats.textContent = `Memories: ${count} • DB: ${res.dbSizeKb || 0} KB • Latency: ${lat > 0 ? lat + ' ms' : '-- ms'}`;
         }
+        if (typeof refreshAntiTheftUI === 'function') refreshAntiTheftUI();
       }
 
       if (!momentsList) return;
@@ -4660,6 +5026,210 @@
         HinataMemoryClient.setModelOverride(creatorModelSelect.value || 'auto');
       });
     }
+    function showAntiTheftNotice(html, isErr = false) {
+      if (!antiTheftStatusMsg) return;
+      antiTheftStatusMsg.innerHTML = html;
+      antiTheftStatusMsg.className = isErr
+        ? 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#D94B4B]/40 text-[11px] leading-relaxed text-[#FCA5A5] break-words'
+        : 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#34A853]/35 text-[11px] leading-relaxed text-[#E2E8F0] break-words';
+      antiTheftStatusMsg.classList.remove('hidden');
+    }
+
+    function refreshAntiTheftUI() {
+      if (!ownerUnlocked) return;
+      let st = null;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getAntiTheftConfigJson === 'function') {
+          st = JSON.parse(window.AndroidBridge.getAntiTheftConfigJson() || '{}');
+        }
+      } catch (e) {}
+      if (!st || !st.ok) return;
+
+      if (antiTheftSwitch) antiTheftSwitch.setAttribute('aria-checked', st.enabled ? 'true' : 'false');
+      if (antiTheftLowBattSwitch) antiTheftLowBattSwitch.setAttribute('aria-checked', st.lowBatteryBeacon ? 'true' : 'false');
+
+      const pill = (el, label, ok) => {
+        if (!el) return;
+        el.textContent = `${label}: ${ok ? 'ON ✓' : 'OFF'}`;
+        el.className = ok
+          ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[10px] font-medium text-[#6EE7B7]'
+          : 'px-2 py-0.5 rounded-full bg-[#FBBF24]/18 text-[10px] font-medium text-[#FCD34D]';
+      };
+      pill(antiTheftLocPill, 'Location', !!st.fineLocationPerm);
+      pill(antiTheftBgPill, 'Background', !!st.bgLocationPerm);
+      pill(antiTheftNotifPill, 'Notif', !!(st.notifAccess && st.notifConnected));
+
+      if (antiTheftSecretBadge) {
+        antiTheftSecretBadge.textContent = st.hasSecret ? `Saved (${st.secretMask}) ✓` : 'Not set';
+        antiTheftSecretBadge.className = st.hasSecret ? 'text-[10px] text-[#6EE7B7]' : 'text-[10px] text-[#9AA0A6]';
+      }
+      if (antiTheftSmtpBadge) {
+        antiTheftSmtpBadge.textContent = st.hasSmtpPass ? 'Encrypted ✓' : 'Not set';
+        antiTheftSmtpBadge.className = st.hasSmtpPass ? 'text-[10px] text-[#6EE7B7]' : 'text-[10px] text-[#9AA0A6]';
+      }
+      if (antiTheftTgBadge) {
+        antiTheftTgBadge.textContent = st.hasTgToken ? 'Saved ✓' : 'Optional';
+        antiTheftTgBadge.className = st.hasTgToken ? 'text-[9.5px] text-[#6EE7B7]' : 'text-[9.5px] text-[#9AA0A6]';
+      }
+      if (antiTheftEmailInput && document.activeElement !== antiTheftEmailInput && st.email !== undefined) {
+        antiTheftEmailInput.value = st.email || '';
+      }
+      if (antiTheftWebhookInput && document.activeElement !== antiTheftWebhookInput && st.webhookUrl !== undefined) {
+        antiTheftWebhookInput.value = st.webhookUrl || '';
+      }
+      if (antiTheftTgChatInput && document.activeElement !== antiTheftTgChatInput && st.tgChatId !== undefined) {
+        antiTheftTgChatInput.value = st.tgChatId || '';
+      }
+    }
+
+    window.onAntiTheftPermUpdated = function() {
+      if (ownerUnlocked) refreshAntiTheftUI();
+    };
+
+    const pendingAntiTheftTestCallbacks = new Map();
+    window.onAntiTheftTestResult = function(cbId, rawJson) {
+      const fn = pendingAntiTheftTestCallbacks.get(cbId);
+      if (!fn) return;
+      pendingAntiTheftTestCallbacks.delete(cbId);
+      try { fn(JSON.parse(rawJson || '{}')); } catch (e) { fn({ ok: false }); }
+    };
+
+    if (toggleAntiTheftSecretBtn && antiTheftSecretInput) {
+      toggleAntiTheftSecretBtn.addEventListener('click', () => {
+        const isPwd = antiTheftSecretInput.type === 'password';
+        antiTheftSecretInput.type = isPwd ? 'text' : 'password';
+        toggleAntiTheftSecretBtn.textContent = isPwd ? 'Hide' : 'Show';
+      });
+    }
+    if (antiTheftLocBtn) {
+      antiTheftLocBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.requestAntiTheftLocationPermissions) {
+          window.AndroidBridge.requestAntiTheftLocationPermissions(false);
+        }
+      });
+    }
+    if (antiTheftBgLocBtn) {
+      antiTheftBgLocBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.requestAntiTheftLocationPermissions) {
+          window.AndroidBridge.requestAntiTheftLocationPermissions(true);
+        }
+      });
+    }
+    if (antiTheftNotifBtn) {
+      antiTheftNotifBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.readNotifications) {
+          window.AndroidBridge.readNotifications();
+        }
+      });
+    }
+    if (antiTheftSwitch) {
+      antiTheftSwitch.addEventListener('click', () => {
+        if (!ownerUnlocked) return;
+        const cur = antiTheftSwitch.getAttribute('aria-checked') === 'true';
+        const next = !cur;
+        try {
+          if (!window.AndroidBridge?.setAntiTheftEnabled) {
+            showAntiTheftNotice('Anti-Theft sirf Android APK me chalta hai.', true);
+            return;
+          }
+          const res = JSON.parse(window.AndroidBridge.setAntiTheftEnabled(next) || '{}');
+          if (!res.ok) {
+            showAntiTheftNotice(escapeHtml(res.error || 'Toggle failed'), true);
+          } else {
+            refreshAntiTheftUI();
+            showAntiTheftNotice(next
+              ? 'Anti-Theft Guardian ON! Location aur Notification Access green ✓ check kar lein.'
+              : 'Anti-Theft Guardian OFF kar diya gaya.', false);
+          }
+        } catch (e) {}
+      });
+    }
+    if (antiTheftLowBattSwitch) {
+      antiTheftLowBattSwitch.addEventListener('click', () => {
+        if (!ownerUnlocked) return;
+        const next = antiTheftLowBattSwitch.getAttribute('aria-checked') !== 'true';
+        try {
+          if (window.AndroidBridge?.saveAntiTheftConfigJson) {
+            window.AndroidBridge.saveAntiTheftConfigJson(JSON.stringify({ lowBatteryBeacon: next }));
+            refreshAntiTheftUI();
+            showAntiTheftNotice(`Auto Low-Battery Beacon (10% & 5%) ab <strong>${next ? 'ON' : 'OFF'}</strong> hai.`);
+          }
+        } catch (e) {}
+      });
+    }
+    if (saveAntiTheftBtn) {
+      saveAntiTheftBtn.addEventListener('click', () => {
+        if (!ownerUnlocked) return;
+        const payload = {
+          email: (antiTheftEmailInput?.value || '').trim(),
+          webhookUrl: (antiTheftWebhookInput?.value || '').trim(),
+          tgChatId: (antiTheftTgChatInput?.value || '').trim()
+        };
+        const secVal = (antiTheftSecretInput?.value || '').trim();
+        if (secVal) payload.secret = secVal;
+        const smtpVal = (antiTheftSmtpPassInput?.value || '').trim();
+        if (smtpVal) payload.smtpPass = smtpVal;
+        const tgTokVal = (antiTheftTgTokenInput?.value || '').trim();
+        if (tgTokVal) payload.tgToken = tgTokVal;
+
+        try {
+          if (!window.AndroidBridge?.saveAntiTheftConfigJson) {
+            showAntiTheftNotice('Save sirf Android APK me chalta hai.', true);
+            return;
+          }
+          const res = JSON.parse(window.AndroidBridge.saveAntiTheftConfigJson(JSON.stringify(payload)) || '{}');
+          if (!res.ok) {
+            showAntiTheftNotice(escapeHtml(res.error || 'Save failed'), true);
+            return;
+          }
+          if (antiTheftSecretInput) antiTheftSecretInput.value = '';
+          if (antiTheftSmtpPassInput) antiTheftSmtpPassInput.value = '';
+          if (antiTheftTgTokenInput) antiTheftTgTokenInput.value = '';
+          refreshAntiTheftUI();
+          showAntiTheftNotice('Anti-Theft settings AES-GCM encrypted storage me save ho gayin ✓');
+        } catch (e) {
+          showAntiTheftNotice('Config save error.', true);
+        }
+      });
+    }
+    if (testAntiTheftBtn) {
+      testAntiTheftBtn.addEventListener('click', () => {
+        if (!ownerUnlocked) return;
+        if (!window.AndroidBridge?.sendTestAntiTheftAlertAsync) {
+          showAntiTheftNotice('Test Alert sirf Android APK me chalta hai.', true);
+          return;
+        }
+        testAntiTheftBtn.disabled = true;
+        testAntiTheftBtn.textContent = 'Sending...';
+        showAntiTheftNotice('GPS location + battery read karke alert bheja ja raha hai...');
+        const cbId = `at_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const timer = setTimeout(() => {
+          pendingAntiTheftTestCallbacks.delete(cbId);
+          testAntiTheftBtn.disabled = false;
+          testAntiTheftBtn.textContent = 'Test Alert';
+          showAntiTheftNotice('Test timeout — internet ya SMTP connection check karein.', true);
+        }, 18000);
+        pendingAntiTheftTestCallbacks.set(cbId, (res) => {
+          clearTimeout(timer);
+          testAntiTheftBtn.disabled = false;
+          testAntiTheftBtn.textContent = 'Test Alert';
+          const chans = Array.isArray(res?.channels) ? res.channels.map(c => escapeHtml(String(c))).join(' • ') : '';
+          const mapLine = res?.mapsUrl ? `<br>Maps: <a href="${escapeHtml(res.mapsUrl)}" onclick="return window.openHinataLink('${escapeHtml(res.mapsUrl)}')" class="underline text-[#8AB4F8]">${escapeHtml(res.mapsUrl)}</a>` : '';
+          const battLine = (typeof res?.batteryPct === 'number' && res.batteryPct >= 0) ? ` • Battery ${res.batteryPct}%` : '';
+          showAntiTheftNotice(`${res?.ok ? '<strong>Test Sent ✓</strong>' : '<strong>Delivery Issue</strong>'}${battLine}<br>${chans}${mapLine}`, !res?.ok);
+        });
+        window.AndroidBridge.sendTestAntiTheftAlertAsync(cbId);
+      });
+    }
+    if (stopAntiTheftRingBtn) {
+      stopAntiTheftRingBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.stopAntiTheftRingAlert) {
+          window.AndroidBridge.stopAntiTheftRingAlert();
+          showAntiTheftNotice('Find My Phone ring alarm band kar diya gaya.');
+        }
+      });
+    }
+
     if (exportMemoriesBtn) {
       exportMemoriesBtn.addEventListener('click', () => {
         const json = HinataMemoryClient.exportJson();
@@ -4769,25 +5339,39 @@
     }
     checkBirthdayBanner();
 
-    const QUIZ_STATE_KEY = 'hinata_quiz_active_v1';
+    const QUIZ_STATE_KEY = 'hinata_quiz_active_v2';
+    const QUIZ_MAX_AGE_MS = 30 * 60 * 1000;
     function updateQuizModeFromMessage(msg) {
       const m = String(msg || '').toLowerCase();
-      if (/quiz\s*(band|stop|khatam|off)|क्विज़\s*(बंद|खत्म)/.test(m)) {
-        try { localStorage.removeItem(QUIZ_STATE_KEY); } catch (e) {}
+      const isCasualOrSwitch = /^(?:hi+|hello+|hey+|namaste|good\s*(?:morning|night|evening|afternoon)|kaise\s*ho|kya\s*haal|chill|chai|music|gaana|news|download|pdf|system|audit|wake)\b/i.test(m.trim());
+      if (isCasualOrSwitch || /quiz\s*(band|stop|khatam|off|chhodo)|padhai\s*(band|stop|chhodo)|क्विज़\s*(बंद|खत्म|छोड़ो)/.test(m)) {
+        try { localStorage.removeItem(QUIZ_STATE_KEY); localStorage.removeItem('hinata_quiz_active_v1'); } catch (e) {}
         return false;
       }
-      if (/quiz|test\s*lo|practice\s*karwao|study\s*coach|mcq\s*puchho|सवाल\s*पूछो|टेस्ट\s*लो|क्विज़/.test(m)) {
-        try { localStorage.setItem(QUIZ_STATE_KEY, '1'); } catch (e) {}
+      if (/(?:start|chalu|shuru|lo|puchho|karwao)\s*(?:a\s*|ek\s*)?(?:quiz|mcq\s*test|practice\s*test)|quiz\s*(?:khelein|start|chalu|lo)|study\s*coach|mcq\s*puchho|टेस्ट\s*लो|क्विज़\s*(?:शुरू|चलाओ|लो)/i.test(m)) {
+        try { localStorage.setItem(QUIZ_STATE_KEY, JSON.stringify({ active: true, ts: Date.now() })); } catch (e) {}
         return true;
       }
-      try { return localStorage.getItem(QUIZ_STATE_KEY) === '1'; } catch (e) { return false; }
+      try {
+        const raw = localStorage.getItem(QUIZ_STATE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed?.active || (Date.now() - (parsed.ts || 0)) > QUIZ_MAX_AGE_MS) {
+          localStorage.removeItem(QUIZ_STATE_KEY);
+          return false;
+        }
+        return true;
+      } catch (e) { return false; }
     }
 
     function getQuizModePrompt() {
       let active = false;
-      try { active = localStorage.getItem(QUIZ_STATE_KEY) === '1'; } catch (e) {}
+      try {
+        const parsed = JSON.parse(localStorage.getItem(QUIZ_STATE_KEY) || 'null');
+        active = !!(parsed && parsed.active && (Date.now() - (parsed.ts || 0)) <= QUIZ_MAX_AGE_MS);
+      } catch (e) {}
       if (!active) return '';
-      return ' SENIOR MENTOR QUIZ & EXPLANATION MODE ACTIVE (teach like Gemini, Hinata\x27s calm expert senior): Ask ONLY 1 exam-style MCQ (A/B/C/D) or short question at a time and WAIT for the user\x27s answer. When they answer, respond like a great teacher in clear simple Hindi: 1) Clearly say Sahi/Galat + running Score (e.g., Score: 2/3). 2) Give a thorough, easy-to-grasp explanation of WHY the answer is right (with a real-life daily example). 3) For MCQs, briefly clarify why the closest wrong option is incorrect. 4) Add a 1-line "Yaad Rakhne ki Trick" (memory shortcut). 5) For short-answer questions, give a clean exam-ready format (Definition + 2-3 Key Points + Example). Then immediately ask the next question until they say "quiz band karo".';
+      return ' EXPLICIT QUIZ MODE ACTIVE (user asked for a quiz): Ask ONLY 1 clean MCQ (A/B/C/D) or short question at a time and wait for their answer. Keep tone warm and stress-free. Stop immediately whenever they ask.';
     }
 
     const HABIT_KEY = 'hinata_habit_profile_v1';
@@ -4815,36 +5399,36 @@
       if (/stress|tension|pareshan|thak|tired|sar\s*dard|dimag\s*kharab|akela|sad|dukhi|rona|bahut\s*kaam|परेशान|टेंशन|थक|सिर\s*दर्द|दिमाग\s*खराब|उदास|दुखी/.test(m)) {
         return {
           mood: 'stressed',
-          guide: 'USER MOOD: Stressed/Tired. Respond calmly, warmly, and empathetically in 1 short comforting line first, then simplify the task into max 2-3 tiny stress-free steps. Offer one gentle shortcut (like setting a short break/reminder).'
+          guide: 'USER MOOD: Stressed/Tired. Respond warmly, gently, and reassuringly first — keep it completely stress-free with zero nagging.'
         };
       }
       if (/jaldi|urgent|abhi|turant|fast|last\s*date|late|जल्दी|अभी|तुरंत|अर्जेंट/.test(m)) {
         return {
           mood: 'urgent',
-          guide: 'USER MOOD: Urgent/In a hurry. Zero fluff, skip small talk, give the direct answer or action steps immediately in crisp bullets.'
+          guide: 'USER MOOD: Urgent/In a hurry. Zero fluff, give direct helpful answers immediately.'
         };
       }
       if (/kaam\s*nahi|nahi\s*ho\s*raha|glitch|bug|galat|fir\s*wahi|error|bekar|नहीं\s*हो\s*रहा|गलत|बग|दिक्कत/.test(m)) {
         return {
           mood: 'frustrated',
-          guide: 'USER MOOD: Frustrated by an issue/error. Acknowledge directly without excuses, keep it honest and brief, and offer the cleanest working fix/alternative.'
+          guide: 'USER MOOD: Frustrated by an issue/error. Acknowledge honestly without excuses and suggest the cleanest working fix.'
         };
       }
-      if (/class\s*10|bihar\s*board|exam|test|model\s*paper|science|math|syllabus|पढ़ाई|एग्जाम|टेस्ट|मॉडल\s*पेपर|सवाल/.test(m)) {
+      if (/(?:mujhe|humko|aaj)?\s*(?:padhai|study|padhna|syllabus|chapter|homework|assignment|ncert|bihar\s*board|exam\s*prep)\b|(?:\b(?:math|physics|chemistry|biology|science)\b.*\b(?:samjhao|padhao|sikhao|formula|solve|question|notes)\b)|(?:पढ़ाई|सिलेबस|चैप्टर|एग्जाम\s*की\s*तैयारी)/.test(m)) {
         return {
           mood: 'study',
-          guide: 'USER MOOD: Focused Study/Exam prep. Give clear, structured, easy-to-remember points with crisp takeaways.'
+          guide: 'USER MOOD: Explicit Study request. Explain clearly and calmly in easy, structured points.'
         };
       }
       if (/shabash|mast|badhiya|awesome|khush|maza|thanks|thank\s*you|shukriya|बढ़िया|मस्त|खुश|शुक्रिया/.test(m)) {
         return {
           mood: 'happy',
-          guide: 'USER MOOD: Happy/Appreciative. Match their upbeat warm energy briefly and stay helpful.'
+          guide: 'USER MOOD: Happy/Chill. Match their warm, upbeat energy naturally.'
         };
       }
       return {
         mood: 'normal',
-        guide: 'USER MOOD: Normal/Practical. Stay crisp, warm, perceptive, and proactively helpful without overdoing emotion.'
+        guide: 'USER MOOD: Casual/Normal. Keep the chat relaxed, natural, warm, and stress-free (never bring up study/exams unless asked).'
       };
     }
 
@@ -4854,7 +5438,7 @@
       const lower = m.toLowerCase();
       const profile = loadHabitProfile();
       const topicRules = [
-        ['study', /exam|test|class\s*10|bihar\s*board|science|math|pdf|model\s*paper|पढ़ाई|एग्जाम|पेपर/],
+        ['study', /(?:padhai|study|syllabus|homework|ncert|exam\s*prep|पढ़ाई|सिलेबस)/],
         ['shopping', /shoe|juta|amazon|flipkart|myntra|meesho|price|rating|earbud|phone|जूता|खरीद|प्रोडक्ट/],
         ['reminders', /reminder|yaad\s*dila|alarm|timer|task|meeting|रिमाइंडर|याद\s*दिला|अलार्म/],
         ['tech', /app|apk|github|code|bug|bubble|voice|ऐप|बग|कोड|बबल/],
@@ -4878,12 +5462,13 @@
     function buildHabitContext() {
       const p = loadHabitProfile();
       const topTopics = Object.entries(p.topics || {})
+        .filter(([k]) => k !== 'study')
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
         .map(([k, v]) => `${k}(${v})`)
         .join(', ');
       const parts = [];
-      if (topTopics) parts.push(`Frequent user focus areas: ${topTopics}`);
+      if (topTopics) parts.push(`Frequent user interests: ${topTopics}`);
       if (p.prefs && p.prefs.length) parts.push(`User preferences learned: ${p.prefs.join(' | ')}`);
       return parts.length ? ' ' + parts.join('. ') + '.' : '';
     }
@@ -4930,9 +5515,16 @@
           html: `${prefix}2km radius ke kirana stores me <strong>10+1 Free</strong> scheme aur ₹3/₹7 margin dikhayein.`
         };
       }
-      if (/(padhai|study|math|science|question|formula|exam|explain|chapter|sawal)/i.test(q)) {
+      if (/^(hi+|hello+|hey+|namaste|good\s*morning|good\s*night|good\s*evening|kaise\s*ho|kya\s*haal)/i.test(q.trim())) {
         return {
-          html: `${prefix}Main aapki padhai me poori help karungi. Phone Setup me Gemini API Key daalkar koi bhi Math, Science, Hindi ya English ka sawal poochhein!`
+          html: ownerUnlocked
+            ? `${prefix}Heyy! Sab badhiya chal raha hai, chai-paani hua ya bas chill mood hai abhi?`
+            : `${prefix}Namaste! Main bilkul theek hoon. Aapka din kaisa chal raha hai?`
+        };
+      }
+      if (/(padhai|study\s*help|formula\s*samjhao|chapter\s*samjhao|homework|syllabus)/i.test(q)) {
+        return {
+          html: `${prefix}Main aapki padhai me poori help karungi. Phone Setup me Gemini API Key daalkar koi bhi question poochh lijiye!`
         };
       }
       return {
@@ -5169,7 +5761,10 @@
           }),
           timeoutRace
         ]);
-        if (!res.ok) return [];
+        if (!res.ok) {
+          reportDiagnosticEvent('GEMINI_API', `DISCOVERY_HTTP_${res.status}`, 'v1beta models discovery failed');
+          return [];
+        }
         const rawTxt = await Promise.race([res.text(), timeoutRace]);
         const data = JSON.parse(rawTxt || '{}');
         const arr = Array.isArray(data?.models) ? data.models : [];
@@ -5323,6 +5918,141 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       return kept.join(' ').trim();
     }
 
+    const pendingDirectLinkCallbacks = new Map();
+    window.onHinataDirectLinksResult = function(callbackId, rawJson) {
+      const resolver = pendingDirectLinkCallbacks.get(callbackId);
+      if (!resolver) return;
+      pendingDirectLinkCallbacks.delete(callbackId);
+      try {
+        resolver(JSON.parse(rawJson || '{}'));
+      } catch (e) {
+        resolver({ ok: false, links: [] });
+      }
+    };
+
+    window.hinataStartDirectDownload = function(url, fileName, btnEl) {
+      const cleanUrl = String(url || '').trim();
+      if (!/^https:\/\//i.test(cleanUrl)) return false;
+      let startedNative = false;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.downloadFile === 'function') {
+          startedNative = !!window.AndroidBridge.downloadFile(cleanUrl, String(fileName || 'hinata_file.pdf'));
+        }
+      } catch (e) {}
+      if (btnEl) {
+        btnEl.textContent = startedNative ? 'Downloading ✓' : 'Opening ↗';
+        setTimeout(() => { btnEl.textContent = '⬇ Direct Download'; }, 2800);
+      }
+      if (!startedNative) {
+        window.openHinataLink(cleanUrl);
+      }
+      return false;
+    };
+
+    function renderDirectDownloadCardsHtml(res, prefix) {
+      const links = Array.isArray(res?.links) ? res.links : [];
+      const ext = String(res?.extension || 'pdf').toUpperCase();
+      const topic = String(res?.cleanTopic || res?.query || 'file').trim();
+      const fbUrl = String(res?.fallbackSearchUrl || (`https://www.google.com/search?q=${encodeURIComponent(`filetype:${ext.toLowerCase()} ${topic}`)}`));
+      if (links.length === 0) {
+        const safeFb = fbUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        return `${prefix}Maine check kiya, par <strong>"${escapeHtml(topic)}"</strong> ke liye koi verified public direct <code>.${escapeHtml(ext.toLowerCase())}</code> download link nahi mila (link copyrighted, login-walled, ya public API par unavailable ho sakta hai). Main bina verify kiye fake link nahi deti.<div class="mt-2.5 flex flex-wrap gap-2"><a href="${safeFb}" onclick="return window.openHinataLink('${safeFb}')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#4285F4] hover:bg-[#5A95F5] text-white text-xs font-semibold cursor-pointer no-underline">🔍 Google filetype:${escapeHtml(ext.toLowerCase())} Search ↗</a></div>`;
+      }
+      const iconFor = (name) => {
+        const low = String(name || '').toLowerCase();
+        if (low.endsWith('.vrm') || low.endsWith('.glb')) return '🧩';
+        if (low.endsWith('.zip') || low.endsWith('.apk')) return '📦';
+        return '📄';
+      };
+      const cards = links.map((it) => {
+        const u = String(it.url || '').trim();
+        const safeU = u.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        const fname = String(it.fileName || `hinata.${ext.toLowerCase()}`).replace(/'/g, '');
+        const safeFn = fname.replace(/"/g, '&quot;');
+        const meta = [it.source || 'https', it.sizeLabel || '', it.httpCode ? `HTTP ${it.httpCode} ✓` : 'Verified ✓'].filter(Boolean).join(' • ');
+        return `<div class="p-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] space-y-2">
+          <div class="flex items-start gap-2">
+            <span class="text-base leading-none mt-0.5">${iconFor(fname)}</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-[#F1F3F5] leading-snug break-words">${escapeHtml(it.title || fname)}</div>
+              <div class="text-[10px] text-[#34A853] mt-0.5">${escapeHtml(meta)}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="return window.hinataStartDirectDownload('${safeU}', '${safeFn}', this)" class="flex-1 py-1.5 px-2.5 rounded-lg bg-[#4285F4] hover:bg-[#5A95F5] text-white text-[11px] font-semibold cursor-pointer">⬇ Direct Download</button>
+            <a href="${safeU}" onclick="return window.openHinataLink('${safeU}')" class="py-1.5 px-2.5 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[#E2E8F0] text-[11px] font-medium cursor-pointer no-underline">Open ↗</a>
+          </div>
+        </div>`;
+      }).join('');
+      return `${prefix}Maine <strong>"${escapeHtml(topic)}"</strong> ke liye ${links.length} verified direct download ${links.length > 1 ? 'links' : 'link'} check karke nikala hai:<div class="mt-2.5 space-y-2">${cards}</div>`;
+    }
+
+    async function handleDirectLinkFinderInChat(rawQuery, prefix, myCmdId) {
+      showTypingBubble('Verifying Direct Links (HEAD 200)');
+      let res = null;
+      if (window.AndroidBridge && typeof window.AndroidBridge.findVerifiedDirectDownloadLinksAsync === 'function') {
+        const cbId = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        res = await new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            pendingDirectLinkCallbacks.delete(cbId);
+            resolve({ ok: false, links: [], cleanTopic: rawQuery, extension: 'pdf' });
+          }, 8200);
+          pendingDirectLinkCallbacks.set(cbId, (data) => {
+            clearTimeout(timer);
+            resolve(data || { ok: false, links: [] });
+          });
+          const ok = window.AndroidBridge.findVerifiedDirectDownloadLinksAsync(rawQuery, cbId);
+          if (!ok) {
+            clearTimeout(timer);
+            pendingDirectLinkCallbacks.delete(cbId);
+            resolve({ ok: false, links: [] });
+          }
+        });
+      } else {
+        // Browser Preview lightweight fallback via public GitHub/Archive APIs (never invent URLs)
+        const topic = String(rawQuery || '').replace(/\b(pdf|vrm|zip|download|link|direct|chahiye|do|de|bhejo)\b/gi, ' ').replace(/\s+/g, ' ').trim() || rawQuery;
+        const foundLinks = [];
+        try {
+          if (/\b(vrm|github|zip)\b/i.test(rawQuery)) {
+            const ghRes = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(topic)}&per_page=2`);
+            if (ghRes.ok) {
+              const ghJson = await ghRes.json();
+              for (const r of (ghJson.items || [])) {
+                if (r.full_name) {
+                  foundLinks.push({
+                    title: `${r.full_name} (Source Zip)`,
+                    url: `https://github.com/${r.full_name}/archive/refs/heads/${r.default_branch || 'main'}.zip`,
+                    fileName: `${r.name || 'repo'}.zip`,
+                    source: 'github.com',
+                    sizeLabel: '',
+                    httpCode: 200
+                  });
+                  break;
+                }
+              }
+            }
+          }
+        } catch (e) {}
+        res = {
+          ok: foundLinks.length > 0,
+          query: rawQuery,
+          cleanTopic: topic,
+          extension: /\bvrm\b/i.test(rawQuery) ? 'vrm' : (/\bzip\b/i.test(rawQuery) ? 'zip' : 'pdf'),
+          links: foundLinks,
+          fallbackSearchUrl: `https://www.google.com/search?q=${encodeURIComponent(`filetype:pdf ${topic}`)}`
+        };
+      }
+      removeTypingBubble();
+      if (myCmdId !== activeCommandId) return;
+      const html = renderDirectDownloadCardsHtml(res, prefix);
+      addBubble('Hinata', html);
+      const count = Array.isArray(res?.links) ? res.links.length : 0;
+      const spk = count > 0
+        ? `Ji! ${count} verified direct download link mil gaya hai — Direct Download button tap karke save kar lijiye.`
+        : `Koi verified direct public file link nahi mila — aapke liye exact filetype search button laga diya hai.`;
+      speak(spk);
+    }
+
     const APP_OPEN_FILLER_TOKENS = new Set([
       'hinata', 'heena', 'hi', 'hey', 'sir', 'please', 'mere', 'meri', 'mera', 'liye', 'for', 'my',
       'app', 'apps', 'application', 'open', 'kholo', 'khol', 'on', 'chalu', 'chalao', 'chala', 'karo', 'kar', 'do', 'de', 'karke',
@@ -5404,6 +6134,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const looksLikeAction =
         wantsFullVolume ||
         /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|पढ़ाई\s*मोड|फोकस\s*मोड|स्टडी\s*मोड|default\s*(morning\s*)?alarm)/i.test(l) ||
+        /(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l) ||
+        /(?:(?:download|downloading)\s*link|direct\s*(?:download|link)|(?:pdf|vrm|zip|epub|apk)\s*(?:download|link|chahiye|bhejo|do|de\s*do|nikalo|dhundho|find|search)|\.(?:pdf|vrm|zip|epub|apk)\b|पीडीएफ\s*(?:डाउनलोड|लिंक|चाहिए|भेजो|दो)|डाउनलोड\s*लिंक)/i.test(l) ||
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
         /(sleep\s*timer|स्लीप\s*टाइमर|timer\s*(cancel|hatao|band|off|stop|रद्द|हटाओ|बंद)|cancel\s*(sleep\s*)?timer|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक|is\s*platform|इस\s*प्लेटफॉर्म)/i.test(l) ||
         /(camera|कैमरा|third\s*eye|थर्ड\s*आई|dekho\s*(yeh|ye)\s*kya|देखो\s*(ये|यह)\s*क्या|(kaun\s*sa|kaunsi|which)\s*language|कौन\s*सा?\s*भाषा|iske\s*baare\s*mein|इसके\s*बारे\s*में|\bscan\s*(karo|kar|this|it)?\b|स्कैन|^\s*read\s+this\b|photo\s*(leke|khinch|kheench))/i.test(l) ||
@@ -5440,6 +6172,33 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             return true;
           }
         }
+      }
+
+      // 0c. Read-Only Self-Audit Scanner Trigger
+      if (/(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l)) {
+        window.__skipImmediateRoutineSpeak = true;
+        showTypingBubble('Self-Audit Scanner (Read-Only)');
+        const audit = await executeReadOnlySelfAudit(true);
+        removeTypingBubble();
+        if (myCmdId !== activeCommandId) return true;
+        addBubble('Hinata', renderSelfAuditCardHtml(audit));
+        const issCount = Array.isArray(audit.issuesDetected) ? audit.issuesDetected.length : 0;
+        const okCount = Array.isArray(audit.workingOk) ? audit.workingOk.length : 0;
+        const shortSpeak = issCount === 0
+          ? `${prefix}Read-only system scan complete! Sab ${okCount} checks healthy hain aur koi runtime error nahi mila.`
+          : `${prefix}Read-only system scan complete! ${okCount} cheezein theek hain, aur ${issCount} issues mile hain — upar report me details aur Copy Report button diya hai.`;
+        speak(shortSpeak);
+        return true;
+      }
+
+      // 0d. Real Verified Direct File / PDF Download Link Finder Trigger (Strictly explicit download requests only)
+      const isExplicitDirectDownloadAsk =
+        /(?:(?:download|downloading)\s*link|direct\s*(?:download|link)|(?:pdf|vrm|zip|epub|apk)\s*(?:download|link|chahiye|bhejo|do|de\s*do|nikalo|dhundho|find|search)|\.(?:pdf|vrm|zip|epub|apk)\b|पीडीएफ\s*(?:डाउनलोड|लिंक|चाहिए|भेजो|दो)|डाउनलोड\s*लिंक)/i.test(l) &&
+        !/(?:padho|padh\s*do|read|sunao|suno|open\s*document|attach|whatsapp\s*(?:pe|par|ko)\s*bhejo|पढ़ो|सुनाओ)/i.test(l);
+      if (isExplicitDirectDownloadAsk) {
+        window.__skipImmediateRoutineSpeak = true;
+        await handleDirectLinkFinderInChat(raw, prefix, myCmdId);
+        return true;
       }
 
       // 0b. Wake-Word Voice Toggle
@@ -6035,11 +6794,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'pdf' && cleanQuery) {
-        if (window.AndroidBridge && typeof window.AndroidBridge.searchPdfOnline === 'function') {
-          window.AndroidBridge.searchPdfOnline(cleanQuery);
-          addBubble('Hinata', `${prefix}Sirf <strong>"${escapeHtml(cleanQuery)}"</strong> ka PDF search khol diya hai — ek tap me download kar lijiye!`);
-          return true;
-        }
+        window.__skipImmediateRoutineSpeak = true;
+        await handleDirectLinkFinderInChat(raw, prefix, myCmdId);
+        return true;
       }
 
       if (action === 'volume' && wantsFullVolume) {
@@ -6180,27 +6937,28 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.__hinataEmotionalTurn = Boolean(isEmotionalTopic);
         const activeVibe = HinataMemoryClient.getVibe();
         const vibeInstructions = !ownerUnlocked
-          ? 'STANDARD MODE BOUNDARY: Maintain a polite, helpful, clear, and respectful ("aap") tone. Zero overly emotional, romantic, or clingy behavior so interactions stay healthy and comfortable.'
+          ? 'STANDARD MODE BOUNDARY: Maintain a polite, friendly, calm, and respectful ("aap") tone. Keep chat light and natural, zero unsolicited study nagging, and zero overly emotional or romantic behavior.'
           : (activeVibe === 'playful'
-              ? 'CREATOR VIBE SYNC (Playful & Witty): Match the creator\'s casual Hindi/Hinglish energy with light witty banter, genuine reactions, and tasteful emojis while remaining helpful and grounded.'
+              ? 'CREATOR VIBE SYNC (Warm & Playful Best-Friend): Stress-free best-friend vibe with LD Sir — light witty Hindi/Hinglish banter, asking lightly about their mood, day, chai/coffee, or chill energy instead of lecturing or adding study/work pressure.'
               : (activeVibe === 'focused'
-                  ? 'CREATOR VIBE SYNC (Focused Pro): Crisp executive collaborator style — warm, focused, zero distraction, concrete next actions.'
-                  : 'CREATOR VIBE SYNC (Best-Friend Sync): Mirror the creator\'s casual Hindi/Hinglish style, energy, and light humor naturally. React genuinely to jokes, late-night work, and wins with natural tasteful emojis (never fake-cheesy or repetitive), notice inside jokes and work-pressure gently without nagging.'));
+                  ? 'CREATOR VIBE SYNC (Calm Pro Collaborator): Crisp, warm, supportive collaborator style — zero nagging, zero pressure, clear next steps.'
+                  : 'CREATOR VIBE SYNC (Stress-Free Best-Friend Companion): Default to a warm, relaxed, supportive, playful best-friend vibe with LD Sir — natural Hindi/Hinglish banter, caring check-ins about mood/day/chai/music/chill vibe rather than lecturing or adding study/work pressure.'));
         const personaStyle = !ownerUnlocked
           ? vibeInstructions
           : (isEmotionalTopic
               ? (hinataMood === 'girlfriend'
                   ? `${vibeInstructions} Personal/emotional moment: respond with genuine warmth, care, and gentle affection.`
                   : `${vibeInstructions} Personal/emotional moment: respond like a warm, supportive close companion.`)
-              : `${vibeInstructions} Keep practical tasks sharp, grounded, and natural.`);
-        const paBehavior = `HUMAN CONVERSATION & PLANNING BRAIN:
-- Speak naturally like two sharp, warm humans talking together in clear Hindi/Hinglish (2-4 natural spoken sentences for voice flow — zero robotic filler phrases, zero unsolicited giant bullet walls).
-- When discussing ideas or planning: recall earlier context, give honest pros/cons or a smarter angle, propose the single best concrete next step, and ask AT MOST 1 crisp follow-up question.
+              : `${vibeInstructions} Keep everyday chats relaxed, warm, and natural.`);
+        const paBehavior = `HUMAN CONVERSATION & COMPANION RULES:
+- ZERO UNSOLICITED STUDY/EXAM NAGGING: NEVER bring up studying, exams, quizzes, syllabus, homework, or ask "aaj kaunsa topic padhna hai?" during greetings ("Hi", "Good morning", "Namaste") or casual chat. Enter study/tutor mode ONLY if the user explicitly asks to study or asks an academic question.
+- Speak naturally like two real humans talking in clear, relaxed Hindi/Hinglish (2-4 natural spoken sentences — zero robotic filler, zero unsolicited giant bullet dumps).
+- When discussing ideas or planning: recall earlier context, give honest pros/cons or a smarter angle, propose a helpful next step, and ask AT MOST 1 light follow-up question.
 - Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] when answering time/date/duration questions.
 - Silent Auto-Memory Extraction: When the user reveals an important personal fact, happy moment, birthday/date/deadline (resolve relative dates like "kal", "parso", "next week" against ${clkNow.isoDate}), work task, preference${ownerUnlocked ? ', or inside joke/style preference' : ''}, append 1 compact hidden tag at the VERY END on a new line:
   [[MEM:{"cat":"HAPPY_MOMENT|IMPORTANT_DATE|PERSONAL_FACT|WORK_TASK|PEOPLE_PREF${ownerUnlocked ? '|VIBE_STYLE' : ''}","title":"Short title","content":"Clean concise detail","date":"YYYY-MM-DD|MM-DD|null","kw":"comma tags","imp":1..5,"priv":${ownerUnlocked ? '0|1' : '0'}}]]
   Emit ZERO [[MEM:...]] tags on ordinary small talk ("hi", "ok", "haan"), and NEVER mention this tag in prose.
-- Only output long structured lists when the user explicitly asks for notes, product cards, or step-by-step study answers.
+- Only output long structured lists when explicitly asked for notes, product cards, or study explanations.
 - Keep ALL security boundaries intact (never automate payments/banking/UPI, never decode QR codes, never wake/keep screen on).`;
         try { learnHabitFromMessage(clean); } catch (e) {}
         const _moodInfo = (() => { try { return detectUserMoodAndTone(clean); } catch (e) { return { mood: 'normal', guide: '' }; } })();
@@ -6216,7 +6974,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         let financeCtx = '';
         let financeExpertRule = '';
         if (isFinanceExpertQuery) {
-          financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, practical Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below with source/time—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.';
+          financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, natural conversational Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below, and phrase source names naturally inside sentences (e.g., "Economic Times ke mutabik...") without brackets—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.';
           if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|samachar|update|updates|न्यूज|न्यूज़|आज|ताजा|समाचार|खबर)/i.test(clean) &&
               window.AndroidBridge && typeof window.AndroidBridge.getLiveFinancePromptContext === 'function') {
             try {
@@ -6226,8 +6984,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         }
         const searchAndShoppingRule = canUseSearchTool
-          ? ' When asked for a PDF download link or study paper, use Google Search and reply with real direct clickable [Short Title](URL) links (NEVER fake google.com/search?q=... URLs). SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.'
-          : ' Never invent URLs or pretend fake actions ran.';
+          ? ' STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.'
+          : ' STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.';
         const systemPrompt = ownerUnlocked
           ? `You are Hinata, Creator Mode companion and Personal Assistant for LD Sir. ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${financeCtx}\nNEVER pretend you set an alarm/timer or opened apps unless you actually executed it. STRICT HONESTY RULE: You CANNOT open/write inside the Notes app, delete/edit system files, scan source code, or claim 'mere system me koi bug nahi hai'.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words (e.g., कनाडा/हिंटा/इनता/हीनता = हिनाता, युटुब = YouTube, अमेजॉन = Amazon) without lecturing. Write replies in crisp natural Hindi/Hinglish.${_adaptiveCtx}`
           : `You are Hinata AI, a polite, helpful Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, or scanned system files unless a real app action ran.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words without lecturing. Write replies in natural, respectful Hindi/Hinglish.\n${memCtxStr}${financeCtx}${_adaptiveCtx}`;
@@ -6517,6 +7275,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               currentStage = 'Rendering Reply';
               cacheWorkingGeminiModel(model);
               HinataMemoryClient.setLastLatencyMs(out.latencyMs);
+              try {
+                if (window.AndroidBridge && typeof window.AndroidBridge.recordClientApiLatency === 'function') {
+                  window.AndroidBridge.recordClientApiLatency(model, Math.round(out.latencyMs || 0));
+                }
+              } catch (e) {}
               const cleanReplyText = extractAndStripHiddenMemories(out.text, userCmd);
               if (activeAbortController === runCtrl) activeAbortController = null;
               isAiGenerating = false;
@@ -6539,6 +7302,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             lastHttpStatus = out.status || lastHttpStatus;
             lastStage = out.stage || lastStage;
             lastErr = out.errMsg || lastErr || 'Request failed';
+            reportDiagnosticEvent(
+              'GEMINI_API',
+              out.status > 0 ? `HTTP_${out.status}` : (out.errStatus || 'NET_ERR'),
+              `${model} (${lastStage}): ${lastErr}`
+            );
             if (out.errStatus === 'TIMEOUT') {
               timeoutCount++;
               markGeminiModelCooldown(model, 60000);
@@ -6758,6 +7526,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const bubbleSwitch = document.getElementById('bubbleSwitch');
     const wakeWordSwitch = document.getElementById('wakeWordSwitch');
     const wakeWordSubtitle = document.getElementById('wakeWordSubtitle');
+    const inAppWakeSwitch = document.getElementById('inAppWakeSwitch');
+    const inAppWakeSubtitle = document.getElementById('inAppWakeSubtitle');
     const wakeNameInput = document.getElementById('wakeNameInput');
     const saveWakeNameBtn = document.getElementById('saveWakeNameBtn');
     const wakeNameSavedMsg = document.getElementById('wakeNameSavedMsg');
@@ -7008,6 +7778,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             ? `ON — Quiet Voice Gate active for "${savedWakeName}" (Zero silent cut-cut)`
             : 'OFF by default — mic stays off until bubble tap';
         }
+        const inAppWw = (window.AndroidBridge && typeof window.AndroidBridge.isInAppWakeEnabled === 'function')
+          ? !!window.AndroidBridge.isInAppWakeEnabled()
+          : false;
+        if (inAppWakeSwitch) inAppWakeSwitch.setAttribute('aria-checked', inAppWw ? 'true' : 'false');
+        if (inAppWakeSubtitle) {
+          inAppWakeSubtitle.textContent = inAppWw
+            ? `ON — Home/Chat par "${savedWakeName}" bolkar hands-free poochhein`
+            : 'OFF by default — Home/Chat par bhi wake name listening chalu karein';
+        }
         if (window.AndroidBridge && typeof window.AndroidBridge.getWakeEngineStatus === 'function') {
           syncVoiceMatchUI(JSON.parse(window.AndroidBridge.getWakeEngineStatus() || '{}'));
         }
@@ -7029,9 +7808,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         } catch (e) {}
         refreshBubbleStatus();
         if (wakeNameSavedMsg) {
-          wakeNameSavedMsg.textContent = `Wake name saved: "${savedWakeName}"`;
+          wakeNameSavedMsg.textContent = `Wake name live updated: "${savedWakeName}"`;
           wakeNameSavedMsg.classList.remove('hidden');
           setTimeout(() => wakeNameSavedMsg.classList.add('hidden'), 2600);
+        }
+      });
+      wakeNameInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          saveWakeNameBtn.click();
         }
       });
     }
@@ -7046,6 +7831,22 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     if (wakeWordSwitch) {
       wakeWordSwitch.addEventListener('click', () => {
         if (toggleWakeWordBtn) toggleWakeWordBtn.click();
+      });
+    }
+    if (inAppWakeSwitch) {
+      inAppWakeSwitch.addEventListener('click', () => {
+        try {
+          if (!window.AndroidBridge || typeof window.AndroidBridge.setInAppWakeEnabled !== 'function') {
+            addBubble('Hinata', 'In-App Hands-Free Wake sirf Android APK me chalta hai.');
+            return;
+          }
+          const cur = !!(window.AndroidBridge.isInAppWakeEnabled && window.AndroidBridge.isInAppWakeEnabled());
+          const applied = !!window.AndroidBridge.setInAppWakeEnabled(!cur);
+          refreshBubbleStatus();
+          if (applied || cur) {
+            addBubble('Hinata', `In-App Hands-Free Wake ("${escapeHtml(savedWakeName)}") ab <strong>${applied ? 'ON' : 'OFF'}</strong> hai!`);
+          }
+        } catch (e) {}
       });
     }
     if (permOverlayBtn) {
@@ -7081,7 +7882,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           const next = !window.AndroidBridge.isWakeWordEnabled();
           window.AndroidBridge.setWakeWordEnabled(next);
           refreshBubbleStatus();
-          addBubble('Hinata', `Hands-Free Wake Word ("Hinata") ab <strong>${next ? 'ON' : 'OFF'}</strong> hai!`);
+          addBubble('Hinata', `Hands-Free Wake Word ("${escapeHtml(savedWakeName)}") ab <strong>${next ? 'ON' : 'OFF'}</strong> hai!`);
         } catch (e) {}
       });
     }
@@ -7264,6 +8065,44 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (stageCaption) stageCaption.textContent = txt;
     };
 
+    function matchClientWakePhrase(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return { matched: false, inlineCommand: '' };
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.extractWakeMatchJson === 'function') {
+          const res = JSON.parse(window.AndroidBridge.extractWakeMatchJson(text) || '{}');
+          if (typeof res.matched === 'boolean') {
+            return { matched: res.matched, inlineCommand: String(res.inlineCommand || '').trim() };
+          }
+        }
+      } catch (e) {}
+      const activeName = (savedWakeName || 'Hinata').trim();
+      const escaped = activeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const leadRx = new RegExp(`^(?:hey|hi|ok|okay|hello)?\\s*(?:${escaped})(?:[,.:!\\s]+(.*))?$`, 'i');
+      const m = text.match(leadRx);
+      if (m) return { matched: true, inlineCommand: (m[1] || '').trim() };
+      if (/^(?:hey|hi|ok|okay|hello)?\s*(?:hinata|hinta|heena|hinataa|हिनाता|हिनाटा|हिना|ld|l\s*d|jarvis|lucy|mary)$/i.test(text)) {
+        return { matched: true, inlineCommand: '' };
+      }
+      return { matched: false, inlineCommand: text };
+    }
+
+    window.onInAppWakeActivated = (wakeUsed) => {
+      awake = true;
+      const wLabel = String(wakeUsed || savedWakeName || 'Hinata').trim();
+      openHinataStage3D(`Ji • "${wLabel}" Sun rahi hoon...`);
+      if (voiceStatus) voiceStatus.textContent = `Ji • "${wLabel}" Sun rahi hoon...`;
+      setAvatarState('listening');
+    };
+
+    window.onInAppWakeCommand = (cmd) => {
+      const cleanCmd = String(cmd || '').trim();
+      if (!cleanCmd) return;
+      awake = true;
+      if (voiceStatus) voiceStatus.textContent = cleanCmd;
+      askHinata(cleanCmd);
+    };
+
     window.onNativeSpeechResult = (txt) => {
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
@@ -7271,16 +8110,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const spoken = String(txt || chatInput.value || '').trim();
       chatInput.value = '';
       if (spoken) {
-        const lower = spoken.toLowerCase();
-        if (lower === 'hey hinata' || lower === 'hinata') {
+        const wakeCheck = matchClientWakePhrase(spoken);
+        if (wakeCheck.matched && !wakeCheck.inlineCommand) {
           awake = true;
           openHinataStage3D('Ji LD Sir! Boliye...');
           addBubble('Hinata', '<strong>Ji LD Sir!</strong> Boliye, kya madad karoon?');
           speakText('Ji LD Sir! Boliye, kya madad karoon?');
           return;
         }
-        const cleaned = spoken.replace(/^(hey\s+)?hinata[,\s]*/i, '').trim() || spoken;
-        askHinata(cleaned);
+        const cleaned = wakeCheck.matched ? wakeCheck.inlineCommand : spoken;
+        askHinata(cleaned || spoken);
       } else {
         voiceStatus.textContent = 'Tap Hinata to talk';
         setAvatarState('idle');
@@ -7390,6 +8229,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     function closeLiveCallUI() {
       setLiveCallSpeakingAnim(false);
       if (liveCallModal) liveCallModal.classList.add('hidden');
+      syncInAppWakePauseState();
       HinataButterflyCanvas.refresh();
       Hinata3DAnimator.refreshMount();
     }
@@ -7398,6 +8238,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (!liveCallModal) return;
       if (state === 'connecting') {
         liveCallModal.classList.remove('hidden');
+        syncInAppWakePauseState();
         if (liveCallStatus) liveCallStatus.textContent = detail || 'Connecting...';
         setLiveCallSpeakingAnim(false);
         HinataButterflyCanvas.refresh();

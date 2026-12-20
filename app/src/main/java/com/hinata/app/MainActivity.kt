@@ -4,14 +4,28 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.app.SearchManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -197,55 +211,7 @@ class MainActivity : AppCompatActivity() {
                 return false
             }
             runOnUiThread {
-                try {
-                    voiceHelper?.stop()
-                    nativeSpeechRecognizer?.destroy()
-                    if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
-                        webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
-                        return@runOnUiThread
-                    }
-                    nativeSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
-                    nativeSpeechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) {
-                            webView.evaluateJavascript("window.onNativeSpeechReady && window.onNativeSpeechReady()", null)
-                        }
-                        override fun onBeginningOfSpeech() {}
-                        override fun onRmsChanged(rmsdB: Float) {}
-                        override fun onBufferReceived(buffer: ByteArray?) {}
-                        override fun onEndOfSpeech() {}
-                        override fun onError(error: Int) {
-                            webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
-                        }
-                        override fun onResults(results: Bundle?) {
-                            val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            val txt = list?.firstOrNull()?.trim().orEmpty()
-                            val safe = JSONObject.quote(txt)
-                            webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
-                        }
-                        override fun onPartialResults(partialResults: Bundle?) {
-                            val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            val txt = list?.firstOrNull()?.trim().orEmpty()
-                            if (txt.isNotEmpty()) {
-                                val safe = JSONObject.quote(txt)
-                                webView.evaluateJavascript("window.onNativeSpeechPartial && window.onNativeSpeechPartial($safe)", null)
-                            }
-                        }
-                        override fun onEvent(eventType: Int, params: Bundle?) {}
-                    })
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
-                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
-                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
-                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
-                    }
-                    nativeSpeechRecognizer?.startListening(intent)
-                } catch (_: Exception) {
-                    webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
-                }
+                startNativeMicInternal(requireTrusted = false)
             }
             return true
         }
@@ -253,7 +219,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopNativeMic() {
             runOnUiThread {
+                isManualNativeMicActive = false
                 try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
+                scheduleInAppWakeResume(650L)
             }
         }
 
@@ -825,7 +793,66 @@ class MainActivity : AppCompatActivity() {
                     startService(i)
                 } catch (_: Exception) {}
             }
+            runOnUiThread {
+                stopInAppWakeListener()
+                scheduleInAppWakeResume(280L)
+            }
             return clean
+        }
+
+        @JavascriptInterface
+        fun isInAppWakeEnabled(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("in_app_wake_enabled", false)
+        }
+
+        @JavascriptInterface
+        fun setInAppWakeEnabled(enabled: Boolean): Boolean {
+            if (enabled && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                }
+                getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    .edit().putBoolean("in_app_wake_enabled", false).apply()
+                return false
+            }
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("in_app_wake_enabled", enabled).apply()
+            runOnUiThread {
+                if (enabled) {
+                    scheduleInAppWakeResume(300L)
+                } else {
+                    stopInAppWakeListener()
+                }
+            }
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun setInAppWakePausedByUi(paused: Boolean) {
+            isInAppWakePausedByUi = paused
+            runOnUiThread {
+                if (paused) {
+                    stopInAppWakeListener()
+                } else {
+                    scheduleInAppWakeResume(650L)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun extractWakeMatchJson(rawText: String): String {
+            val res = HinataOfflineWakeEngine.extractWakeMatch(rawText, getWakeWordName())
+            return JSONObject().apply {
+                put("matched", res.matched)
+                put("wakePhrase", res.wakePhrase)
+                put("inlineCommand", res.inlineCommand)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun stripWakeWordForChat(rawText: String): String {
+            return HinataOfflineWakeEngine.stripLeadingWakeWord(rawText, getWakeWordName())
         }
 
         @JavascriptInterface
@@ -982,9 +1009,21 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun downloadFile(url: String, fileName: String): Boolean {
+            val cleanUrl = url.trim()
+            if (!cleanUrl.startsWith("https://")) {
+                HinataBlackBoxLogger.record(this@MainActivity, "DIRECT_LINK", "NON_HTTPS_BLOCKED", "Blocked non-HTTPS download URL")
+                return false
+            }
             return try {
-                val safeName = fileName.replace(SAFE_FILENAME_RX, "_").ifBlank { "hinata_file.pdf" }
-                val req = DownloadManager.Request(Uri.parse(url)).apply {
+                val extGuess = cleanUrl.substringBefore('?').substringBefore('#').substringAfterLast('.', "pdf")
+                    .lowercase(Locale.ROOT).takeIf { it.length in 2..5 && it.all { ch -> ch.isLetterOrDigit() } } ?: "pdf"
+                val baseName = fileName.replace(SAFE_FILENAME_RX, "_").trim('_')
+                val safeName = when {
+                    baseName.isBlank() -> "hinata_file.$extGuess"
+                    !baseName.contains('.') -> "$baseName.$extGuess"
+                    else -> baseName
+                }
+                val req = DownloadManager.Request(Uri.parse(cleanUrl)).apply {
                     setTitle(safeName)
                     setDescription("Downloading via Hinata AI")
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -993,9 +1032,70 @@ class MainActivity : AppCompatActivity() {
                 val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 dm.enqueue(req)
                 true
+            } catch (ex: Exception) {
+                HinataBlackBoxLogger.record(this@MainActivity, "DIRECT_LINK", "DL_MGR_ERR", ex.message ?: "DownloadManager failed")
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun findVerifiedDirectDownloadLinksAsync(query: String, callbackId: String): Boolean {
+            if (!requireTrusted()) return false
+            val q = query.trim()
+            if (q.isEmpty()) return false
+            Thread {
+                val resJson = try {
+                    HinataDirectLinkFinder.findDirectLinksBlocking(this@MainActivity, q).toString()
+                } catch (ex: Exception) {
+                    HinataBlackBoxLogger.record(this@MainActivity, "DIRECT_LINK", "FINDER_ERR", ex.message ?: "Finder failed")
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("query", q)
+                        put("cleanTopic", q)
+                        put("extension", "pdf")
+                        put("links", JSONArray())
+                        put("fallbackSearchUrl", "https://www.google.com/search?q=" + Uri.encode("filetype:pdf $q"))
+                        put("fallbackLabel", "Google Search (filetype:pdf)")
+                    }.toString()
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val cb = JSONObject.quote(callbackId)
+                        val payload = JSONObject.quote(resJson)
+                        webView.evaluateJavascript(
+                            "window.onHinataDirectLinksResult && window.onHinataDirectLinksResult($cb, $payload);",
+                            null
+                        )
+                    }
+                }
+            }.apply {
+                name = "Hinata-DirectLinks"
+                isDaemon = true
+            }.start()
+            return true
+        }
+
+        @JavascriptInterface
+        fun copyTextToClipboard(text: String): Boolean {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(ClipData.newPlainText("Hinata Diagnostic Report", text))
+                true
             } catch (_: Exception) {
                 false
             }
+        }
+
+        @JavascriptInterface
+        fun logDiagnosticEvent(subsystem: String, code: String, detail: String) {
+            if (!requireTrusted()) return
+            HinataBlackBoxLogger.record(this@MainActivity, subsystem, code, detail)
+        }
+
+        @JavascriptInterface
+        fun recordClientApiLatency(model: String, latencyMs: Long) {
+            if (!requireTrusted()) return
+            HinataBlackBoxLogger.recordApiLatency(this@MainActivity, model, latencyMs)
         }
 
         @JavascriptInterface
@@ -1597,6 +1697,105 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getAntiTheftConfigJson(): String {
+            if (!requireTrusted() || !HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return "{\"ok\":false,\"error\":\"Creator access required\"}"
+            }
+            return HinataAntiTheftGuardian.getConfigJson(this@MainActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun saveAntiTheftConfigJson(rawJson: String): String {
+            if (!requireTrusted() || !HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return "{\"ok\":false,\"error\":\"Creator access required\"}"
+            }
+            return HinataAntiTheftGuardian.saveConfigJson(this@MainActivity, rawJson).toString()
+        }
+
+        @JavascriptInterface
+        fun setAntiTheftEnabled(enabled: Boolean): String {
+            if (!requireTrusted() || !HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return "{\"ok\":false,\"error\":\"Creator access required\"}"
+            }
+            if (enabled && !HinataAntiTheftGuardian.hasFineLocationPermission(this@MainActivity) &&
+                !HinataAntiTheftGuardian.hasCoarseLocationPermission(this@MainActivity)
+            ) {
+                requestAntiTheftLocationPermissions(backgroundToo = true)
+            }
+            HinataAntiTheftGuardian.setEnabled(this@MainActivity, enabled)
+            return HinataAntiTheftGuardian.getConfigJson(this@MainActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun requestAntiTheftLocationPermissions(backgroundToo: Boolean): String {
+            if (!requireTrusted() || !HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return "{\"ok\":false}"
+            }
+            val hasFg = HinataAntiTheftGuardian.hasFineLocationPermission(this@MainActivity) ||
+                HinataAntiTheftGuardian.hasCoarseLocationPermission(this@MainActivity)
+            val hasBg = HinataAntiTheftGuardian.hasBackgroundLocationPermission(this@MainActivity)
+            runOnUiThread {
+                if (!hasFg) {
+                    pendingBgLocationRequest = backgroundToo
+                    ActivityCompat.requestPermissions(
+                        this@MainActivity,
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                        106
+                    )
+                } else if (backgroundToo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasBg) {
+                    pendingBgLocationRequest = false
+                    try {
+                        ActivityCompat.requestPermissions(
+                            this@MainActivity,
+                            arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+                            107
+                        )
+                    } catch (_: Exception) {
+                        openAppPermissionDetails()
+                    }
+                }
+            }
+            return JSONObject().apply {
+                put("ok", true)
+                put("fineLocationPerm", hasFg)
+                put("bgLocationPerm", hasBg)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun sendTestAntiTheftAlertAsync(callbackId: String): Boolean {
+            if (!requireTrusted() || !HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return false
+            }
+            Thread {
+                val res = HinataAntiTheftGuardian.sendFindMyPhoneAlertBlocking(this@MainActivity, "Manual Test Alert")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val cb = JSONObject.quote(callbackId)
+                        val payload = JSONObject.quote(res.toString())
+                        webView.evaluateJavascript(
+                            "window.onAntiTheftTestResult && window.onAntiTheftTestResult($cb, $payload);",
+                            null
+                        )
+                    }
+                }
+            }.apply {
+                name = "Hinata-AntiTheftTest"
+                isDaemon = true
+            }.start()
+            return true
+        }
+
+        @JavascriptInterface
+        fun stopAntiTheftRingAlert(): Boolean {
+            if (!requireTrusted() || !HinataMemoryDb.isCreatorUnlocked(this@MainActivity)) {
+                return false
+            }
+            HinataAntiTheftGuardian.stopRingAlert(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
         fun setLastApiLatencyMs(ms: Long) {
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .edit()
@@ -1748,6 +1947,258 @@ class MainActivity : AppCompatActivity() {
                 JSONObject().apply {
                     put("ok", false)
                     put("error", ex.message ?: "Native check failed")
+                }.toString()
+            }
+        }
+
+        /**
+         * Strictly Read-Only Full Self-Audit & Black-Box Diagnostic Scanner.
+         * Never mutates settings, prefs, caches, or service bindings during scan.
+         */
+        @JavascriptInterface
+        fun runFullSelfAudit(jsDiagJson: String = "{}"): String {
+            if (!requireTrusted()) return "{\"ok\":false,\"error\":\"Untrusted origin\"}"
+            return try {
+                val jsDiag = try { JSONObject(jsDiagJson.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
+                val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                val db = ensureMemoryDb()
+                val dbStats = db.getHealthStatsJson()
+
+                val pkgInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
+                val appVerName = pkgInfo?.versionName ?: "44.0"
+                val appVerCode = if (pkgInfo == null) 44L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+
+                val apiKeyPresent = !prefs.getString("gemini_api_key", "")?.trim().isNullOrEmpty()
+                val micOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val camOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.READ_MEDIA_AUDIO
+                } else {
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                }
+                val musicPermOk = ContextCompat.checkSelfPermission(this@MainActivity, audioPerm) == PackageManager.PERMISSION_GRANTED
+                val notifPermOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                val overlayOk = Settings.canDrawOverlays(this@MainActivity)
+
+                val accSettingsOn = HinataAccessibilityService.isAccessibilitySettingsEnabled(this@MainActivity)
+                val accBound = HinataAccessibilityService.isServiceBound()
+                val notifAccessOn = HinataNotificationListener.isListenerEnabled(this@MainActivity)
+                val notifConnected = HinataNotificationListener.isListenerConnected()
+
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val batteryUnrestricted = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+                        pm.isIgnoringBatteryOptimizations(packageName)
+                    } else true
+                } catch (_: Exception) { false }
+
+                val wakeName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+                val bubbleEnabled = prefs.getBoolean("floating_bubble_enabled", false)
+                val bubbleWakeEnabled = prefs.getBoolean("wake_word_enabled", false)
+                val inAppWakeEnabled = prefs.getBoolean("in_app_wake_enabled", false)
+                val speechAvail = SpeechRecognizer.isRecognitionAvailable(this@MainActivity)
+
+                val nativeModels = HinataAiRouter.readCachedDiscoveredModels(this@MainActivity)
+                val cbSnap = HinataAiRouter.getCircuitBreakerSnapshotJson()
+                val bbSnap = HinataBlackBoxLogger.getSnapshotReadOnly(this@MainActivity)
+
+                val workingOk = JSONArray()
+                val issues = JSONArray()
+                val suggestions = JSONArray()
+
+                // SQLite & Memory
+                if (dbStats.optBoolean("ok", false)) {
+                    workingOk.put("SQLite Memory DB healthy (${dbStats.optInt("memoriesCount", 0)} memories, ${dbStats.optLong("dbSizeKb", 0)} KB, ${if (dbStats.optBoolean("walEnabled", false)) "WAL" else "Journal"})")
+                } else {
+                    issues.put("SQLite Memory DB check failed")
+                    suggestions.put("Export a memory backup from Settings -> Memory & Moments and restart the app.")
+                }
+
+                // API & Models
+                val jsDiscCount = jsDiag.optInt("discoveredCount", 0)
+                val jsModelsArr = jsDiag.optJSONArray("discoveredModels") ?: JSONArray()
+                val totalDiscovered = maxOf(nativeModels.size, jsDiscCount)
+                val avgLat = bbSnap.optLong("avgLatencyMs", 0L).let { if (it > 0L) it else jsDiag.optLong("lastLatencyMs", 0L) }
+                val activeModelLabel = jsDiag.optString("workingModel", "").ifBlank { cbSnap.optString("lastWorkingModel", "") }
+                if (apiKeyPresent) {
+                    workingOk.put("Gemini API Key configured ($totalDiscovered cached models${if (activeModelLabel.isNotEmpty()) ", winner: $activeModelLabel" else ""}${if (avgLat > 0L) ", avg latency: ${avgLat}ms" else ""})")
+                } else {
+                    issues.put("Gemini API Key is not saved")
+                    suggestions.put("Add your Gemini API Key in Settings -> API Key & AI Engine for live AI, Camera, and Aoede voice.")
+                }
+
+                val jsPingErr = jsDiag.optString("livePingError", "").trim()
+                val jsPingOk = jsDiag.optBoolean("livePingOk", false)
+                val jsPingRtt = jsDiag.optInt("livePingLatencyMs", 0)
+                if (jsPingOk) {
+                    workingOk.put("Live Gemini API reachable right now (${jsPingRtt}ms)")
+                } else if (jsPingErr.isNotEmpty()) {
+                    issues.put("Live Gemini ping issue: $jsPingErr")
+                }
+
+                // Cooldowns & Free Tier Search flag
+                val nativeCooldowns = cbSnap.optJSONArray("cooldowns") ?: JSONArray()
+                val jsCooldowns = jsDiag.optJSONArray("cooldowns") ?: JSONArray()
+                if (nativeCooldowns.length() == 0 && jsCooldowns.length() == 0) {
+                    workingOk.put("AI Circuit Breaker clear (0 models on cooldown)")
+                } else {
+                    val cdParts = ArrayList<String>()
+                    for (i in 0 until nativeCooldowns.length()) {
+                        val o = nativeCooldowns.optJSONObject(i) ?: continue
+                        cdParts.add("${o.optString("model")}(${o.optInt("remainingSec")}s)")
+                    }
+                    for (i in 0 until jsCooldowns.length()) {
+                        val o = jsCooldowns.optJSONObject(i) ?: continue
+                        cdParts.add("${o.optString("model")}(${o.optInt("remainingSec")}s)")
+                    }
+                    issues.put("Model circuit-breaker active: ${cdParts.distinct().joinToString(", ")}")
+                    suggestions.put("Cooldown models recover automatically after 60s; check quota/network if 429/timeout repeats.")
+                }
+                if (jsDiag.optBoolean("freeTierSearchDisabled", false)) {
+                    suggestions.put("Free-Tier google_search grounding cooldown active (safe fallback enabled; RSS + direct-link finder work keyless).")
+                }
+
+                // Permissions
+                if (micOk && camOk && musicPermOk) {
+                    workingOk.put("Core runtime permissions granted (Microphone, Camera, Local Audio)")
+                } else {
+                    val miss = ArrayList<String>()
+                    if (!micOk) miss.add("Microphone")
+                    if (!camOk) miss.add("Camera")
+                    if (!musicPermOk) miss.add("Audio/Storage")
+                    issues.put("Missing runtime permissions: ${miss.joinToString(", ")}")
+                    suggestions.put("Grant ${miss.joinToString(", ")} permissions in Android App Settings.")
+                }
+                if (!notifPermOk) {
+                    issues.put("POST_NOTIFICATIONS permission missing (blocks Finance Brief & timer alerts)")
+                } else {
+                    workingOk.put("Notification posting permission granted")
+                }
+
+                // Accessibility & Notification Listener
+                when {
+                    accBound -> workingOk.put("Accessibility Service connected & bound (scrolling/gestures ready)")
+                    accSettingsOn -> {
+                        issues.put("Accessibility toggle is ON in Android Settings, but OS is NOT currently bound")
+                        suggestions.put("Toggle Accessibility -> Hinata AI OFF then ON (and enable 'Allow restricted settings' in App Info on Realme/Android 13+).")
+                    }
+                    else -> {
+                        issues.put("Accessibility Service is OFF (hands-free screen scrolling & back/home disabled)")
+                        suggestions.put("Turn ON Hinata AI Accessibility in Settings if you want hands-free Reels/page scrolling.")
+                    }
+                }
+                when {
+                    notifConnected -> workingOk.put("Notification Listener connected (WhatsApp read & Direct Reply ready)")
+                    notifAccessOn -> {
+                        issues.put("Notification Listener allowed in Settings, currently disconnected from OS")
+                        suggestions.put("Toggle Notification Access for Hinata AI OFF/ON once to restore WhatsApp message reader.")
+                    }
+                    else -> suggestions.put("Notification Access is OFF (optional: enable to read/reply to WhatsApp messages by voice).")
+                }
+
+                // Overlay & Wake Word
+                if (overlayOk) {
+                    workingOk.put("Floating Overlay permission granted (bubble running: ${if (bubbleEnabled && BubbleService.isServiceRunning) "YES" else "NO"})")
+                } else {
+                    suggestions.put("Display Over Other Apps is OFF (needed only if you use Floating Bubble).")
+                }
+                if (speechAvail) {
+                    workingOk.put("SpeechRecognizer available | Wake name: \"$wakeName\" (Bubble Wake: ${if (bubbleWakeEnabled) "ON" else "OFF"}, In-App Wake: ${if (inAppWakeEnabled) "ON" else "OFF"})")
+                } else {
+                    issues.put("Android SpeechRecognizer service reported unavailable")
+                    suggestions.put("Enable Google App / Speech Recognition & Synthesis on your phone.")
+                }
+                val wakeErr = HinataVoicePrintEngine.wakeEngineError.trim()
+                if (wakeErr.isNotEmpty()) {
+                    issues.put("Wake Engine notice: $wakeErr")
+                }
+
+                // Battery optimization
+                if (batteryUnrestricted) {
+                    workingOk.put("Battery optimization disabled (Unrestricted background reliability)")
+                } else {
+                    issues.put("Battery optimization is still restricting background tasks (Realme/ColorOS may kill Bubble/Brief)")
+                    suggestions.put("Set Hinata AI Battery usage to 'Unrestricted / Allow background activity' in Phone Settings.")
+                }
+
+                // Black-box recent events
+                val totalRecorded = bbSnap.optInt("totalRecordedErrors", 0)
+                val countsObj = bbSnap.optJSONObject("countsBySubsystem") ?: JSONObject()
+                val recentArr = bbSnap.optJSONArray("recentEvents") ?: JSONArray()
+                if (totalRecorded == 0) {
+                    workingOk.put("Black-Box Logger clean (0 runtime errors recorded)")
+                } else {
+                    val countPairs = ArrayList<String>()
+                    val cKeys = countsObj.keys()
+                    while (cKeys.hasNext()) {
+                        val k = cKeys.next()
+                        countPairs.add("$k:${countsObj.optInt(k, 0)}")
+                    }
+                    issues.put("Black-Box recorded $totalRecorded runtime events (${countPairs.joinToString(", ")})")
+                    val http429 = recentArr.toString().contains("HTTP_429")
+                    if (http429) {
+                        suggestions.put("HTTP 429 quota hits seen in Black-Box log — avoid rapid duplicate queries or verify free-tier quota.")
+                    }
+                }
+
+                // Build clean shareable plain-text report
+                val tsNow = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                val sb = StringBuilder()
+                sb.append("HINATA AI SELF-AUDIT REPORT (READ-ONLY)\n")
+                sb.append("App: v").append(appVerName).append(" (code ").append(appVerCode).append(") | Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+                sb.append("Scanned: ").append(tsNow).append("\n\n")
+                sb.append("== WORKING OK ==\n")
+                for (i in 0 until workingOk.length()) sb.append("- ").append(workingOk.getString(i)).append("\n")
+                sb.append("\n== BUGS / ISSUES DETECTED ==\n")
+                if (issues.length() == 0) {
+                    sb.append("- None detected\n")
+                } else {
+                    for (i in 0 until issues.length()) sb.append("- ").append(issues.getString(i)).append("\n")
+                }
+                sb.append("\n== UPGRADE SUGGESTIONS ==\n")
+                if (suggestions.length() == 0) {
+                    sb.append("- Everything looks optimal right now.\n")
+                } else {
+                    for (i in 0 until suggestions.length()) sb.append("- ").append(suggestions.getString(i)).append("\n")
+                }
+                if (recentArr.length() > 0) {
+                    sb.append("\n== BLACK-BOX LAST ").append(recentArr.length()).append(" EVENTS (SANITIZED) ==\n")
+                    for (i in 0 until recentArr.length()) {
+                        val ev = recentArr.optJSONObject(i) ?: continue
+                        sb.append("[").append(ev.optString("time")).append("] ")
+                            .append(ev.optString("subsystem")).append(" / ")
+                            .append(ev.optString("code"))
+                        val dt = ev.optString("detail", "")
+                        if (dt.isNotEmpty()) sb.append(" - ").append(dt)
+                        sb.append("\n")
+                    }
+                }
+                if (nativeModels.isNotEmpty() || jsModelsArr.length() > 0) {
+                    val mSample = ArrayList<String>()
+                    for (m in nativeModels) mSample.add(m)
+                    for (i in 0 until jsModelsArr.length()) mSample.add(jsModelsArr.optString(i))
+                    sb.append("\nDiscovered Text Models: ").append(mSample.distinct().take(8).joinToString(", ")).append("\n")
+                }
+
+                JSONObject().apply {
+                    put("ok", true)
+                    put("readOnly", true)
+                    put("appVersion", "$appVerName ($appVerCode)")
+                    put("androidVersion", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    put("workingOk", workingOk)
+                    put("issuesDetected", issues)
+                    put("upgradeSuggestions", suggestions)
+                    put("blackBox", bbSnap)
+                    put("circuitBreaker", cbSnap)
+                    put("batteryUnrestricted", batteryUnrestricted)
+                    put("reportText", sb.toString().trim())
+                }.toString()
+            } catch (ex: Exception) {
+                HinataBlackBoxLogger.record(this@MainActivity, "SELF_AUDIT", "AUDIT_ERR", ex.message ?: "Audit exception")
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", ex.message ?: "Self-audit failed")
                 }.toString()
             }
         }
@@ -1937,8 +2388,512 @@ class MainActivity : AppCompatActivity() {
         webView.post { handleSpecialActionIntent(intent) }
     }
 
+    private val inAppWakeHandler = Handler(Looper.getMainLooper())
+    @Volatile private var isManualNativeMicActive = false
+    @Volatile private var isInAppWakePausedByUi = false
+    @Volatile private var isInAppGateRunning = false
+    @Volatile private var isInAppWakeChecking = false
+    @Volatile private var inAppWakeTriggered = false
+    @Volatile private var lastInAppAudioReleasedAtMs = 0L
+    @Volatile private var lastInAppSrDestroyedAtMs = 0L
+    private var inAppWakeGateThread: Thread? = null
+    private var inAppWakeRecognizer: SpeechRecognizer? = null
+    private var inAppWakeInlineCmd = ""
+    private var inAppWakeLastTranscript = ""
+
+    private val inAppWakeResumeRunnable = Runnable {
+        startInAppWakeIfEligible()
+    }
+    private val inAppWakeCheckLaunchRunnable = Runnable {
+        launchInAppWakeSpeechCheck(useFallbackLocale = false)
+    }
+    private val inAppWakeSilenceRunnable = Runnable {
+        finishInAppWakeTriggeredCapture()
+    }
+    private val inAppWakeTimeoutRunnable = Runnable {
+        if (inAppWakeTriggered) {
+            finishInAppWakeTriggeredCapture()
+        } else {
+            finishInAppWakeUnmatchedOrTimeout()
+        }
+    }
+
+    private fun activeSavedWakeName(): String {
+        return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            .getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+    }
+
+    private fun startNativeMicInternal(requireTrusted: Boolean = false) {
+        if (isFinishing || isDestroyed) return
+        if (requireTrusted && !isTrustedWebOrigin) return
+        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            return
+        }
+        isManualNativeMicActive = true
+        stopInAppWakeListener()
+        voiceHelper?.stop()
+
+        val now = SystemClock.elapsedRealtime()
+        val audioSettle = (100L - (now - lastInAppAudioReleasedAtMs)).coerceAtLeast(0L)
+        val srSettle = (220L - (now - lastInAppSrDestroyedAtMs)).coerceAtLeast(0L)
+        val waitMs = max(audioSettle, srSettle).coerceIn(0L, 260L)
+
+        inAppWakeHandler.postDelayed({
+            if (isFinishing || isDestroyed || !isManualNativeMicActive) return@postDelayed
+            try {
+                try {
+                    nativeSpeechRecognizer?.setRecognitionListener(null)
+                    nativeSpeechRecognizer?.destroy()
+                } catch (_: Exception) {}
+                if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
+                    isManualNativeMicActive = false
+                    webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
+                    scheduleInAppWakeResume(900L)
+                    return@postDelayed
+                }
+                nativeSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
+                nativeSpeechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        webView.evaluateJavascript("window.onNativeSpeechReady && window.onNativeSpeechReady()", null)
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) {
+                        isManualNativeMicActive = false
+                        if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
+                        }
+                        webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
+                        scheduleInAppWakeResume(800L)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        isManualNativeMicActive = false
+                        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                        val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+                        val safe = JSONObject.quote(txt)
+                        webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
+                        scheduleInAppWakeResume(950L)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                        val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+                        if (txt.isNotEmpty()) {
+                            val safe = JSONObject.quote(txt)
+                            webView.evaluateJavascript("window.onNativeSpeechPartial && window.onNativeSpeechPartial($safe)", null)
+                        }
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+                }
+                nativeSpeechRecognizer?.startListening(intent)
+            } catch (_: Exception) {
+                isManualNativeMicActive = false
+                webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
+                scheduleInAppWakeResume(900L)
+            }
+        }, waitMs)
+    }
+
+    private fun isInAppWakeEligible(): Boolean {
+        if (isFinishing || isDestroyed || !isAppInForeground) return false
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("in_app_wake_enabled", false)) return false
+        if (isManualNativeMicActive || isInAppWakePausedByUi) return false
+        if (voiceHelper?.isSpeaking() == true) return false
+        val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        val mode = try { am?.mode ?: AudioManager.MODE_NORMAL } catch (_: Exception) { AudioManager.MODE_NORMAL }
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE) {
+            return false
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
+        return SpeechRecognizer.isRecognitionAvailable(this)
+    }
+
+    private fun scheduleInAppWakeResume(delayMs: Long = 550L) {
+        inAppWakeHandler.removeCallbacks(inAppWakeResumeRunnable)
+        if (isFinishing || isDestroyed || !isAppInForeground) return
+        inAppWakeHandler.postDelayed(inAppWakeResumeRunnable, delayMs)
+    }
+
+    private fun stopInAppWakeGate() {
+        isInAppGateRunning = false
+        val t = inAppWakeGateThread
+        inAppWakeGateThread = null
+        if (t != null && t.isAlive && Thread.currentThread() !== t) {
+            try { t.interrupt() } catch (_: Exception) {}
+            try { t.join(220L) } catch (_: Exception) {}
+        }
+    }
+
+    private fun destroyInAppWakeRecognizer() {
+        inAppWakeHandler.removeCallbacks(inAppWakeCheckLaunchRunnable)
+        inAppWakeHandler.removeCallbacks(inAppWakeSilenceRunnable)
+        inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
+        isInAppWakeChecking = false
+        inAppWakeTriggered = false
+        inAppWakeInlineCmd = ""
+        inAppWakeLastTranscript = ""
+        if (inAppWakeRecognizer != null) {
+            try { inAppWakeRecognizer?.setRecognitionListener(null) } catch (_: Exception) {}
+            try { inAppWakeRecognizer?.cancel() } catch (_: Exception) {}
+            try { inAppWakeRecognizer?.destroy() } catch (_: Exception) {}
+            inAppWakeRecognizer = null
+            lastInAppSrDestroyedAtMs = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun stopInAppWakeListener() {
+        inAppWakeHandler.removeCallbacks(inAppWakeResumeRunnable)
+        stopInAppWakeGate()
+        destroyInAppWakeRecognizer()
+    }
+
+    private fun startInAppWakeIfEligible() {
+        if (!isInAppWakeEligible()) {
+            stopInAppWakeGate()
+            destroyInAppWakeRecognizer()
+            if (isAppInForeground && !isFinishing && !isDestroyed) {
+                val en = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("in_app_wake_enabled", false)
+                if (en) scheduleInAppWakeResume(900L)
+            }
+            return
+        }
+        if (isInAppGateRunning || isInAppWakeChecking) return
+        val sinceSrDestroy = SystemClock.elapsedRealtime() - lastInAppSrDestroyedAtMs
+        if (sinceSrDestroy < 180L) {
+            scheduleInAppWakeResume((180L - sinceSrDestroy).coerceAtLeast(50L))
+            return
+        }
+        startInAppQuietGate()
+    }
+
+    private fun startInAppQuietGate() {
+        if (isFinishing || isDestroyed || isInAppGateRunning || isInAppWakeChecking || !isInAppWakeEligible()) return
+        isInAppGateRunning = true
+        val thread = Thread {
+            val sampleRate = 16000
+            val frameSamples = 480
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(frameSamples * 4)
+            val bufBytes = max(minBuf, frameSamples * 4 * 4)
+
+            var ar: AudioRecord? = null
+            for (src in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+                try {
+                    val rec = AudioRecord(src, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
+                    if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                        ar = rec
+                        break
+                    }
+                    try { rec.release() } catch (_: Exception) {}
+                } catch (_: Exception) {}
+            }
+            if (ar == null) {
+                isInAppGateRunning = false
+                inAppWakeHandler.post { scheduleInAppWakeResume(1800L) }
+                return@Thread
+            }
+
+            var aec: AcousticEchoCanceler? = null
+            var ns: NoiseSuppressor? = null
+            try {
+                if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(ar.audioSessionId)?.apply { enabled = true }
+            } catch (_: Exception) {}
+            try {
+                if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(ar.audioSessionId)?.apply { enabled = true }
+            } catch (_: Exception) {}
+
+            var speechOnset = false
+            try {
+                ar.startRecording()
+                if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("AudioRecord not recording")
+                }
+                val pcm = ShortArray(frameSamples)
+                var ambientRms = 185f
+                var onsetFrames = 0
+                var eligibilityChecks = 0
+
+                while (isInAppGateRunning && !Thread.currentThread().isInterrupted && isAppInForeground) {
+                    eligibilityChecks++
+                    if (eligibilityChecks % 10 == 0 && !isInAppWakeEligible()) break
+                    val read = try { ar.read(pcm, 0, frameSamples) } catch (_: Exception) { -1 }
+                    if (read <= 0) {
+                        try { Thread.sleep(25L) } catch (_: InterruptedException) { break }
+                        continue
+                    }
+                    var sumSq = 0.0
+                    var zeroCross = 0
+                    var prev = pcm[0].toInt()
+                    for (i in 0 until read) {
+                        val s = pcm[i].toDouble()
+                        sumSq += s * s
+                        if (i > 0) {
+                            val cur = pcm[i].toInt()
+                            if ((cur >= 0 && prev < 0) || (cur < 0 && prev >= 0)) zeroCross++
+                            prev = cur
+                        }
+                    }
+                    val rms = sqrt(sumSq / read).toFloat()
+                    val zcr = zeroCross.toFloat() / read
+                    ambientRms = if (rms < ambientRms * 1.45f) {
+                        (ambientRms * 0.94f + rms * 0.06f).coerceIn(110f, 1800f)
+                    } else {
+                        ambientRms
+                    }
+                    val threshold = max(320f, ambientRms * 2.15f)
+                    if (rms >= threshold && zcr in 0.015f..0.48f) {
+                        onsetFrames++
+                        if (onsetFrames >= 3) {
+                            speechOnset = true
+                            break
+                        }
+                    } else {
+                        onsetFrames = (onsetFrames - 1).coerceAtLeast(0)
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { aec?.release() } catch (_: Exception) {}
+                try { ns?.release() } catch (_: Exception) {}
+                try { if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) ar.stop() } catch (_: Exception) {}
+                try { ar.release() } catch (_: Exception) {}
+                lastInAppAudioReleasedAtMs = SystemClock.elapsedRealtime()
+                isInAppGateRunning = false
+                if (inAppWakeGateThread === Thread.currentThread()) inAppWakeGateThread = null
+            }
+
+            if (speechOnset && isInAppWakeEligible()) {
+                inAppWakeHandler.post {
+                    if (isInAppWakeEligible() && !isInAppWakeChecking) {
+                        val settle = (95L - (SystemClock.elapsedRealtime() - lastInAppAudioReleasedAtMs)).coerceIn(30L, 110L)
+                        inAppWakeHandler.removeCallbacks(inAppWakeCheckLaunchRunnable)
+                        inAppWakeHandler.postDelayed(inAppWakeCheckLaunchRunnable, settle)
+                    }
+                }
+            }
+        }.apply {
+            name = "Hinata-InAppWakeGate"
+            isDaemon = true
+        }
+        inAppWakeGateThread = thread
+        thread.start()
+    }
+
+    private fun launchInAppWakeSpeechCheck(useFallbackLocale: Boolean = false) {
+        if (!isInAppWakeEligible()) return
+        val srGap = SystemClock.elapsedRealtime() - lastInAppSrDestroyedAtMs
+        if (srGap < 220L) {
+            inAppWakeHandler.postDelayed({ launchInAppWakeSpeechCheck(useFallbackLocale) }, (220L - srGap).coerceAtLeast(40L))
+            return
+        }
+        stopInAppWakeGate()
+        destroyInAppWakeRecognizer()
+
+        try {
+            val sr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+            inAppWakeRecognizer = sr
+            isInAppWakeChecking = true
+            inAppWakeTriggered = false
+            inAppWakeInlineCmd = ""
+            inAppWakeLastTranscript = ""
+
+            val wakeTarget = activeSavedWakeName()
+
+            fun findWakeMatch(candidates: List<String>, fallbackTxt: String): Pair<String, HinataOfflineWakeEngine.WakeMatchResult>? {
+                var firstMatch: Pair<String, HinataOfflineWakeEngine.WakeMatchResult>? = null
+                for (c in candidates.take(5)) {
+                    val m = HinataOfflineWakeEngine.extractWakeMatch(c, wakeTarget)
+                    if (m.matched) {
+                        if (m.inlineCommand.isNotBlank()) return c to m
+                        if (firstMatch == null) firstMatch = c to m
+                    }
+                }
+                if (firstMatch != null) return firstMatch
+                if (inAppWakeTriggered && fallbackTxt.isNotBlank()) {
+                    val m = HinataOfflineWakeEngine.extractWakeMatch(fallbackTxt, wakeTarget)
+                    if (m.matched) return fallbackTxt to m
+                }
+                return null
+            }
+
+            fun onMatched(candidate: String, match: HinataOfflineWakeEngine.WakeMatchResult, isFinal: Boolean) {
+                inAppWakeTriggered = true
+                inAppWakeLastTranscript = candidate
+                val trailing = match.inlineCommand.trim()
+                if (trailing.isNotEmpty()) {
+                    inAppWakeInlineCmd = trailing
+                }
+                inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
+                inAppWakeHandler.removeCallbacks(inAppWakeSilenceRunnable)
+                if (isFinal) {
+                    finishInAppWakeTriggeredCapture()
+                } else {
+                    val waitMs = if (inAppWakeInlineCmd.isNotEmpty()) 1350L else 1900L
+                    inAppWakeHandler.postDelayed(inAppWakeSilenceRunnable, waitMs)
+                }
+            }
+
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
+                    inAppWakeHandler.postDelayed(inAppWakeTimeoutRunnable, 5400L)
+                }
+                override fun onBeginningOfSpeech() {
+                    inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
+                    inAppWakeHandler.postDelayed(inAppWakeTimeoutRunnable, 5000L)
+                }
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (!isInAppWakeChecking || !isInAppWakeEligible()) return
+                    val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val firstTxt = list.firstOrNull()?.trim().orEmpty()
+                    if (firstTxt.isNotEmpty()) inAppWakeLastTranscript = firstTxt
+                    val matchPair = findWakeMatch(list, firstTxt)
+                    if (matchPair != null) {
+                        onMatched(matchPair.first.ifEmpty { firstTxt }, matchPair.second, isFinal = false)
+                    } else if (inAppWakeTriggered && firstTxt.length > inAppWakeInlineCmd.length) {
+                        val cleaned = HinataOfflineWakeEngine.stripLeadingWakeWord(firstTxt, wakeTarget).trim()
+                        if (cleaned.isNotEmpty()) {
+                            inAppWakeInlineCmd = cleaned
+                            inAppWakeHandler.removeCallbacks(inAppWakeSilenceRunnable)
+                            inAppWakeHandler.postDelayed(inAppWakeSilenceRunnable, 1350L)
+                        }
+                    }
+                }
+                override fun onResults(results: Bundle?) {
+                    if (!isInAppWakeChecking) return
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val firstTxt = list.firstOrNull()?.trim().orEmpty()
+                    if (firstTxt.isNotEmpty()) inAppWakeLastTranscript = firstTxt
+                    val matchPair = findWakeMatch(list, firstTxt)
+                    if (matchPair != null) {
+                        onMatched(matchPair.first.ifEmpty { matchPair.second.wakePhrase }, matchPair.second, isFinal = true)
+                    } else if (inAppWakeTriggered) {
+                        if (firstTxt.isNotEmpty() && inAppWakeInlineCmd.isEmpty()) {
+                            inAppWakeInlineCmd = HinataOfflineWakeEngine.stripLeadingWakeWord(firstTxt, wakeTarget).trim()
+                        }
+                        finishInAppWakeTriggeredCapture()
+                    } else {
+                        finishInAppWakeUnmatchedOrTimeout()
+                    }
+                }
+                override fun onError(error: Int) {
+                    if (!isInAppWakeChecking) return
+                    if (inAppWakeTriggered) {
+                        finishInAppWakeTriggeredCapture()
+                        return
+                    }
+                    destroyInAppWakeRecognizer()
+                    if (!useFallbackLocale &&
+                        (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
+                    ) {
+                        inAppWakeHandler.postDelayed({ launchInAppWakeSpeechCheck(useFallbackLocale = true) }, 240L)
+                        return
+                    }
+                    val delay = when (error) {
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                        SpeechRecognizer.ERROR_CLIENT,
+                        SpeechRecognizer.ERROR_AUDIO -> {
+                            HinataBlackBoxLogger.record(this@MainActivity, "WAKE_SPEECH", "INAPP_ERR_$error", "In-app wake SpeechRecognizer error")
+                            1500L
+                        }
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            HinataBlackBoxLogger.record(this@MainActivity, "WAKE_SPEECH", "INAPP_PERM_$error", "In-app wake mic permission missing")
+                            return
+                        }
+                        else -> 700L
+                    }
+                    scheduleInAppWakeResume(delay)
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val localeTag = if (useFallbackLocale) "en-IN" else "hi-IN"
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2600L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1900L)
+            }
+            inAppWakeHandler.postDelayed(inAppWakeTimeoutRunnable, 5400L)
+            sr.startListening(intent)
+        } catch (_: Exception) {
+            destroyInAppWakeRecognizer()
+            scheduleInAppWakeResume(1500L)
+        }
+    }
+
+    private fun finishInAppWakeTriggeredCapture() {
+        val triggered = inAppWakeTriggered
+        val inlineCmd = inAppWakeInlineCmd.trim()
+        val fullTxt = inAppWakeLastTranscript.trim()
+        destroyInAppWakeRecognizer()
+        if (!triggered || !isInAppWakeEligible()) {
+            scheduleInAppWakeResume(700L)
+            return
+        }
+        val wakeTarget = activeSavedWakeName()
+        val cleanCmd = if (inlineCmd.isNotEmpty()) {
+            inlineCmd
+        } else {
+            HinataOfflineWakeEngine.extractWakeMatch(fullTxt, wakeTarget).inlineCommand.trim()
+        }
+        if (cleanCmd.isNotEmpty()) {
+            val parsed = CommandParser.parse(cleanCmd, hasApiKey = false, inGame = false)
+            val words = cleanCmd.split(Regex("\\s+")).count { it.isNotBlank() }
+            if (parsed !is ParsedCommand.NeedsAiRouter || words >= 2) {
+                val safeCmd = JSONObject.quote(cleanCmd)
+                webView.evaluateJavascript("window.onInAppWakeCommand && window.onInAppWakeCommand($safeCmd);", null)
+                scheduleInAppWakeResume(1200L)
+                return
+            }
+        }
+        // Wake-only activation: launch long-sentence Speak capture seamlessly
+        val safeWake = JSONObject.quote(wakeTarget)
+        webView.evaluateJavascript("window.onInAppWakeActivated && window.onInAppWakeActivated($safeWake);", null)
+        inAppWakeHandler.postDelayed({
+            if (isAppInForeground && !isFinishing && !isDestroyed && !isManualNativeMicActive) {
+                startNativeMicInternal(requireTrusted = false)
+            }
+        }, 220L)
+    }
+
+    private fun finishInAppWakeUnmatchedOrTimeout() {
+        destroyInAppWakeRecognizer()
+        if (isInAppWakeEligible()) {
+            scheduleInAppWakeResume(650L)
+        }
+    }
+
     override fun onDestroy() {
         isAppInForeground = false
+        stopInAppWakeListener()
+        inAppWakeHandler.removeCallbacksAndMessages(null)
+        isManualNativeMicActive = false
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")
@@ -2099,18 +3054,80 @@ class MainActivity : AppCompatActivity() {
                 })
             } catch (_: Exception) {}
         }
+        if (::webView.isInitialized && isUrlTrustedForBridge(webView.url) && HinataMemoryDb.isCreatorUnlocked(this)) {
+            webView.post {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript("window.onAntiTheftPermUpdated && window.onAntiTheftPermUpdated();", null)
+                }
+            }
+        }
+        scheduleInAppWakeResume(500L)
+    }
+
+    @Volatile
+    private var pendingBgLocationRequest = false
+
+    private fun openAppPermissionDetails() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {}
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 106) {
+            val fgGranted = HinataAntiTheftGuardian.hasFineLocationPermission(this) ||
+                HinataAntiTheftGuardian.hasCoarseLocationPermission(this)
+            if (fgGranted && pendingBgLocationRequest && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                !HinataAntiTheftGuardian.hasBackgroundLocationPermission(this)
+            ) {
+                pendingBgLocationRequest = false
+                try {
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+                        107
+                    )
+                } catch (_: Exception) {}
+            } else {
+                pendingBgLocationRequest = false
+            }
+        }
+        if ((requestCode == 106 || requestCode == 107) && ::webView.isInitialized && isUrlTrustedForBridge(webView.url)) {
+            webView.post {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript("window.onAntiTheftPermUpdated && window.onAntiTheftPermUpdated();", null)
+                }
+            }
+        }
     }
 
     override fun onPause() {
         isAppInForeground = false
+        stopInAppWakeListener()
+        if (isManualNativeMicActive) {
+            isManualNativeMicActive = false
+            try { nativeSpeechRecognizer?.cancel() } catch (_: Exception) {}
+            try { nativeSpeechRecognizer?.destroy() } catch (_: Exception) {}
+            nativeSpeechRecognizer = null
+        }
         HinataVoicePrintEngine.onWakeTestListener = null
         HinataVoicePrintEngine.onLiveMicListener = null
         if (isResumedForNotifier) {
             isResumedForNotifier = false
             HinataTaskNotifier.onActivityPaused("MainActivity")
         }
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         if (BubbleService.isServiceRunning &&
-            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("wake_word_enabled", false)
+            prefs.getBoolean("floating_bubble_enabled", false) &&
+            prefs.getBoolean("wake_word_enabled", false)
         ) {
             try {
                 startService(Intent(this@MainActivity, BubbleService::class.java).apply {

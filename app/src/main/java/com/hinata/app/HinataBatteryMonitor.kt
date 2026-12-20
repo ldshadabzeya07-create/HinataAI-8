@@ -98,6 +98,8 @@ object HinataBatteryMonitor {
                 val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     status == BatteryManager.BATTERY_STATUS_FULL
 
+                context?.let { HinataAntiTheftGuardian.onBatteryLevelObserved(it, pct, isCharging) }
+
                 if (isCharging) {
                     notifiedLow = false
                     if (pct >= 100 && !notifiedFull) {

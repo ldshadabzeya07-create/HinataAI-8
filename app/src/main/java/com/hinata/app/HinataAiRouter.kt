@@ -106,6 +106,33 @@ object HinataAiRouter {
         if (model.isNotBlank()) permanentBadModels.add(model)
     }
 
+    fun getCircuitBreakerSnapshotJson(): JSONObject {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val cooldownArr = JSONArray()
+        val expired = ArrayList<String>()
+        for ((model, until) in cooldownUntilMs) {
+            val remSec = ((until - nowElapsed) / 1000L).toInt()
+            if (remSec > 0) {
+                cooldownArr.put(JSONObject().apply {
+                    put("model", model)
+                    put("remainingSec", remSec)
+                })
+            } else {
+                expired.add(model)
+            }
+        }
+        for (m in expired) cooldownUntilMs.remove(m)
+
+        val badArr = JSONArray()
+        for (m in permanentBadModels) badArr.put(m)
+
+        return JSONObject().apply {
+            put("cooldowns", cooldownArr)
+            put("deprecatedModels", badArr)
+            put("lastWorkingModel", inMemWinner)
+        }
+    }
+
     fun recordWorkingModel(context: Context?, model: String) {
         if (model.isBlank() || !isSupportedTextChatModel(model)) return
         cooldownUntilMs.remove(model)
@@ -357,14 +384,16 @@ object HinataAiRouter {
                         }
                         val outText = sb.toString().trim()
                         if (outText.isNotEmpty()) {
+                            val totalLat = SystemClock.elapsedRealtime() - attemptStart
                             recordWorkingModel(context, model)
+                            HinataBlackBoxLogger.recordApiLatency(context, model, totalLat)
                             return TextCallResult(
                                 ok = true,
                                 text = outText,
                                 modelUsed = model,
                                 httpCode = code,
                                 stage = "Success",
-                                latencyMs = SystemClock.elapsedRealtime() - attemptStart
+                                latencyMs = totalLat
                             )
                         }
                         lastErr = "Empty response from model"
@@ -394,9 +423,13 @@ object HinataAiRouter {
                             continue
                         }
                         when (code) {
-                            404, 410 -> markDeprecated(model)
+                            404, 410 -> {
+                                markDeprecated(model)
+                                HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_$code", "$model: $lastErr")
+                            }
                             429 -> {
                                 markCooldown(model)
+                                HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_429", "$model: $lastErr")
                                 return TextCallResult(
                                     ok = false,
                                     modelUsed = model,
@@ -407,16 +440,20 @@ object HinataAiRouter {
                                     fatalAuthOrQuota = true
                                 )
                             }
-                            401 -> return TextCallResult(
-                                ok = false,
-                                modelUsed = model,
-                                httpCode = code,
-                                stage = lastStage,
-                                errorMessage = lastErr,
-                                errorStatus = lastStatus,
-                                fatalAuthOrQuota = true
-                            )
+                            401 -> {
+                                HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_401", "$model: $lastErr")
+                                return TextCallResult(
+                                    ok = false,
+                                    modelUsed = model,
+                                    httpCode = code,
+                                    stage = lastStage,
+                                    errorMessage = lastErr,
+                                    errorStatus = lastStatus,
+                                    fatalAuthOrQuota = true
+                                )
+                            }
                             403 -> {
+                                HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_403", "$model: $lastErr")
                                 val low = "$lastStatus $lastErr".lowercase()
                                 val fatalKey = low.contains("api_key_invalid") ||
                                     low.contains("api key not valid") ||
@@ -434,7 +471,11 @@ object HinataAiRouter {
                                     )
                                 }
                             }
-                            500, 502, 503, 504 -> markCooldown(model)
+                            500, 502, 503, 504 -> {
+                                markCooldown(model)
+                                HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_$code", "$model: $lastErr")
+                            }
+                            else -> HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_$code", "$model: $lastErr")
                         }
                         break
                     }
@@ -443,11 +484,13 @@ object HinataAiRouter {
                     lastStatus = "TIMEOUT"
                     lastErr = "Timed out"
                     markCooldown(model)
+                    HinataBlackBoxLogger.record(context, "GEMINI_API", "TIMEOUT", "$model: $lastStage")
                     break
                 } catch (ex: Exception) {
                     lastCode = 0
                     lastStatus = "NETWORK"
                     lastErr = ex.message?.trim().orEmpty().ifEmpty { "Network failure" }
+                    HinataBlackBoxLogger.record(context, "GEMINI_API", "NETWORK", "$model: $lastErr")
                     break
                 } finally {
                     try { conn?.disconnect() } catch (_: Exception) {}

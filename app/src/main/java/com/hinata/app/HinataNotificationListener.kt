@@ -3,9 +3,12 @@ package com.hinata.app
 import android.app.Notification
 import android.app.Person
 import android.app.RemoteInput
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -145,9 +148,29 @@ class HinataNotificationListener : NotificationListenerService() {
         }
     }
 
+    private var batteryBeaconReceiver: BroadcastReceiver? = null
+
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
+        try {
+            val br = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action != Intent.ACTION_BATTERY_CHANGED) return
+                    val ctx = context?.applicationContext ?: applicationContext
+                    if (!HinataAntiTheftGuardian.isLowBatteryBeaconEnabled(ctx)) return
+                    val lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scl = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                    if (lvl < 0 || scl <= 0) return
+                    val pct = (lvl * 100) / scl
+                    val st = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    val charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                    HinataAntiTheftGuardian.onBatteryLevelObserved(ctx, pct, charging)
+                }
+            }
+            batteryBeaconReceiver = br
+            registerReceiver(br, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Exception) {}
     }
 
     override fun onListenerConnected() {
@@ -157,6 +180,7 @@ class HinataNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        HinataBlackBoxLogger.record(applicationContext, "NOTIFICATION", "LISTENER_DISCONNECTED", "Notification listener disconnected")
         if (activeInstance === this) {
             activeInstance = null
         }
@@ -169,6 +193,8 @@ class HinataNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        try { batteryBeaconReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
+        batteryBeaconReceiver = null
         if (activeInstance === this) {
             activeInstance = null
         }
@@ -320,5 +346,11 @@ class HinataNotificationListener : NotificationListenerService() {
         synchronized(cacheLock) {
             upsertLocked(entry)
         }
+        HinataAntiTheftGuardian.inspectIncomingNotificationText(
+            applicationContext,
+            entry.appLabel,
+            entry.sender,
+            entry.message
+        )
     }
 }

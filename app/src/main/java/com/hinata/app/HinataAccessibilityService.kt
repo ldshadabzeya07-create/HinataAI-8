@@ -732,9 +732,12 @@ class HinataAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        HinataBlackBoxLogger.record(applicationContext, "ACCESSIBILITY", "ON_INTERRUPT", "Accessibility service interrupted by OS")
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        HinataBlackBoxLogger.record(applicationContext, "ACCESSIBILITY", "ON_UNBIND", "Accessibility service unbound")
         instance = null
         return super.onUnbind(intent)
     }

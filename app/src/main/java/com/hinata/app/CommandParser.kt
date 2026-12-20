@@ -34,6 +34,7 @@ sealed class ParsedCommand {
     object PerformRecents : ParsedCommand()
     object ToggleMediaPlayPause : ParsedCommand()
     object DailyFinanceBrief : ParsedCommand()
+    object RunSelfAudit : ParsedCommand()
     data class RecallMemory(val query: String) : ParsedCommand()
     data class DeleteMemory(val keyword: String, val deleteAll: Boolean) : ParsedCommand()
     data class SaveMemory(val fact: String) : ParsedCommand()
@@ -275,6 +276,7 @@ object CommandParser {
     private val GOOGLE_STRIP_RX = Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE)
 
     private val WAKE_WORD_RX = Regex("(wake\\s*word|hands\\s*free|auto\\s*listen|बिना\\s*टैप|ऑटो\\s*सुन)", RegexOption.IGNORE_CASE)
+    private val SELF_AUDIT_RX = Regex("(apna\\s*(?:system|khud)\\s*(?:scan|check|audit)|khud\\s*ko\\s*scan|\\b(?:self|system)\\s*audit\\b|full\\s*audit|apni\\s*khamiy?an?\\s*batao|diagnostic\\s*report|system\\s*khami|अपना\\s*सिस्टम\\s*(?:स्कैन|ऑडिट)|अपनी\\s*खामियां\\s*बताओ|सिस्टम\\s*ऑडिट)", RegexOption.IGNORE_CASE)
     private val FINANCE_BRIEF_RX = Regex("((aaj\\s*ki|aaj\\s*ka|today'?s?|daily|morning|latest)?\\s*(finance|market|stock\\s*market|share\\s*market|business|economy|nifty|sensex)\\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\\s*news\\s*(batao|sunao|padho|dikhao|do)|आज\\s*(?:की|का)?\\s*(?:फाइनेंस|मार्केट|शेयर\\s*बाजार|बिजनेस)\\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))", RegexOption.IGNORE_CASE)
     private val TURN_OFF_RX = Regex("(off|band|stop|disable|बंद|ऑफ)", RegexOption.IGNORE_CASE)
 
@@ -483,6 +485,11 @@ object CommandParser {
         // Return to Hinata Home App from any other app
         if (RETURN_HOME_RX.containsMatchIn(l)) {
             return ParsedCommand.ReturnToHinataApp
+        }
+
+        // Read-Only System Self-Audit
+        if (SELF_AUDIT_RX.containsMatchIn(l)) {
+            return ParsedCommand.RunSelfAudit
         }
 
         // Daily Finance Brief / Live Market & Business Headlines

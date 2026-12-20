@@ -52,12 +52,18 @@ class HinataVoiceHelper(
         private const val KEY_VOICE_MODE = "voice_mode"
         private const val KEY_TTS_PITCH = "tts_pitch"
         private const val KEY_TTS_RATE = "tts_rate"
-        private const val DEFAULT_PITCH = 1.03f
-        private const val DEFAULT_RATE = 0.94f
+        private const val DEFAULT_PITCH = 1.00f
+        private const val DEFAULT_RATE = 1.00f
 
         private val SENTENCE_SPLIT_RX = Regex("(?<=[।.?!])\\s+")
         private val SAMPLE_RATE_RX = Regex("rate=(\\d+)")
         private val SANITIZE_PRODUCTS_RX = Regex("```products-json[\\s\\S]*?```", RegexOption.IGNORE_CASE)
+        private val SANITIZE_MEM_TAG_RX = Regex("\\[\\[MEM:[\\s\\S]*?\\]\\]", RegexOption.IGNORE_CASE)
+        private val SANITIZE_MD_LINK_RX = Regex("\\[([^\\]]+)\\]\\((https?://[^)]+)\\)")
+        private val SANITIZE_SOURCE_TAG_RX = Regex("\\((?:source|src)\\s*:\\s*([^)\\n]+)\\)", RegexOption.IGNORE_CASE)
+        private val SANITIZE_NEWS_META_RX = Regex("\\((?:India|Global)\\s*•\\s*([^•)\\n]+)(?:•[^)]*)?\\)", RegexOption.IGNORE_CASE)
+        private val SANITIZE_PERCENT_RX = Regex("(\\d+(?:\\.\\d+)?)%")
+        private val SANITIZE_RUPEE_RX = Regex("₹\\s*(\\d[\\d,]*(?:\\.\\d+)?)")
         private val SANITIZE_URL_RX = Regex("https?://\\S+")
         private val SANITIZE_HINATA_RX = Regex("\\bHinata\\b", RegexOption.IGNORE_CASE)
         private val SANITIZE_LD_RX = Regex("\\bLD\\s*Sir\\b", RegexOption.IGNORE_CASE)
@@ -67,6 +73,7 @@ class HinataVoiceHelper(
         private val SANITIZE_YT_RX = Regex("\\bYouTube\\b", RegexOption.IGNORE_CASE)
         private val SANITIZE_AMZ_RX = Regex("\\bAmazon\\b", RegexOption.IGNORE_CASE)
         private val SANITIZE_FK_RX = Regex("\\bFlipkart\\b", RegexOption.IGNORE_CASE)
+        private val SANITIZE_AMP_RX = Regex("\\s*&\\s*")
         private val SANITIZE_SYM_RX = Regex("[*_#`~•|<>\\[\\](){}]+")
         private val SANITIZE_EMOJI_RX = Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+")
         private val SANITIZE_COLON_RX = Regex("[:;\\n]+")
@@ -78,6 +85,7 @@ class HinataVoiceHelper(
     private var mediaPlayer: MediaPlayer? = null
     private var speechFocusReq: AudioFocusRequest? = null
     private var tts: TextToSpeech? = null
+    private var cachedSelectedVoice: Voice? = null
     @Volatile
     private var ttsReady = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -146,8 +154,8 @@ class HinataVoiceHelper(
                 tts?.setLanguage(Locale("en", "IN"))
             }
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.75f, 1.35f)
-            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
+            val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.95f, 1.05f)
+            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.98f, 1.02f)
             selectBestFemaleVoice()
             tts?.setSpeechRate(savedRate)
             tts?.setPitch(savedPitch)
@@ -158,6 +166,10 @@ class HinataVoiceHelper(
     }
 
     private fun selectBestFemaleVoice() {
+        cachedSelectedVoice?.let { locked ->
+            try { tts?.voice = locked } catch (_: Exception) {}
+            return
+        }
         val voices = try { tts?.voices } catch (_: Exception) { null } ?: return
         val ranked = voices
             .filter { v ->
@@ -185,6 +197,7 @@ class HinataVoiceHelper(
                 score
             }
         ranked.firstOrNull()?.let { best ->
+            cachedSelectedVoice = best
             try { tts?.voice = best } catch (_: Exception) {}
         }
     }
@@ -193,8 +206,8 @@ class HinataVoiceHelper(
 
     fun setCustomVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
         val cleanMode = if (voiceName.trim().equals("device", ignoreCase = true)) "device" else "aoede"
-        val safePitch = pitch.coerceIn(0.75f, 1.35f)
-        val safeRate = rate.coerceIn(0.75f, 1.45f)
+        val safePitch = pitch.coerceIn(0.95f, 1.05f)
+        val safeRate = rate.coerceIn(0.92f, 1.12f)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_VOICE_MODE, cleanMode)
@@ -203,8 +216,8 @@ class HinataVoiceHelper(
             .apply()
         mainHandler.post {
             try {
-                tts?.setPitch(safePitch)
-                tts?.setSpeechRate(safeRate)
+                tts?.setPitch(safePitch.coerceIn(0.95f, 1.05f))
+                tts?.setSpeechRate(safeRate.coerceIn(0.98f, 1.02f))
             } catch (_: Exception) {}
         }
     }
@@ -239,7 +252,7 @@ class HinataVoiceHelper(
             speakViaAndroidTts(fullText, sid)
             return
         }
-        val chunks = splitIntoSpeechChunks(fullText, 340)
+        val chunks = splitIntoSpeechChunks(fullText, 420)
         if (chunks.isEmpty()) return
 
         val prefetched = ConcurrentHashMap<Int, File>()
@@ -444,8 +457,8 @@ class HinataVoiceHelper(
     private fun speakViaAndroidTts(text: String, sid: Int) {
         if (!ttsReady) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.75f, 1.35f)
-        val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
+        val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.95f, 1.05f)
+        val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.98f, 1.02f)
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
@@ -575,6 +588,9 @@ class HinataVoiceHelper(
                 }
 
                 if (respStr == null) {
+                    if (code != 0) {
+                        HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS failed")
+                    }
                     if (code == 429 || code == 401 || code == 403) return null
                     continue
                 }
@@ -703,6 +719,7 @@ class HinataVoiceHelper(
             }
             if (res == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
                 Log.w("HinataVoiceHelper", "AUDIOFOCUS_REQUEST_FAILED for speech playback")
+                HinataBlackBoxLogger.record(context, "AUDIO_FOCUS", "AUDIOFOCUS_REQUEST_FAILED", "Speech playback focus denied")
                 false
             } else {
                 true
@@ -776,9 +793,9 @@ class HinataVoiceHelper(
                                 return@setOnPreparedListener
                             }
                             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.75f, 1.45f)
-                            val relSpeed = (savedRate / DEFAULT_RATE).coerceIn(0.82f, 1.25f)
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && kotlin.math.abs(relSpeed - 1.0f) >= 0.04f) {
+                            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.90f, 1.15f)
+                            val relSpeed = (savedRate / DEFAULT_RATE).coerceIn(0.90f, 1.15f)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && kotlin.math.abs(relSpeed - 1.0f) >= 0.06f) {
                                 mp.playbackParams = mp.playbackParams.setSpeed(relSpeed)
                             }
                             mp.start()
@@ -871,6 +888,13 @@ class HinataVoiceHelper(
     private fun sanitizeForSpeech(raw: String): String {
         return raw
             .replace(SANITIZE_PRODUCTS_RX, " ")
+            .replace(SANITIZE_MEM_TAG_RX, " ")
+            .replace(SANITIZE_MD_LINK_RX, "$1")
+            .replace(SANITIZE_SOURCE_TAG_RX, " $1 ke mutabik ")
+            .replace(SANITIZE_NEWS_META_RX, " $1 ke mutabik ")
+            .replace(SANITIZE_PERCENT_RX, "$1 percent")
+            .replace(SANITIZE_RUPEE_RX, "$1 rupaye")
+            .replace(SANITIZE_AMP_RX, " aur ")
             .replace(SANITIZE_URL_RX, " ")
             .replace(SANITIZE_HINATA_RX, "हिनाता")
             .replace(SANITIZE_LD_RX, "एल डी सर")
