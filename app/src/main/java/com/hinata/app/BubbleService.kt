@@ -71,6 +71,18 @@ class BubbleService : Service() {
         @Volatile
         var isServiceRunning: Boolean = false
 
+        @Volatile
+        private var activeInstance: BubbleService? = null
+
+        fun getKwsDiagnosticSnapshot(): Pair<Boolean, Long> {
+            val eng = activeInstance?.sherpaWakeEngine
+            return if (eng != null) {
+                eng.isActivelyListening() to eng.getFramesProcessedCount()
+            } else {
+                false to 0L
+            }
+        }
+
         private val PHONE_EXTRACT_RX = Regex("(?:\\+91[\\s-]?)?[6-9]\\d{4}[\\s-]?\\d{5}|\\b\\d{10}\\b")
         private val PHONE_CLEAN_RX = Regex("[\\s-]")
         private val TIME_HM_RX = Regex("(\\d{1,2})(?:[:.](\\d{2}))?")
@@ -168,9 +180,15 @@ class BubbleService : Service() {
             }
             ACTION_RESUME_WAKE_AFTER_APP -> {
                 mainHandler.post {
-                    val floatingOn = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                        .getBoolean("floating_bubble_enabled", false)
-                    if (wakeWordEnabled && floatingOn && !MainActivity.isMainActivityForeground && state == BubbleVoiceState.IDLE) {
+                    val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    wakeWordEnabled = prefsNow.getBoolean("wake_word_enabled", wakeWordEnabled)
+                    if (!isServiceDestroyed &&
+                        wakeWordEnabled &&
+                        !isCaptureOrExecuting() &&
+                        !MainActivity.isMainActivityForeground &&
+                        !HinataTaskNotifier.isAnyHinataScreenActive() &&
+                        sherpaWakeEngine?.isActivelyListening() != true
+                    ) {
                         scheduleOfflineWakeResume(350L)
                     }
                 }
@@ -316,6 +334,7 @@ class BubbleService : Service() {
         super.onCreate()
         isServiceDestroyed = false
         isServiceRunning = true
+        activeInstance = this
         startForegroundNotification()
         voiceHelper = HinataVoiceHelper(this)
         memoryDb = HinataMemoryDb(this)
@@ -333,7 +352,7 @@ class BubbleService : Service() {
                         restoreBubbleFullOpacity()
                     }
                     if (wakeWordEnabled) {
-                        val inHinata = pkg == packageName || MainActivity.isMainActivityForeground || HinataTaskNotifier.isAnyHinataScreenActive()
+                        val inHinata = MainActivity.isMainActivityForeground || HinataTaskNotifier.isAnyHinataScreenActive()
                         if (inHinata || CommandParser.isGamePackage(pkg) || AppLauncher.isPaymentOrBankingPackage(pkg)) {
                             wakeHandler.removeCallbacksAndMessages(null)
                             stopOfflineWakeStandby(releaseEngine = false)
@@ -350,7 +369,7 @@ class BubbleService : Service() {
                                 if (inHinata) "Paused (In Hinata App)" else "Paused (Game/Protected)",
                                 ""
                             )
-                        } else if (state == BubbleVoiceState.IDLE) {
+                        } else if (!isCaptureOrExecuting() && isScreenInteractive() && sherpaWakeEngine?.isActivelyListening() != true) {
                             scheduleOfflineWakeResume(350L)
                         }
                     }
@@ -391,9 +410,14 @@ class BubbleService : Service() {
                         }
                         Intent.ACTION_USER_PRESENT -> mainHandler.post {
                             val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                            val bubbleOn = prefsNow.getBoolean("floating_bubble_enabled", false)
-                            if (!isServiceDestroyed && wakeWordEnabled && bubbleOn && state == BubbleVoiceState.IDLE) {
-                                scheduleOfflineWakeResume(500L)
+                            wakeWordEnabled = prefsNow.getBoolean("wake_word_enabled", wakeWordEnabled)
+                            if (!isServiceDestroyed &&
+                                wakeWordEnabled &&
+                                !isCaptureOrExecuting() &&
+                                !MainActivity.isMainActivityForeground &&
+                                !HinataTaskNotifier.isAnyHinataScreenActive()
+                            ) {
+                                scheduleOfflineWakeResume(450L)
                             }
                         }
                     }
@@ -593,8 +617,7 @@ class BubbleService : Service() {
         if (!isScreenInteractive()) return true
         if (isMicBusyWithCallOrGame()) return true
         val fg = HinataAccessibilityService.getCurrentForegroundPackage()
-        if (fg == packageName ||
-            CommandParser.isGamePackage(fg) ||
+        if (CommandParser.isGamePackage(fg) ||
             AppLauncher.isPaymentOrBankingPackage(fg) ||
             HinataMusicPlayer.isActiveGameInForeground(this)
         ) {
@@ -750,7 +773,7 @@ class BubbleService : Service() {
         if (isWakeBlockedNow()) {
             stopOfflineWakeStandby(releaseEngine = false)
             val fg = HinataAccessibilityService.getCurrentForegroundPackage()
-            val inHinata = fg == packageName || MainActivity.isMainActivityForeground || HinataTaskNotifier.isAnyHinataScreenActive()
+            val inHinata = MainActivity.isMainActivityForeground || HinataTaskNotifier.isAnyHinataScreenActive()
             val externalMic = !inHinata && isExternalAppUsingMic()
             val statusTxt = when {
                 !wakeWordEnabled -> "OFF"
@@ -763,6 +786,8 @@ class BubbleService : Service() {
             if (!isServiceDestroyed && wakeWordEnabled && state == BubbleVoiceState.KWS_LISTENING && isScreenInteractive()) {
                 if (!inHinata && !CommandParser.isGamePackage(fg) && !AppLauncher.isPaymentOrBankingPackage(fg)) {
                     scheduleOfflineWakeResume(if (externalMic) 1500L else 2200L)
+                } else if (inHinata) {
+                    state = BubbleVoiceState.IDLE
                 }
             }
             return
@@ -785,7 +810,7 @@ class BubbleService : Service() {
             return
         }
 
-        ensureSherpaWakeEngine().start(wakeWordName)
+        ensureSherpaWakeEngine().resumeAfterCommand(wakeWordName)
     }
 
     private fun performBubbleHaptic() {
@@ -1077,7 +1102,11 @@ class BubbleService : Service() {
             MainActivity.notifyBubbleManualCaptureFinished()
         }
         scheduleGameBubbleDim()
-        if (!MainActivity.isMainActivityForeground && !HinataTaskNotifier.isAnyHinataScreenActive()) {
+        if (wakeWordEnabled &&
+            isScreenInteractive() &&
+            !MainActivity.isMainActivityForeground &&
+            !HinataTaskNotifier.isAnyHinataScreenActive()
+        ) {
             scheduleOfflineWakeResume(if (voiceHelper?.isSpeaking() == true) 1200L else 450L)
         }
     }
@@ -1117,10 +1146,18 @@ class BubbleService : Service() {
     }
 
     private fun startForegroundNotification() {
-        val channelId = "hinata_bubble_channel"
+        val channelId = "hinata_bubble_silent_min"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(channelId, "Hinata Bubble", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            val nm = getSystemService(NotificationManager::class.java)
+            try { nm?.deleteNotificationChannel("hinata_bubble_channel") } catch (_: Exception) {}
+            val ch = NotificationChannel(channelId, "Hinata Background Service", NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+            nm?.createNotificationChannel(ch)
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
@@ -1137,6 +1174,9 @@ class BubbleService : Service() {
             .setContentTitle("Hinata AI")
             .setContentText(notifDesc)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -1452,10 +1492,8 @@ class BubbleService : Service() {
         }
     }
 
-    private fun notifyDone(resultSummary: String) {
-        if (lastSpokenCommand.isNotBlank() && resultSummary.isNotBlank()) {
-            HinataTaskNotifier.notifyTaskCompleted(this, lastSpokenCommand, resultSummary)
-        }
+    private fun notifyDone(@Suppress("UNUSED_PARAMETER") resultSummary: String) {
+        // Bubble commands intentionally suppress OS completion notifications; feedback stays inside the bubble pill/voice.
     }
 
     private fun presentLaunchOutcome(outcome: LaunchOutcome, hideDelayMs: Long = 2800L, verify: Boolean = false) {
@@ -3610,6 +3648,7 @@ class BubbleService : Service() {
     override fun onDestroy() {
         isServiceDestroyed = true
         isServiceRunning = false
+        if (activeInstance === this) activeInstance = null
         HinataAccessibilityService.onForegroundPackageChanged = null
         HinataSleepTimer.closeMiniPlayerCallback = null
         batteryReceiver?.let {

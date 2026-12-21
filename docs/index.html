@@ -684,7 +684,7 @@
               <div class="min-w-0 pr-2">
                 <div class="flex items-center gap-2">
                   <span class="text-[14px] font-medium">Hands-Free Wake Word</span>
-                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Speech Ready</span>
+                  <span id="offlineEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">Sherpa KWS</span>
                 </div>
                 <div id="wakeWordSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">OFF by default — mic stays off until tapped</div>
               </div>
@@ -737,7 +737,7 @@
                 </div>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[var(--text-secondary)]">3. Speech Wake Engine:</span>
+                <span class="text-[var(--text-secondary)]">3. Sherpa KWS Engine:</span>
                 <span id="liveWakeEngineBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[var(--text-secondary)]">OFF</span>
               </div>
               <div id="diagWakeErrorText" class="hidden px-2.5 py-1.5 rounded-lg bg-[#D94B4B]/12 border border-[#D94B4B]/35 text-[11px] text-[#FCA5A5] break-words"></div>
@@ -806,9 +806,9 @@
             <div>
               <div class="flex justify-between text-xs mb-1.5">
                 <span class="font-medium text-[var(--text-primary)]">Pitch (Natural)</span>
-                <span id="voicePitchVal" class="text-[var(--text-secondary)]">1.00</span>
+                <span id="voicePitchVal" class="text-[var(--text-secondary)]">1.05</span>
               </div>
-              <input id="voicePitchSlider" type="range" min="0.95" max="1.05" step="0.01" value="1.00" class="w-full accent-[#4285F4]" />
+              <input id="voicePitchSlider" type="range" min="1.00" max="1.12" step="0.01" value="1.05" class="w-full accent-[#4285F4]" />
             </div>
             <div>
               <div class="flex justify-between text-xs mb-1.5">
@@ -1578,21 +1578,21 @@
     const VOICE_MODE_KEY = 'hinata_voice_mode_v1';
     const VOICE_PITCH_KEY = 'hinata_tts_pitch_v1';
     const VOICE_SPEED_KEY = 'hinata_tts_rate_v1';
-    const VOICE_PROSODY_V43_KEY = 'hinata_tts_v43_smooth';
+    const VOICE_PROSODY_V53_KEY = 'hinata_tts_v53_female';
     let voiceMode = 'aoede';
-    let ttsPitch = 1.00;
+    let ttsPitch = 1.05;
     let ttsRate = 1.00;
     try {
       voiceMode = localStorage.getItem(VOICE_MODE_KEY) || 'aoede';
-      if (localStorage.getItem(VOICE_PROSODY_V43_KEY) !== '1') {
-        localStorage.setItem(VOICE_PITCH_KEY, '1.00');
+      if (localStorage.getItem(VOICE_PROSODY_V53_KEY) !== '1') {
+        localStorage.setItem(VOICE_PITCH_KEY, '1.05');
         localStorage.setItem(VOICE_SPEED_KEY, '1.00');
-        localStorage.setItem(VOICE_PROSODY_V43_KEY, '1');
+        localStorage.setItem(VOICE_PROSODY_V53_KEY, '1');
       }
-      const rawP = parseFloat(localStorage.getItem(VOICE_PITCH_KEY) || '1.00');
+      const rawP = parseFloat(localStorage.getItem(VOICE_PITCH_KEY) || '1.05');
       const rawR = parseFloat(localStorage.getItem(VOICE_SPEED_KEY) || '1.00');
-      ttsPitch = Math.min(1.05, Math.max(0.95, Number.isFinite(rawP) ? rawP : 1.00));
-      ttsRate = Math.min(1.15, Math.max(0.90, Number.isFinite(rawR) ? rawR : 1.00));
+      ttsPitch = Math.min(1.12, Math.max(1.00, Number.isFinite(rawP) ? rawP : 1.05));
+      ttsRate = Math.min(1.05, Math.max(0.95, Number.isFinite(rawR) ? rawR : 1.00));
     } catch (e) {}
 
     const voicePitchSlider = document.getElementById('voicePitchSlider');
@@ -1604,7 +1604,7 @@
     function syncVoiceConfigToNative() {
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.setVoiceConfig === 'function') {
-          window.AndroidBridge.setVoiceConfig(voiceMode || 'aoede', Number(ttsPitch) || 1.00, Number(ttsRate) || 1.00);
+          window.AndroidBridge.setVoiceConfig(voiceMode || 'aoede', Number(ttsPitch) || 1.05, Number(ttsRate) || 1.00);
         }
       } catch (e) {}
     }
@@ -1634,7 +1634,7 @@
     if (voicePitchSlider) {
       voicePitchSlider.addEventListener('input', () => {
         const parsed = parseFloat(voicePitchSlider.value);
-        ttsPitch = Math.min(1.05, Math.max(0.95, Number.isFinite(parsed) ? parsed : 1.00));
+        ttsPitch = Math.min(1.12, Math.max(1.00, Number.isFinite(parsed) ? parsed : 1.05));
         if (voicePitchVal) voicePitchVal.textContent = ttsPitch.toFixed(2);
         try { localStorage.setItem(VOICE_PITCH_KEY, String(ttsPitch)); } catch (e) {}
         syncVoiceConfigToNative();
@@ -3681,6 +3681,45 @@
     });
     window.addEventListener('pagehide', stopInAppSpeechOnly);
 
+    function isMaleWebVoiceName(rawName) {
+      const low = String(rawName || '').toLowerCase();
+      if (!low) return false;
+      return /(?:hid|hic|hib|end|ene|enb|cfd)/.test(low) || /(?:^|[^a-z])(?:male|man)(?:$|[^a-z])/.test(low);
+    }
+
+    function pickStrictFemaleWebVoice() {
+      try {
+        if (!('speechSynthesis' in window) || typeof window.speechSynthesis.getVoices !== 'function') return null;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const nonMale = voices.filter(v => !isMaleWebVoiceName(v.voiceURI) && !isMaleWebVoiceName(v.name));
+        const pool = nonMale.filter(v => {
+          const lang = String(v.lang || '').toLowerCase();
+          return lang.startsWith('hi') || lang === 'en-in';
+        });
+        const list = pool.length ? pool : nonMale.filter(v => /(female|woman|hia|hie|cfn|ena|enc|ahp|swara|heera|lekha|neerja)/i.test(`${v.voiceURI} ${v.name}`));
+        let best = null;
+        let bestScore = -1;
+        for (const v of list) {
+          const hay = `${v.voiceURI || ''} ${v.name || ''}`.toLowerCase();
+          const lang = String(v.lang || '').toLowerCase();
+          let s = 0;
+          if (lang.startsWith('hi')) s += 250;
+          if (lang.endsWith('-in')) s += 60;
+          if (hay.includes('hia')) s += 600;
+          else if (hay.includes('hie')) s += 560;
+          else if (hay.includes('cfn')) s += 520;
+          else if (hay.includes('ena')) s += 480;
+          else if (hay.includes('enc')) s += 450;
+          else if (hay.includes('ahp')) s += 430;
+          if (/(female|woman|swara|heera|sangeeta|neerja|lekha)/.test(hay)) s += 350;
+          if (s > bestScore) { bestScore = s; best = v; }
+        }
+        return best;
+      } catch (e) {
+        return null;
+      }
+    }
+
     function speak(text, btnEl) {
       if (isHinataAppHidden()) return;
       if (stageCaption && text && hinataStage3D && hinataStage3D.classList.contains('stage-open')) streamJarvisHudText(text);
@@ -3688,7 +3727,7 @@
       const clean = cleanForSpeech(text);
       if (!clean) return;
       try {
-        if (voiceMode !== 'device' && window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
+        if (window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
           if (savedApiKey && typeof window.AndroidBridge.saveApiKey === 'function') {
             window.AndroidBridge.saveApiKey(savedApiKey);
           }
@@ -3700,15 +3739,6 @@
         }
       } catch (e) {}
       if (!('speechSynthesis' in window)) {
-        try {
-          if (window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
-            window.AndroidBridge.speakText(clean);
-            HinataLipSyncEngine.startTextCadence(clean);
-            setAvatarState('speaking');
-            startSpeakingAnimationWatcher();
-            return;
-          }
-        } catch (e) {}
         if (btnEl) btnEl.innerHTML = '<span>🔇</span>';
         return;
       }
@@ -3717,8 +3747,10 @@
         window.speechSynthesis.resume();
         const u = new SpeechSynthesisUtterance(clean);
         u.lang = 'hi-IN';
-        u.pitch = Math.min(1.05, Math.max(0.95, ttsPitch || 1.00));
-        u.rate = Math.min(1.02, Math.max(0.98, ttsRate || 1.00));
+        const femaleVoice = pickStrictFemaleWebVoice();
+        if (femaleVoice) u.voice = femaleVoice;
+        u.pitch = Math.min(1.12, Math.max(1.00, ttsPitch || 1.05));
+        u.rate = Math.min(1.05, Math.max(0.95, ttsRate || 1.00));
         let started = false;
         u.onstart = () => {
           started = true;
@@ -7090,12 +7122,64 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const _quizCtx = (() => { try { return getQuizModePrompt(); } catch (e) { return ''; } })();
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_quizCtx}`;
         const isFinanceExpertQuery = /(finance|market|nifty|sensex|mutual\s*fund|sip|compounding|inflation|mahangai|rbi|repo\s*rate|gold|silver|fd|fixed\s*deposit|debt|equity|stock|share\s*market|tax|itr|gst|crypto|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|फाइनेंस|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
+        const isPublicNewsQuery = /(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\s+.{3,}\s+ho\s+raha)/i.test(clean);
         const wantsDownloadOrShopping = /(pdf|link|download|product|recommend|shoes|phone|earbuds|watch|laptop|budget|under\s*\d)/i.test(clean);
         const rawLiveSearchNeed = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
-        const needsLiveSearch = rawLiveSearchNeed && !(isFinanceExpertQuery && !wantsDownloadOrShopping);
+        const needsLiveSearch = rawLiveSearchNeed && !((isFinanceExpertQuery || isPublicNewsQuery) && !wantsDownloadOrShopping);
         const canUseSearchTool = needsLiveSearch && !isGoogleSearchToolDisabled(savedApiKey);
         let financeCtx = '';
+        let publicNewsCtx = '';
         let financeExpertRule = '';
+        if (isPublicNewsQuery && window.AndroidBridge &&
+            (typeof window.AndroidBridge.fetchLivePublicNewsContextAsync === 'function' ||
+             typeof window.AndroidBridge.getLivePublicNewsContext === 'function')) {
+          updateTypingBubble('Checking live news');
+          voiceStatus.textContent = 'Live news check kar rahi hoon...';
+          try {
+            const rawPubNews = await new Promise((resolve) => {
+              let settled = false;
+              const finish = (v) => {
+                if (settled) return;
+                settled = true;
+                resolve(String(v || '').trim());
+              };
+              if (typeof window.AndroidBridge.fetchLivePublicNewsContextAsync === 'function') {
+                const reqId = (window.__hinataNewsReqSeq = (window.__hinataNewsReqSeq || 0) + 1);
+                window.__hinataPendingNewsMap = window.__hinataPendingNewsMap || new Map();
+                window.onHinataNewsContextReady = function(id, payload) {
+                  const cb = window.__hinataPendingNewsMap && window.__hinataPendingNewsMap.get(id);
+                  if (cb) {
+                    window.__hinataPendingNewsMap.delete(id);
+                    cb(payload);
+                  }
+                };
+                const timer = setTimeout(() => {
+                  if (window.__hinataPendingNewsMap) window.__hinataPendingNewsMap.delete(reqId);
+                  finish('');
+                }, 4300);
+                window.__hinataPendingNewsMap.set(reqId, (val) => {
+                  clearTimeout(timer);
+                  finish(val);
+                });
+                try {
+                  const ok = window.AndroidBridge.fetchLivePublicNewsContextAsync(reqId, clean);
+                  if (!ok) {
+                    clearTimeout(timer);
+                    window.__hinataPendingNewsMap.delete(reqId);
+                    finish('');
+                  }
+                } catch (e) {
+                  clearTimeout(timer);
+                  window.__hinataPendingNewsMap.delete(reqId);
+                  finish('');
+                }
+              } else {
+                finish(window.AndroidBridge.getLivePublicNewsContext(clean));
+              }
+            });
+            if (rawPubNews) publicNewsCtx = `\n${rawPubNews.slice(0, 1600)}`;
+          } catch (ne) {}
+        }
         if (isFinanceExpertQuery) {
           financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, natural conversational Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below, and phrase source names naturally inside sentences (e.g., "Economic Times ke mutabik...") without brackets—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.';
           if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|samachar|update|updates|न्यूज|न्यूज़|आज|ताजा|समाचार|खबर)/i.test(clean) &&
@@ -7106,12 +7190,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             } catch (fe) {}
           }
         }
+        const liveNewsNoDeflectRule = ' LIVE NEWS & FACT-CHECK RULE: When the user asks about news, rumors, sports/IPL, cricket, current events, politics, prices, or launches, NEVER deflect by asking "aapne kahan dekha?", "kis source pe padha?", or asking the user to confirm. Answer DIRECTLY FIRST using [LIVE PUBLIC NEWS CONTEXT] — state clearly what official news reports confirm (mentioning news outlet and date briefly), or state clearly that no credible news report confirms that rumor/claim.';
         const searchAndShoppingRule = canUseSearchTool
-          ? ' STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.'
-          : ' STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.';
+          ? `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.`
+          : `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, Creator Mode companion and Personal Assistant for LD Sir. ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${financeCtx}\nNEVER pretend you set an alarm/timer or opened apps unless you actually executed it. STRICT HONESTY RULE: You CANNOT open/write inside the Notes app, delete/edit system files, scan source code, or claim 'mere system me koi bug nahi hai'.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words (e.g., कनाडा/हिंटा/इनता/हीनता = हिनाता, युटुब = YouTube, अमेजॉन = Amazon) without lecturing. Write replies in crisp natural Hindi/Hinglish.${_adaptiveCtx}`
-          : `You are Hinata AI, a polite, helpful Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, or scanned system files unless a real app action ran.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words without lecturing. Write replies in natural, respectful Hindi/Hinglish.\n${memCtxStr}${financeCtx}${_adaptiveCtx}`;
+          ? `You are Hinata, Creator Mode companion and Personal Assistant for LD Sir. ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nNEVER pretend you set an alarm/timer or opened apps unless you actually executed it. STRICT HONESTY RULE: You CANNOT open/write inside the Notes app, delete/edit system files, scan source code, or claim 'mere system me koi bug nahi hai'.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words (e.g., कनाडा/हिंटा/इनता/हीनता = हिनाता, युटुब = YouTube, अमेजॉन = Amazon) without lecturing. Write replies in crisp natural Hindi/Hinglish.${_adaptiveCtx}`
+          : `You are Hinata AI, a polite, helpful Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, or scanned system files unless a real app action ran.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words without lecturing. Write replies in natural, respectful Hindi/Hinglish.\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}`;
 
         if (runCtrl.signal.aborted) {
           wasUserCancelled = true;
@@ -7680,10 +7765,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     function syncVoiceMatchUI(st) {
       if (!st) return;
       if (offlineEngineBadge) {
-        const speechOk = (st.speechAvailable ?? st.ready ?? true);
-        if (speechOk) {
-          offlineEngineBadge.textContent = 'Speech Ready';
+        const kwsOk = (st.kwsAssetsReady ?? st.ready ?? false);
+        const speechOk = (st.speechAvailable ?? true);
+        if (kwsOk) {
+          offlineEngineBadge.textContent = 'Sherpa-ONNX KWS ✓';
           offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
+        } else if (speechOk) {
+          offlineEngineBadge.textContent = 'KWS Model Pending';
+          offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FCD34D] text-[10px] font-medium';
         } else {
           offlineEngineBadge.textContent = 'Unavailable';
           offlineEngineBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
@@ -7758,8 +7847,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           liveBadge.textContent = wState.startsWith('Paused') ? wState : 'Error';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#D94B4B]/20 text-[#FCA5A5] text-[10px] font-medium';
         } else if (st.ready && st.wakeEnabled) {
-          if (wState === 'Listening' || wState === 'Standby (Quiet)') {
-            liveBadge.textContent = (wState === 'Listening') ? 'Listening ✓' : 'Quiet Standby ✓';
+          if (wState === 'Listening' || wState === 'Standby (Silent KWS)' || wState === 'Standby (Quiet)') {
+            liveBadge.textContent = (wState === 'Listening') ? 'Listening ✓' : 'Silent KWS ✓';
             liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
           } else {
             liveBadge.textContent = wState || 'Ready ✓';
@@ -7814,7 +7903,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (errMsg) {
           wakeErrEl.textContent = 'Engine Error: ' + errMsg;
           wakeErrEl.classList.remove('hidden');
-        } else if (engineState === 'Listening' || engineState === 'Standby (Quiet)') {
+        } else if (engineState === 'Listening' || engineState === 'Standby (Silent KWS)' || engineState === 'Standby (Quiet)') {
           wakeErrEl.classList.add('hidden');
         }
       }
@@ -7825,8 +7914,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         } else if (engineState === 'Listening') {
           liveBadge.textContent = 'Listening ✓';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
-        } else if (engineState === 'Standby (Quiet)') {
-          liveBadge.textContent = 'Quiet Standby ✓';
+        } else if (engineState === 'Standby (Silent KWS)' || engineState === 'Standby (Quiet)') {
+          liveBadge.textContent = 'Silent KWS ✓';
           liveBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[#6EE7B7] text-[10px] font-medium';
         }
       }
@@ -8262,6 +8351,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
       if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+      const rescued = String(chatInput.value || '').trim();
+      if (rescued && (!errCode || errCode === 'error_7' || errCode === 'error_6' || errCode === 'error_5' || errCode === 'error_8' || errCode === 'error_11')) {
+        window.onNativeSpeechResult(rescued);
+        return;
+      }
       setAvatarState('idle');
       if (errCode && errCode !== 'error_7' && errCode !== 'error_6') {
         voiceStatus.textContent = 'Dobara Mic dabakar boliye.';

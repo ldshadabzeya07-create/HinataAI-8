@@ -90,6 +90,14 @@ object HinataToolRouter {
         }
 
         val memLine = if (memorySummary.isNotBlank()) "User memories: $memorySummary." else ""
+        val isNewsOrFact = HinataFinanceNewsManager.isPublicNewsOrFactCheckQuery(userCommand)
+        val liveNewsCtx = if (isNewsOrFact) {
+            try {
+                HinataFinanceNewsManager.buildPublicNewsSearchContextBlocking(context, userCommand, maxWallMs = 4000L)
+            } catch (_: Exception) {
+                ""
+            }
+        } else ""
         val gameLine = if (inGame) {
             "GAME-SAFE MODE ACTIVE (user is playing a game): NEVER use full-screen open_app, google_search, swipe_up_scroll, or swipe_down_scroll. Use set_alarm/set_reminder (background), play_mini_youtube (floating mini window), save_daily_journal (background note), check_weather, check_mood, save_memory, or answer_only so the user stays inside the game!"
         } else {
@@ -102,14 +110,20 @@ object HinataToolRouter {
             "Use 1 step for simple commands, or 2 to 5 ordered steps for multi-task commands (example: set_alarm + play_mini_youtube + save_daily_journal + check_weather + check_mood). Never exceed 5 steps. " +
             "Allowed actions: camera_vision, universal_sleep_timer, cancel_sleep_timer, read_notifications, reply_notification, toggle_flashlight, take_screenshot, adjust_volume, toggle_dnd, open_wifi_panel, open_bluetooth_settings, battery_status, translate_screen, open_doc_reader, share_last_screenshot, share_location, return_to_hinata, swipe_up_scroll, swipe_down_scroll, perform_back, perform_home, perform_recents, toggle_media_play_pause, good_night_routine, focus_mode_routine, play_local_music, stop_local_music, next_local_music, prev_local_music, check_live_time, set_alarm, set_reminder, list_reminders, delete_reminder, play_mini_youtube, close_mini_player, save_daily_journal, check_weather, check_mood, open_app, open_notes, search_in_app, call_contact, copy_number, create_note, search_photos, save_memory, search_memory, delete_memory, google_search, answer_only. " +
             "SAFETY: Never automate payments, UPI, or bank transfers; for any payment request return a single step with action='answer_only' and a polite refusal in reply_hinglish. " +
+            "LIVE NEWS & FACT-CHECK RULE: When the user asks about news, rumors, sports/IPL, current events, prices, or launches, NEVER deflect by asking 'aapne kahan dekha?' or asking user to verify. Always return 1 step with action='answer_only' and answer DIRECTLY first in 2-3 short Roman Hinglish sentences using the supplied [LIVE PUBLIC NEWS CONTEXT] (citing news source & date naturally, or stating clearly that no credible news report confirms the claim). " +
             "Order background steps (set_alarm, set_reminder, save_daily_journal, save_memory, check_weather, check_mood) smoothly alongside play_mini_youtube. " +
             "For casual questions or short facts, return 1 step with action='answer_only' and a crisp 1 to 3 sentence Roman Hinglish reply_hinglish grounded strictly in real facts and Hinata's real features (never ramble or invent unrequested instructions)."
 
         val sysInstruction = JSONObject().apply {
             put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))
         }
+        val userPayloadText = if (liveNewsCtx.isNotEmpty()) {
+            "$liveNewsCtx\n\nCommand: $userCommand"
+        } else {
+            "Command: $userCommand"
+        }
         val contents = JSONArray().put(JSONObject().apply {
-            put("parts", JSONArray().put(JSONObject().put("text", "Command: $userCommand")))
+            put("parts", JSONArray().put(JSONObject().put("text", userPayloadText)))
         })
 
         val res = HinataAiRouter.generateContentWithFallback(

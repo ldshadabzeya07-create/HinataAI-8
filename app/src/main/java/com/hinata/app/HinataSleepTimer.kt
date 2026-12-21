@@ -161,8 +161,20 @@ object HinataSleepTimer {
         // (d) Lock screen ONLY (never wake or unlock, and double-check game guard!)
         handler.postDelayed({
             if (!HinataMusicPlayer.isActiveGameInForeground(context)) {
-                HinataAccessibilityService.lockScreenSafely()
-                onExpired?.invoke("Sleep timer poora ho gaya — media pause karke screen lock kar di.")
+                val locked = HinataAccessibilityService.lockScreen(context)
+                if (locked) {
+                    onExpired?.invoke("Sleep timer poora ho gaya — media pause karke screen lock kar di.")
+                } else {
+                    if (!HinataAccessibilityService.isServiceBound()) {
+                        HinataBlackBoxLogger.record(
+                            context,
+                            "SLEEP_TIMER",
+                            "ACC_UNBOUND_LOCK",
+                            "Universal sleep timer paused media, but Accessibility was unbound so screen could not lock"
+                        )
+                    }
+                    onExpired?.invoke("Media pause kar diya — screen lock ke liye Hinata Accessibility ON rakhein.")
+                }
             } else {
                 onExpired?.invoke("Game-Safe guard: Match active hai — screen lock skip ki!")
             }

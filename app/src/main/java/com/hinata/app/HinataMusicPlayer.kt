@@ -591,7 +591,7 @@ object HinataMusicPlayer {
         HinataAudioService.stop(appContext)
         if (wasLockAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // ONLY lock/turn off screen when explicitly requested & NEVER mid-game!
-            HinataAccessibilityService.lockScreenSafely()
+            HinataAccessibilityService.lockScreen(appContext)
         }
     }
 

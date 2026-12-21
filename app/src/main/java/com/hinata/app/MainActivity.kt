@@ -1416,6 +1416,9 @@ class MainActivity : AppCompatActivity() {
             status.put("liveHeardText", vm.optString("liveHeardText", vm.optString("lastHeard", "")))
             status.put("wakeEngineState", vm.optString("wakeEngineState", "Idle"))
             status.put("wakeEngineError", vm.optString("wakeEngineError", ""))
+            val (kwsActiveNow, kwsFramesNow) = BubbleService.getKwsDiagnosticSnapshot()
+            status.put("kwsActive", kwsActiveNow)
+            status.put("kwsFrames", kwsFramesNow)
             status.put("wakeEnabled", isWakeWordEnabled())
             status.put("wakeName", getWakeWordName())
             return status.toString()
@@ -1952,6 +1955,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getLivePublicNewsContext(query: String): String {
+            if (!requireTrusted()) return ""
+            return try {
+                HinataFinanceNewsManager.buildPublicNewsSearchContextBlocking(this@MainActivity, query, maxWallMs = 4000L)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun fetchLivePublicNewsContextAsync(requestId: Int, query: String): Boolean {
+            if (!requireTrusted()) return false
+            HinataFinanceNewsManager.fetchPublicNewsSearchAsync(this@MainActivity, query) { newsCtx ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val payload = JSONObject.quote(newsCtx)
+                        webView.evaluateJavascript(
+                            "window.onHinataNewsContextReady && window.onHinataNewsContextReady($requestId, $payload);",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
         fun runNativeHealthCheck(): String {
             if (!requireTrusted()) return "{\"ok\":false,\"error\":\"Untrusted origin\"}"
             return try {
@@ -2017,8 +2047,8 @@ class MainActivity : AppCompatActivity() {
                 val dbStats = db.getHealthStatsJson()
 
                 val pkgInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
-                val appVerName = pkgInfo?.versionName ?: "49.0"
-                val appVerCode = if (pkgInfo == null) 49L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                val appVerName = pkgInfo?.versionName ?: "53.0"
+                val appVerCode = if (pkgInfo == null) 53L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
 
                 val apiKeyPresent = !prefs.getString("gemini_api_key", "")?.trim().isNullOrEmpty()
                 val micOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -2151,12 +2181,13 @@ class MainActivity : AppCompatActivity() {
 
                 // Overlay & Wake Word
                 val kwsAssetsOk = SherpaWakeEngine.areModelAssetsPresent(this@MainActivity)
+                val (kwsActiveNow, kwsFramesNow) = BubbleService.getKwsDiagnosticSnapshot()
                 if (overlayOk) {
                     workingOk.put("Floating Overlay permission granted (bubble running: ${if (bubbleEnabled && BubbleService.isServiceRunning) "YES" else "NO"})")
                 } else {
                     suggestions.put("Display Over Other Apps is OFF (needed only if you use Floating Bubble).")
                 }
-                workingOk.put("Wake Engine: Sherpa-ONNX KWS (Silent Offline) | Assets: ${if (kwsAssetsOk) "Bundled ✓" else "Missing ✗"} | Wake name: \"$wakeName\" (Bubble Wake: ${if (bubbleWakeEnabled) "ON" else "OFF"}, In-App Wake: ${if (inAppWakeEnabled) "ON" else "OFF"})")
+                workingOk.put("Wake Engine: Sherpa-ONNX KWS (Silent Offline) | KWS Active: ${if (kwsActiveNow) "YES" else "NO"} (frames: $kwsFramesNow) | Assets: ${if (kwsAssetsOk) "Bundled ✓" else "Missing ✗"} | Wake name: \"$wakeName\" (Bubble Wake: ${if (bubbleWakeEnabled) "ON" else "OFF"}, In-App Wake: ${if (inAppWakeEnabled) "ON" else "OFF"})")
                 if (!kwsAssetsOk) {
                     issues.put("Sherpa-ONNX KWS model files are not bundled in assets/kws/")
                     suggestions.put("Rebuild APK via GitHub Actions so Sherpa-ONNX KWS model files and AAR are bundled cleanly.")
@@ -2457,9 +2488,11 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastInAppSrDestroyedAtMs = 0L
     private var pendingNativeMicRunnable: Runnable? = null
     private var inAppWakeGateThread: Thread? = null
+    @Volatile private var inAppGateAudioRecord: AudioRecord? = null
     private var inAppWakeRecognizer: SpeechRecognizer? = null
     private var inAppWakeInlineCmd = ""
     private var inAppWakeLastTranscript = ""
+    @Volatile private var lastInAppPartialText = ""
 
     private val inAppWakeResumeRunnable = Runnable {
         startInAppWakeIfEligible()
@@ -2512,16 +2545,17 @@ class MainActivity : AppCompatActivity() {
             inAppWakeGateThread != null
 
         isManualNativeMicActive = true
+        lastInAppPartialText = ""
         destroyNativeSpeechRecognizer()
         stopInAppWakeListener()
         voiceHelper?.stop()
 
         val now = SystemClock.elapsedRealtime()
-        val audioSettle = (100L - (now - lastInAppAudioReleasedAtMs)).coerceAtLeast(0L)
-        val srSettle = (220L - (now - lastInAppSrDestroyedAtMs)).coerceAtLeast(0L)
-        val baseWaitMs = max(audioSettle, srSettle).coerceIn(0L, 260L)
-        // Give Google RecognitionService/AudioFlinger ~150ms to finish tearing down active wake recognizer
-        val waitMs = if (wakeWasRunning) max(baseWaitMs, 150L) else baseWaitMs
+        val audioSettle = (120L - (now - lastInAppAudioReleasedAtMs)).coerceAtLeast(0L)
+        val srSettle = (240L - (now - lastInAppSrDestroyedAtMs)).coerceAtLeast(0L)
+        val baseWaitMs = max(audioSettle, srSettle).coerceIn(0L, 420L)
+        // Give Google RecognitionService/AudioFlinger clean time to finish tearing down active wake recognizer
+        val waitMs = if (wakeWasRunning) max(baseWaitMs, 400L) else baseWaitMs
 
         val startTask = Runnable {
             pendingNativeMicRunnable = null
@@ -2551,13 +2585,35 @@ class MainActivity : AppCompatActivity() {
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() {
+                    // Never cancel or discard lastInAppPartialText on end-of-speech
+                }
                 override fun onError(error: Int) {
                     if (sid != nativeMicSessionId || !isManualNativeMicActive) return
+                    val rescuedPartial = lastInAppPartialText.trim()
+                    if (rescuedPartial.isNotEmpty() && (
+                            error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_CLIENT ||
+                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                            error == SpeechRecognizer.ERROR_AUDIO
+                        )
+                    ) {
+                        lastInAppPartialText = ""
+                        isManualNativeMicActive = false
+                        destroyNativeSpeechRecognizer()
+                        val safe = JSONObject.quote(rescuedPartial)
+                        webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
+                        scheduleInAppWakeResume(950L)
+                        return
+                    }
                     destroyNativeSpeechRecognizer()
                     if (attempt == 0 && (
                             error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
-                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                            error == SpeechRecognizer.ERROR_CLIENT ||
+                            error == SpeechRecognizer.ERROR_AUDIO
                         )
                     ) {
                         val retryTask = Runnable {
@@ -2565,9 +2621,10 @@ class MainActivity : AppCompatActivity() {
                             launchNativeSpeechAttempt(sid, attempt = 1)
                         }
                         pendingNativeMicRunnable = retryTask
-                        inAppWakeHandler.postDelayed(retryTask, 250L)
+                        inAppWakeHandler.postDelayed(retryTask, 280L)
                         return
                     }
+                    lastInAppPartialText = ""
                     isManualNativeMicActive = false
                     if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
@@ -2581,6 +2638,8 @@ class MainActivity : AppCompatActivity() {
                     destroyNativeSpeechRecognizer()
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+                        .ifEmpty { lastInAppPartialText.trim() }
+                    lastInAppPartialText = ""
                     val safe = JSONObject.quote(txt)
                     webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
                     scheduleInAppWakeResume(950L)
@@ -2590,6 +2649,7 @@ class MainActivity : AppCompatActivity() {
                     val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
                     if (txt.isNotEmpty()) {
+                        lastInAppPartialText = txt
                         val safe = JSONObject.quote(txt)
                         webView.evaluateJavascript("window.onNativeSpeechPartial && window.onNativeSpeechPartial($safe)", null)
                     }
@@ -2602,9 +2662,9 @@ class MainActivity : AppCompatActivity() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 6000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 8000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             }
             sr.startListening(intent)
         } catch (_: Exception) {
@@ -2628,6 +2688,7 @@ class MainActivity : AppCompatActivity() {
         nativeMicSessionId++
         cancelPendingNativeMicStart()
         stopInAppWakeListener()
+        lastInAppPartialText = ""
         isManualNativeMicActive = false
         destroyNativeSpeechRecognizer()
     }
@@ -2664,6 +2725,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopInAppWakeGate() {
         isInAppGateRunning = false
+        val ar = inAppGateAudioRecord
+        if (ar != null) {
+            try {
+                if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    ar.stop()
+                }
+            } catch (_: Exception) {}
+        }
         val t = inAppWakeGateThread
         inAppWakeGateThread = null
         if (t != null && t.isAlive && Thread.currentThread() !== t) {
@@ -2743,6 +2812,7 @@ class MainActivity : AppCompatActivity() {
                 inAppWakeHandler.post { scheduleInAppWakeResume(1800L) }
                 return@Thread
             }
+            inAppGateAudioRecord = ar
 
             var aec: AcousticEchoCanceler? = null
             var ns: NoiseSuppressor? = null
@@ -2809,6 +2879,7 @@ class MainActivity : AppCompatActivity() {
                 try { ns?.release() } catch (_: Exception) {}
                 try { if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) ar.stop() } catch (_: Exception) {}
                 try { ar.release() } catch (_: Exception) {}
+                if (inAppGateAudioRecord === ar) inAppGateAudioRecord = null
                 lastHandoffFromMainAtMs = SystemClock.elapsedRealtime()
                 lastInAppAudioReleasedAtMs = lastHandoffFromMainAtMs
                 isInAppGateRunning = false
@@ -3277,6 +3348,7 @@ class MainActivity : AppCompatActivity() {
         nativeMicSessionId++
         cancelPendingNativeMicStart()
         stopInAppWakeListener()
+        lastInAppPartialText = ""
         isManualNativeMicActive = false
         destroyNativeSpeechRecognizer()
         isBubbleManualCaptureActive = false
@@ -3285,7 +3357,6 @@ class MainActivity : AppCompatActivity() {
         HinataVoicePrintEngine.onLiveMicListener = null
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         if (BubbleService.isServiceRunning &&
-            prefs.getBoolean("floating_bubble_enabled", false) &&
             prefs.getBoolean("wake_word_enabled", false)
         ) {
             try {

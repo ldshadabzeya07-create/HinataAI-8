@@ -11,6 +11,8 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.Executors
 
 data class FinanceHeadline(
@@ -115,6 +117,114 @@ object HinataFinanceNewsManager {
         return getCachedHeadlines(appCtx, allowStale = true)
     }
 
+    private val PUBLIC_NEWS_CUE_RX = Regex(
+        "(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\\s+.{3,}\\s+हो\\s+रहा)",
+        RegexOption.IGNORE_CASE
+    )
+    private val SEARCH_FILLER_TOKENS = setOf(
+        "kya", "hai", "hain", "ke", "liye", "rahe", "rahi", "raha", "ho", "sach", "mein", "me",
+        "jhooth", "jhoot", "batao", "bataiye", "sunao", "news", "khabar", "khabre", "rumor",
+        "rumour", "afwah", "ka", "ki", "ko", "se", "pe", "par", "aur", "ya", "please", "pls",
+        "hinata", "lucy", "jarvis", "mary", "ld", "sir", "aaj", "today", "latest", "update",
+        "saal", "bar", "baare", "bare", "ye", "yeh", "wo", "woh", "is", "are", "the", "for", "of", "in", "on", "to"
+    )
+    private val NON_LATIN_OR_WORD_RX = Regex("[^a-zA-Z0-9\\u0900-\\u097F]+")
+
+    fun isPublicNewsOrFactCheckQuery(query: String): Boolean {
+        val q = query.trim()
+        if (q.length < 4) return false
+        return PUBLIC_NEWS_CUE_RX.containsMatchIn(q)
+    }
+
+    private fun extractCleanSearchQuery(rawQuery: String): Pair<String, String> {
+        val words = rawQuery.trim()
+            .split(NON_LATIN_OR_WORD_RX)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !SEARCH_FILLER_TOKENS.contains(it.lowercase(Locale.ROOT)) }
+        val primary = words.take(6).joinToString(" ").ifBlank { rawQuery.trim().take(80) }
+        val asciiEntities = words
+            .filter { w -> w.all { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' } && w.length >= 2 }
+            .take(4)
+            .joinToString(" ")
+        return primary to asciiEntities
+    }
+
+    fun fetchPublicNewsSearchBlocking(
+        context: Context?,
+        rawQuery: String,
+        maxWallMs: Long = 4000L
+    ): Pair<Boolean, List<FinanceHeadline>> {
+        val started = SystemClock.elapsedRealtime()
+        val (primaryQ, entityQ) = extractCleanSearchQuery(rawQuery)
+        val queries = listOf(primaryQ, entityQ).filter { it.isNotBlank() }.distinct()
+        var anyFeedSuccess = false
+        val collected = mutableListOf<FinanceHeadline>()
+        val seen = HashSet<String>()
+
+        for (q in queries) {
+            val rem = (maxWallMs - (SystemClock.elapsedRealtime() - started)).toInt()
+            if (rem < 500) break
+            val encoded = try { URLEncoder.encode(q, "UTF-8") } catch (_: Exception) { q.replace(" ", "+") }
+            val url = "https://news.google.com/rss/search?q=$encoded&hl=en-IN&gl=IN&ceid=IN:en"
+            val perTimeout = rem.coerceIn(1000, 3800)
+            val xml = downloadFeedXml(context, url, connectTimeoutMs = perTimeout, readTimeoutMs = perTimeout)
+            if (xml.isNotBlank()) {
+                anyFeedSuccess = true
+                val parsed = parseRssXml(xml, defaultSource = "Google News", region = "Public News", maxItems = 5)
+                for (item in parsed) {
+                    val norm = item.title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "").take(38)
+                    if (norm.length >= 6 && seen.add(norm)) {
+                        collected.add(item)
+                        if (collected.size >= 5) return true to collected
+                    }
+                }
+            }
+            if (collected.size >= 3) break
+        }
+        return anyFeedSuccess to collected.take(5)
+    }
+
+    fun buildPublicNewsSearchContextBlocking(
+        context: Context?,
+        rawQuery: String,
+        maxWallMs: Long = 4000L
+    ): String {
+        val (onlineOk, items) = fetchPublicNewsSearchBlocking(context, rawQuery, maxWallMs)
+        val sb = StringBuilder("[LIVE PUBLIC NEWS CONTEXT]\n")
+        sb.append("User Query: ").append(rawQuery.trim().take(120)).append('\n')
+        if (items.isNotEmpty()) {
+            items.forEachIndexed { idx, h ->
+                val datePart = h.pubDate.take(22)
+                sb.append("${idx + 1}. ${h.title} — Source: ${h.source}")
+                if (datePart.isNotEmpty()) sb.append(" ($datePart)")
+                sb.append('\n')
+            }
+            sb.append("RULE: Answer the user's question DIRECTLY first using the headlines above (citing source & date naturally). NEVER ask 'aapne kahan dekha?'.")
+        } else if (onlineOk) {
+            sb.append("Status: Google News India RSS returned 0 confirming news reports for this exact claim.\n")
+            sb.append("RULE: Answer directly — state clearly that no credible official news report confirms this rumor/claim. NEVER deflect by asking 'aapne kahan dekha?'.")
+        } else {
+            return ""
+        }
+        return sb.toString().trim()
+    }
+
+    fun fetchPublicNewsSearchAsync(
+        context: Context?,
+        rawQuery: String,
+        onComplete: (String) -> Unit
+    ) {
+        val appCtx = context?.applicationContext
+        bgExecutor.execute {
+            val ctxStr = try {
+                buildPublicNewsSearchContextBlocking(appCtx, rawQuery, maxWallMs = 4000L)
+            } catch (_: Exception) {
+                ""
+            }
+            onComplete(ctxStr)
+        }
+    }
+
     fun buildPromptHeadlineContextBlocking(context: Context): String {
         val items = fetchHeadlinesBlocking(context, forceRefresh = false, maxWallMs = 3500L).take(6)
         if (items.isEmpty()) return ""
@@ -215,7 +325,12 @@ object HinataFinanceNewsManager {
             .edit().putString(KEY_LAST_BRIEF_DATE, dateKey).apply()
     }
 
-    private fun downloadFeedXml(context: Context?, feedUrl: String): String {
+    private fun downloadFeedXml(
+        context: Context?,
+        feedUrl: String,
+        connectTimeoutMs: Int = 6000,
+        readTimeoutMs: Int = 7000
+    ): String {
         var conn: HttpURLConnection? = null
         val host = feedUrl.substringAfter("://", "").substringBefore("/").ifEmpty { "rss" }
         return try {
@@ -223,10 +338,10 @@ object HinataFinanceNewsManager {
             val activeConn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "HinataAI/44.0 (Android)")
+                setRequestProperty("User-Agent", "HinataAI/53.0 (Android)")
                 setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml")
-                connectTimeout = 6000
-                readTimeout = 7000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
             }
             conn = activeConn
             val code = activeConn.responseCode

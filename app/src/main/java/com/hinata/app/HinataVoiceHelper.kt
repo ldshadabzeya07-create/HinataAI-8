@@ -52,8 +52,23 @@ class HinataVoiceHelper(
         private const val KEY_VOICE_MODE = "voice_mode"
         private const val KEY_TTS_PITCH = "tts_pitch"
         private const val KEY_TTS_RATE = "tts_rate"
-        private const val DEFAULT_PITCH = 1.00f
+        private const val DEFAULT_PITCH = 1.05f
         private const val DEFAULT_RATE = 1.00f
+        private val ALLOWED_FEMALE_GEMINI_VOICES = setOf("Aoede", "Kore")
+        private val MALE_VOICE_WORD_RX = Regex("(^|[^a-z])(male|man)($|[^a-z])")
+
+        private fun isMaleVoiceName(rawName: String): Boolean {
+            val low = rawName.trim().lowercase(Locale.ROOT)
+            if (low.isEmpty()) return false
+            return low.contains("hid") ||
+                low.contains("hic") ||
+                low.contains("hib") ||
+                low.contains("end") ||
+                low.contains("ene") ||
+                low.contains("enb") ||
+                low.contains("cfd") ||
+                MALE_VOICE_WORD_RX.containsMatchIn(low)
+        }
         private const val CLOUD_TTS_COOLDOWN_MS = 15L * 60_000L
         private const val TTS_DISCOVERY_CACHE_MS = 24L * 3600L * 1000L
         private const val KEY_TTS_COOLDOWN_UNTIL_MS = "tts_cloud_cooldown_until_ms"
@@ -223,8 +238,8 @@ class HinataVoiceHelper(
                 tts?.setLanguage(Locale("en", "IN"))
             }
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.95f, 1.05f)
-            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.98f, 1.02f)
+            val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(1.00f, 1.12f)
+            val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.95f, 1.05f)
             selectBestFemaleVoice()
             tts?.setSpeechRate(savedRate)
             tts?.setPitch(savedPitch)
@@ -236,35 +251,53 @@ class HinataVoiceHelper(
 
     private fun selectBestFemaleVoice() {
         cachedSelectedVoice?.let { locked ->
-            try { tts?.voice = locked } catch (_: Exception) {}
-            return
+            if (!isMaleVoiceName(locked.name)) {
+                try { tts?.voice = locked } catch (_: Exception) {}
+                return
+            }
+            cachedSelectedVoice = null
         }
         val voices = try { tts?.voices } catch (_: Exception) { null } ?: return
-        val ranked = voices
-            .filter { v ->
-                val lang = v.locale.language.lowercase(Locale.ROOT)
-                lang == "hi" || (lang == "en" && v.locale.country.equals("IN", true))
-            }
-            .sortedByDescending { v ->
-                var score = 0
+        val nonMale = voices.filterNot { isMaleVoiceName(it.name) }
+        val indianFemalePool = nonMale.filter { v ->
+            val lang = v.locale.language.lowercase(Locale.ROOT)
+            lang == "hi" || (lang == "en" && v.locale.country.equals("IN", true))
+        }
+        val searchPool = if (indianFemalePool.isNotEmpty()) {
+            indianFemalePool
+        } else {
+            nonMale.filter { v ->
                 val name = v.name.lowercase(Locale.ROOT)
                 val lang = v.locale.language.lowercase(Locale.ROOT)
-                if (lang == "hi") score += 250
-                if (v.locale.country.equals("IN", true)) score += 40
-                val isFemale = name.contains("hia") || name.contains("hie") ||
-                    name.contains("ena") || name.contains("enc") ||
-                    name.contains("female") || name.contains("woman") ||
-                    name.contains("swara") || name.contains("heera") || name.contains("sangeeta")
-                val isMale = name.contains("hib") || name.contains("hic") ||
-                    name.contains("hid") || name.contains("enb") || name.contains("male")
-                if (isFemale) score += 320
-                if (isMale && !isFemale) score -= 500
-                if (name.contains("hia") || name.contains("hie")) score += 120
-                if (v.isNetworkConnectionRequired || name.contains("network") || name.contains("neural") || name.contains("wavenet")) score += 180
-                if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 120
-                else if (v.quality >= Voice.QUALITY_HIGH) score += 70
-                score
+                (lang == "hi" || lang == "en") &&
+                    (name.contains("female") || name.contains("woman") ||
+                        name.contains("hia") || name.contains("hie") || name.contains("cfn") ||
+                        name.contains("ena") || name.contains("enc") || name.contains("ahp"))
             }
+        }
+        val ranked = searchPool.sortedByDescending { v ->
+            var score = 0
+            val name = v.name.lowercase(Locale.ROOT)
+            val lang = v.locale.language.lowercase(Locale.ROOT)
+            if (lang == "hi") score += 250
+            if (v.locale.country.equals("IN", true)) score += 60
+            when {
+                name.contains("hi-in-x-hia") || name.contains("hia") -> score += 600
+                name.contains("hi-in-x-hie") || name.contains("hie") -> score += 560
+                name.contains("hi-in-x-cfn") || name.contains("cfn") -> score += 520
+                name.contains("en-in-x-ena") || name.contains("ena") -> score += 480
+                name.contains("en-in-x-enc") || name.contains("enc") -> score += 450
+                name.contains("en-in-x-ahp") || name.contains("ahp") -> score += 430
+            }
+            val hasFemaleCue = name.contains("female") || name.contains("woman") ||
+                name.contains("swara") || name.contains("heera") ||
+                name.contains("sangeeta") || name.contains("neerja") || name.contains("lekha")
+            if (hasFemaleCue) score += 350
+            if (v.isNetworkConnectionRequired || name.contains("network") || name.contains("neural") || name.contains("wavenet")) score += 140
+            if (v.quality >= Voice.QUALITY_VERY_HIGH) score += 100
+            else if (v.quality >= Voice.QUALITY_HIGH) score += 60
+            score
+        }
         ranked.firstOrNull()?.let { best ->
             cachedSelectedVoice = best
             try { tts?.voice = best } catch (_: Exception) {}
@@ -273,10 +306,22 @@ class HinataVoiceHelper(
 
     fun getAvailableVoicesJson(): String = "[]"
 
+    private fun resolveLockedCloudVoice(rawMode: String): String {
+        val m = rawMode.trim().lowercase(Locale.ROOT)
+        return when {
+            m == "kore" -> "Kore"
+            else -> "Aoede"
+        }
+    }
+
     fun setCustomVoiceConfig(voiceName: String, pitch: Float, rate: Float) {
-        val cleanMode = if (voiceName.trim().equals("device", ignoreCase = true)) "device" else "aoede"
-        val safePitch = pitch.coerceIn(0.95f, 1.05f)
-        val safeRate = rate.coerceIn(0.92f, 1.12f)
+        val cleanMode = when (voiceName.trim().lowercase(Locale.ROOT)) {
+            "device" -> "device"
+            "kore" -> "kore"
+            else -> "aoede"
+        }
+        val safePitch = pitch.coerceIn(1.00f, 1.12f)
+        val safeRate = rate.coerceIn(0.95f, 1.05f)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_VOICE_MODE, cleanMode)
@@ -285,14 +330,19 @@ class HinataVoiceHelper(
             .apply()
         mainHandler.post {
             try {
-                tts?.setPitch(safePitch.coerceIn(0.95f, 1.05f))
-                tts?.setSpeechRate(safeRate.coerceIn(0.98f, 1.02f))
+                selectBestFemaleVoice()
+                tts?.setSpeechRate(safeRate)
+                tts?.setPitch(safePitch)
             } catch (_: Exception) {}
         }
     }
 
     fun setGeminiVoice(voiceName: String) {
-        val cleanMode = if (voiceName.trim().equals("device", ignoreCase = true)) "device" else "aoede"
+        val cleanMode = when (voiceName.trim().lowercase(Locale.ROOT)) {
+            "device" -> "device"
+            "kore" -> "kore"
+            else -> "aoede"
+        }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_VOICE_MODE, cleanMode)
@@ -446,9 +496,11 @@ class HinataVoiceHelper(
             if (sessionCounter.get() != sid) return null
         }
 
-        // Tier 1: Gemini Aoede Studio Voice (skipped in 0ms while 15m 429 cooldown is active)
+        // Tier 1: Strictly locked Gemini Female Studio Voice (Aoede / Kore only; skipped in 0ms on 15m 429 cooldown)
         if (geminiKey.isNotEmpty() && !isCloudTtsCoolingDown(context, geminiKey)) {
-            val gFile = fetchGeminiTtsFile(geminiKey, "Aoede", chunkText, cacheKey, sid)
+            val voiceModePref = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_VOICE_MODE, "aoede").orEmpty()
+            val gFile = fetchGeminiTtsFile(geminiKey, resolveLockedCloudVoice(voiceModePref), chunkText, cacheKey, sid)
             if (gFile != null) return gFile
             if (sessionCounter.get() != sid) return null
         }
@@ -533,8 +585,8 @@ class HinataVoiceHelper(
     private fun speakViaAndroidTts(text: String, sid: Int) {
         if (!ttsReady) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(0.95f, 1.05f)
-        val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.98f, 1.02f)
+        val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(1.00f, 1.12f)
+        val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.95f, 1.05f)
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
@@ -544,6 +596,10 @@ class HinataVoiceHelper(
                 if (!requestSpeechAudioFocus()) {
                     reportStatus("AudioFocus blocked (active call)")
                     return@post
+                }
+                val curVoice = tts?.voice
+                if (curVoice == null || isMaleVoiceName(curVoice.name)) {
+                    cachedSelectedVoice = null
                 }
                 selectBestFemaleVoice()
                 tts?.setSpeechRate(savedRate)
@@ -630,6 +686,7 @@ class HinataVoiceHelper(
         sid: Int
     ): File? {
         if (isCloudTtsCoolingDown(context, apiKey)) return null
+        val lockedFemaleVoice = if (voiceName in ALLOWED_FEMALE_GEMINI_VOICES) voiceName else "Aoede"
         val apiFound = discoverLiveTtsModels(apiKey)
         val fallbackList = listOf(
             "gemini-3.8-flash-lite-tts",
@@ -658,7 +715,7 @@ class HinataVoiceHelper(
                         put("speechConfig", JSONObject().apply {
                             put("voiceConfig", JSONObject().apply {
                                 put("prebuiltVoiceConfig", JSONObject().apply {
-                                    put("voiceName", voiceName)
+                                    put("voiceName", lockedFemaleVoice)
                                 })
                             })
                         })
