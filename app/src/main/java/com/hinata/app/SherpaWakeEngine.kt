@@ -359,14 +359,17 @@ class SherpaWakeEngine(
                     continue@outer
                 }
 
+                var stoppedBeforeStart = false
                 synchronized(audioRecordLock) {
                     if (!shouldRun.get() || paused || released) {
+                        stoppedBeforeStart = true
                         try { ar.release() } catch (_: Exception) {}
-                        break@outer
+                    } else {
+                        activeAudioRecord = ar
+                        activeSessionId = ar.audioSessionId
                     }
-                    activeAudioRecord = ar
-                    activeSessionId = ar.audioSessionId
                 }
+                if (stoppedBeforeStart) break@outer
 
                 var aec: AcousticEchoCanceler? = null
                 var ns: NoiseSuppressor? = null
