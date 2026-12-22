@@ -291,6 +291,8 @@ class BubbleService : Service() {
     private var pendingCommandDispatchRunnable: Runnable? = null
     private var lastCommandPartial: String = ""
     private var captureToken: Int = 0
+    @Volatile
+    private var keepCustomBubblePill: Boolean = false
 
     private var activeSnapAnimator: ValueAnimator? = null
     private var batteryReceiver: BroadcastReceiver? = null
@@ -1113,8 +1115,9 @@ class BubbleService : Service() {
                 cmdParsed is ParsedCommand.PerformBack ||
                 cmdParsed is ParsedCommand.PerformHome ||
                 cmdParsed is ParsedCommand.PerformRecents
+            keepCustomBubblePill = false
             handleUniversalBubbleCommand(cleanCmd)
-            if (!isGestureOrNav && (popupView == null || popupTitleView?.text == "Hinata Listening")) {
+            if (!isGestureOrNav && !keepCustomBubblePill && (popupView == null || popupTitleView?.text == "Hinata Listening")) {
                 showListeningPillNearBubble("Done ✓", autoHideMs = 1100L)
             }
         }
@@ -2047,6 +2050,29 @@ class BubbleService : Service() {
         if (speakStep) speakHindi(msg)
     }
 
+    private fun extractActiveBoxDictationText(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase()
+        if (Regex("^(?:please\\s+)?(?:reply|jawab|रिप्लाई|जवाब)(?:\\s|$)", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
+            return null
+        }
+        val tier1Multi = Regex(
+            "(?:search\\s+box\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|(?:chat|input|message)\\s+box\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|box\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|gemini\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|बॉक्स\\s*(?:में|मे|पर|पे)\\s*(?:लिखो|लिख\\s+दो|टाइप\\s+करो)|जेमिनी\\s*(?:में|मे|पर|पे)\\s*(?:लिखो|लिख\\s+दो|टाइप\\s+करो)|type\\s+kar\\s+do|type\\s+karke|type\\s+karo|paste\\s+kar\\s+do|paste\\s+karo|likh\\s+dijiye|likh\\s+do|टाइप\\s+कर\\s+दो|टाइप\\s+करो|पेस्ट\\s+करो|लिख\\s+दीजिए|लिख\\s+दो)[:;,\\-—\\s]+",
+            RegexOption.IGNORE_CASE
+        )
+        val tier2Start = Regex(
+            "^(?:(?:hinata|heena|hey|ok|please|plz|zara|yahan|yaha|यहाँ|यहा)\\s*[:,]?\\s*)*(?:type|likho|write\\s+down|write|लिखो|टाइप)[:;,\\-—\\s]+",
+            RegexOption.IGNORE_CASE
+        )
+        val match = tier1Multi.find(trimmed) ?: tier2Start.find(trimmed) ?: return null
+        val rest = trimmed.substring(match.range.last + 1)
+            .replace(Regex("^(?:karo|kar\\s+do|do|dijiye|:|,|-|—|\\.)+\\s*", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .trim('"', '\'', '\u201C', '\u201D', ' ')
+        return rest.ifBlank { null }
+    }
+
     private fun handleUniversalBubbleCommand(raw: String) {
         lastSpokenCommand = raw.trim()
         memoryDb?.logDailyInteractionAsync(raw)
@@ -2054,6 +2080,26 @@ class BubbleService : Service() {
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
         val inGame = CommandParser.isGamePackage(fgPkg)
+
+        val dictationText = extractActiveBoxDictationText(raw)
+        if (dictationText != null) {
+            if (AppLauncher.isPaymentOrBankingPackage(fgPkg)) {
+                val msg = "Safety rule: Payment apps mein type nahi karti."
+                showPopup("Hinata Safety", msg, autoHide = true, hideDelayMs = 3200L)
+                speakHindi("Maaf kijiye Sir, safety ke liye payment apps mein type nahi karti.")
+                return
+            }
+            val typed = HinataAccessibilityService.typeTextIntoFocusedField(dictationText)
+            if (!typed) {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Text", dictationText))
+                } catch (_: Exception) {}
+            }
+            keepCustomBubblePill = true
+            showListeningPillNearBubble(if (typed) "Typed ✓" else "Copied ✓", autoHideMs = 1500L)
+            return
+        }
 
         when (val cmd = CommandParser.parse(raw, hasApiKey = apiKey.isNotEmpty(), inGame = inGame)) {
             is ParsedCommand.SafetyPaymentRefusal -> {

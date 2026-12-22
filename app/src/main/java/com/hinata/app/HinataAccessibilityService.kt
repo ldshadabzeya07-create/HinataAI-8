@@ -3,6 +3,8 @@ package com.hinata.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -532,6 +534,124 @@ class HinataAccessibilityService : AccessibilityService() {
                 return
             }
             onResult?.invoke(false, "Is page par search bar nahi mila.")
+        }
+
+        private fun copyToClipboardFallback(context: Context, text: String): Boolean {
+            return try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(ClipData.newPlainText("Hinata Text", text))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        private fun trySetTextOnNode(node: AccessibilityNodeInfo, text: String): Boolean {
+            return try {
+                if (!node.isFocused) {
+                    try { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) {}
+                }
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                }
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        /**
+         * Injects dictation text into the active/focused input field WITHOUT auto-tapping Send.
+         * Falls back to copying text to ClipboardManager if no editable node accepts ACTION_SET_TEXT.
+         * Strictly blocked inside payment/banking/UPI apps.
+         */
+        fun typeTextIntoFocusedField(text: String): Boolean {
+            val cleanText = text.trim()
+            if (cleanText.isEmpty()) return false
+            val svc = instance ?: return false
+            val fgPkg = getCurrentForegroundPackage()
+            val activeRootPkg = try { svc.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (isPaymentOrBankingPackage(fgPkg) || (activeRootPkg.isNotEmpty() && isPaymentOrBankingPackage(activeRootPkg))) {
+                return false
+            }
+
+            return runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null }
+                val rootPkg = try { root?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                if (isPaymentOrBankingPackage(rootPkg)) {
+                    try { root?.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync false
+                }
+
+                var typedOk = false
+                val focusedNode = try { svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Exception) { null }
+                if (focusedNode != null) {
+                    val focusedPkg = try { focusedNode.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                    val focusedAllowed = focusedPkg != svc.packageName && !isPaymentOrBankingPackage(focusedPkg)
+                    val focusedEditable = try { focusedNode.isVisibleToUser && focusedNode.isEditable } catch (_: Exception) { false }
+                    if (focusedAllowed && focusedEditable) {
+                        typedOk = trySetTextOnNode(focusedNode, cleanText)
+                    }
+                    try { focusedNode.recycle() } catch (_: Exception) {}
+                }
+
+                if (!typedOk && root != null && rootPkg != svc.packageName && !isTransientOverlayOrImePackage(rootPkg)) {
+                    val queue = ArrayDeque<AccessibilityNodeInfo>()
+                    val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                    val candidates = mutableListOf<Triple<Boolean, Int, AccessibilityNodeInfo>>()
+                    val rect = Rect()
+                    queue.add(root)
+                    var visited = 0
+                    while (queue.isNotEmpty() && visited < 220) {
+                        val node = queue.removeFirst()
+                        visited++
+                        val visibleEditable = try {
+                            node.isVisibleToUser && node.isEditable
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (visibleEditable) {
+                            val bottom = try {
+                                node.getBoundsInScreen(rect)
+                                rect.bottom
+                            } catch (_: Exception) {
+                                0
+                            }
+                            val isFoc = try { node.isFocused } catch (_: Exception) { false }
+                            candidates.add(Triple(isFoc, bottom, node))
+                        }
+                        val childCount = try { node.childCount } catch (_: Exception) { 0 }
+                        for (i in 0 until childCount) {
+                            val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                            toRecycle.add(ch)
+                            queue.add(ch)
+                        }
+                    }
+
+                    val ordered = candidates.sortedWith(
+                        compareByDescending<Triple<Boolean, Int, AccessibilityNodeInfo>> { it.first }
+                            .thenByDescending { it.second }
+                    )
+                    for ((_, _, candidate) in ordered) {
+                        if (trySetTextOnNode(candidate, cleanText)) {
+                            typedOk = true
+                            break
+                        }
+                    }
+                    for (n in toRecycle) {
+                        try { n.recycle() } catch (_: Exception) {}
+                    }
+                }
+
+                try { root?.recycle() } catch (_: Exception) {}
+
+                if (!typedOk) {
+                    copyToClipboardFallback(svc, cleanText)
+                    false
+                } else {
+                    true
+                }
+            }
         }
     }
 
