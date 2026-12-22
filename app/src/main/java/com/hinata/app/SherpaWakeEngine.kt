@@ -7,8 +7,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -66,8 +64,8 @@ class SherpaWakeEngine(
         fun matchesSelectedWakeWord(detectedTag: String, selectedWakeName: String): Boolean {
             val tag = normalizeWakeKey(detectedTag)
             if (tag.isEmpty()) return false
-            // Always accept HINATA and LUCY as reliable built-in backup wake words
-            if (tag == "hinata" || tag == "lucy") return true
+            // Always accept HINATA, LUCY, and JARVIS as built-in wake words; keep MARY opt-in only (avoids Hindi "meri" false-triggers)
+            if (tag == "hinata" || tag == "lucy" || tag == "jarvis") return true
 
             val target = normalizeWakeKey(selectedWakeName).ifEmpty { "hinata" }
             val expectedTag = when {
@@ -128,6 +126,12 @@ class SherpaWakeEngine(
     private var lastReleasedAtMs: Long = 0L
 
     @Volatile
+    private var lastStartedAtMs: Long = 0L
+
+    @Volatile
+    private var currentSourceIndex: Int = 0 // 0 = VOICE_RECOGNITION, 1 = MIC
+
+    @Volatile
     private var lastInitError: String = ""
 
     fun updateWakeWordName(name: String) {
@@ -144,6 +148,8 @@ class SherpaWakeEngine(
     fun getLastClosedAudioSessionId(): Int = lastClosedSessionId
 
     fun getLastReleasedAtMs(): Long = lastReleasedAtMs
+
+    fun getLastStartedAtMs(): Long = lastStartedAtMs
 
     fun getLastError(): String = lastInitError
 
@@ -171,6 +177,8 @@ class SherpaWakeEngine(
             paused = false
             shouldRun.set(true)
             lastInitError = ""
+            currentSourceIndex = 0
+            lastStartedAtMs = SystemClock.elapsedRealtime()
 
             val t = Thread({
                 runKwsLoop()
@@ -295,7 +303,7 @@ class SherpaWakeEngine(
         }
     }
 
-    private fun openAudioRecord(): AudioRecord? {
+    private fun openAudioRecord(preferredSourceIndex: Int = currentSourceIndex): AudioRecord? {
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -303,16 +311,18 @@ class SherpaWakeEngine(
         ).coerceAtLeast(FRAME_SAMPLES * 2)
         val bufBytes = max(minBuf, FRAME_SAMPLES * 2 * 4)
         val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
-        for (src in sources) {
+        val order = if (preferredSourceIndex == 1) intArrayOf(1, 0) else intArrayOf(0, 1)
+        for (idx in order) {
             try {
                 val ar = AudioRecord(
-                    src,
+                    sources[idx],
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufBytes
                 )
                 if (ar.state == AudioRecord.STATE_INITIALIZED) {
+                    currentSourceIndex = idx
                     return ar
                 }
                 try { ar.release() } catch (_: Exception) {}
@@ -334,7 +344,6 @@ class SherpaWakeEngine(
 
         var stream: OnlineStream? = null
         var detectedWakeTag: String? = null
-        var osZeroBlocked = false
         var terminalErrorReason: String? = null
 
         try {
@@ -345,7 +354,7 @@ class SherpaWakeEngine(
             var reopenFailures = 0
 
             outer@ while (shouldRun.get() && !paused && !released && !Thread.currentThread().isInterrupted) {
-                val ar = openAudioRecord()
+                val ar = openAudioRecord(currentSourceIndex)
                 if (ar == null) {
                     reopenFailures++
                     isActivelyReading.set(false)
@@ -371,22 +380,10 @@ class SherpaWakeEngine(
                 }
                 if (stoppedBeforeStart) break@outer
 
-                var aec: AcousticEchoCanceler? = null
-                var ns: NoiseSuppressor? = null
-                var needsReopenAfterReadErr = false
+                var needsReopen = false
+                var reopenDelayMs = 300L
 
                 try {
-                    try {
-                        if (AcousticEchoCanceler.isAvailable()) {
-                            aec = AcousticEchoCanceler.create(ar.audioSessionId)?.apply { enabled = true }
-                        }
-                    } catch (_: Exception) {}
-                    try {
-                        if (NoiseSuppressor.isAvailable()) {
-                            ns = NoiseSuppressor.create(ar.audioSessionId)?.apply { enabled = true }
-                        }
-                    } catch (_: Exception) {}
-
                     ar.startRecording()
                     if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                         throw IllegalStateException("AudioRecord state=${ar.recordingState}")
@@ -403,7 +400,8 @@ class SherpaWakeEngine(
                         val n = ar.read(shortBuf, 0, FRAME_SAMPLES)
                         if (n < 0) {
                             HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "READ_RECOVER", "AudioRecord.read returned $n; reopening")
-                            needsReopenAfterReadErr = true
+                            needsReopen = true
+                            reopenDelayMs = 300L
                             break
                         }
                         if (n == 0) continue
@@ -412,25 +410,54 @@ class SherpaWakeEngine(
                         uiTick++
                         var peak = 0
                         var sumSq = 0.0
-                        val floatSamples = FloatArray(n)
                         for (i in 0 until n) {
                             val s = shortBuf[i].toInt()
                             val a = if (s < 0) -s else s
                             if (a > peak) peak = a
                             sumSq += s.toDouble() * s.toDouble()
-                            floatSamples[i] = shortBuf[i] / 32768.0f
                         }
 
                         if (peak == 0) {
                             zeroFrames++
-                            if (zeroFrames >= 50) {
-                                osZeroBlocked = true
-                                HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "OS_ZERO_MIC", "AudioRecord fed 50 consecutive zero frames")
-                                break@outer
+                            if (currentSourceIndex == 0 && zeroFrames >= 20) {
+                                HinataBlackBoxLogger.record(
+                                    appContext,
+                                    "SHERPA_KWS",
+                                    "SRC_FALLBACK_MIC",
+                                    "VOICE_RECOGNITION fed 20 zero frames; switching to MIC"
+                                )
+                                currentSourceIndex = 1
+                                needsReopen = true
+                                reopenDelayMs = 150L
+                                break
+                            }
+                            if (currentSourceIndex != 0 && zeroFrames >= 50) {
+                                HinataBlackBoxLogger.record(
+                                    appContext,
+                                    "SHERPA_KWS",
+                                    "OS_ZERO_MIC",
+                                    "MIC fed 50 consecutive zero frames; sleeping 2s and retrying"
+                                )
+                                HinataVoicePrintEngine.setWakeEngineStatus(
+                                    "Paused (OS Mic Block)",
+                                    "Background mic silent — auto-retrying..."
+                                )
+                                mainHandler.post {
+                                    onErrorOrBlocked?.invoke("OS blocked background mic", true)
+                                }
+                                currentSourceIndex = 0
+                                needsReopen = true
+                                reopenDelayMs = 2000L
+                                break
                             }
                             continue
                         } else {
                             zeroFrames = 0
+                        }
+
+                        val floatSamples = FloatArray(n)
+                        for (i in 0 until n) {
+                            floatSamples[i] = shortBuf[i] / 32768.0f
                         }
 
                         if (uiTick % 3 == 0) {
@@ -458,18 +485,17 @@ class SherpaWakeEngine(
                 } catch (ex: Exception) {
                     if (shouldRun.get() && !paused && !released) {
                         HinataBlackBoxLogger.record(appContext, "SHERPA_KWS", "READ_EX", ex.message ?: "AudioRecord exception")
-                        needsReopenAfterReadErr = true
+                        needsReopen = true
+                        reopenDelayMs = 300L
                     }
                 } finally {
                     isActivelyReading.set(false)
-                    try { aec?.release() } catch (_: Exception) {}
-                    try { ns?.release() } catch (_: Exception) {}
                     releaseActiveAudioRecordSafely()
                 }
 
-                if (needsReopenAfterReadErr && shouldRun.get() && !paused && !released) {
+                if (needsReopen && shouldRun.get() && !paused && !released) {
                     try { kws.reset(stream) } catch (_: Exception) {}
-                    try { Thread.sleep(300L) } catch (_: InterruptedException) { break@outer }
+                    try { Thread.sleep(reopenDelayMs) } catch (_: InterruptedException) { break@outer }
                 }
             }
         } finally {
@@ -493,17 +519,6 @@ class SherpaWakeEngine(
             )
             mainHandler.post {
                 onWakeDetected(friendlyName)
-            }
-            return
-        }
-
-        if (osZeroBlocked && !paused && !released) {
-            HinataVoicePrintEngine.setWakeEngineStatus(
-                "Paused (OS Mic Block)",
-                "Android ne background mic silence kiya — Bubble OFF/ON karein"
-            )
-            mainHandler.post {
-                onErrorOrBlocked?.invoke("OS blocked background mic", true)
             }
             return
         }

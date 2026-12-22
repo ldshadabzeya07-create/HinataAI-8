@@ -9,7 +9,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.http.SslError
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -42,6 +45,7 @@ import java.util.Locale
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -183,15 +187,105 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-    private val liveUpdateUrl = "https://shadabzeya6-lab.github.io/HinataAI-8/"
+    private val liveUpdateHost = "ldshadabzeya07-create.github.io"
+    private val liveUpdatePathPrefix = "/HinataAI-8"
+    private val liveUpdateUrl = "https://ldshadabzeya07-create.github.io/HinataAI-8/"
+    private val liveRepoUrl = "https://github.com/ldshadabzeya07-create/HinataAI-8"
     private val localAssetUrl = "file:///android_asset/index.html"
+    private val otaHandler = Handler(Looper.getMainLooper())
+    private var otaWatchdogRunnable: Runnable? = null
+    @Volatile
+    private var otaFallbackTriggered: Boolean = false
+    @Volatile
+    private var isLoadingLiveOta: Boolean = false
+    @Volatile
+    private var otaSourceMode: String = "local-asset"
     @Volatile
     private var isTrustedWebOrigin: Boolean = true
 
     private fun isUrlTrustedForBridge(url: String?): Boolean {
         val u = url?.trim().orEmpty()
         if (u.isEmpty()) return false
-        return u.startsWith(localAssetUrl) || u.startsWith(liveUpdateUrl)
+        val parsed = try { Uri.parse(u) } catch (_: Exception) { return false }
+        val scheme = parsed.scheme?.lowercase(Locale.ROOT).orEmpty()
+        if (scheme == "file") {
+            return parsed.host.isNullOrEmpty() && parsed.path == "/android_asset/index.html"
+        }
+        if (scheme == "https") {
+            val host = parsed.host.orEmpty()
+            val path = parsed.path.orEmpty()
+            val pathAllowed = path == liveUpdatePathPrefix || path.startsWith("$liveUpdatePathPrefix/")
+            return host.equals(liveUpdateHost, ignoreCase = true) &&
+                parsed.port == -1 &&
+                parsed.userInfo == null &&
+                pathAllowed
+        }
+        return false
+    }
+
+    private fun isOnlineForOta(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && (
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                )
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun cancelOtaWatchdog() {
+        otaWatchdogRunnable?.let { otaHandler.removeCallbacks(it) }
+        otaWatchdogRunnable = null
+    }
+
+    private fun fallbackToLocalAsset(view: WebView?, reason: String) {
+        if (isFinishing || isDestroyed) return
+        if (otaFallbackTriggered) return
+        otaFallbackTriggered = true
+        isLoadingLiveOta = false
+        otaSourceMode = "local-asset ($reason)"
+        cancelOtaWatchdog()
+        isTrustedWebOrigin = true
+        val targetView = view ?: if (::webView.isInitialized) webView else null
+        if (targetView != null) {
+            val cur = targetView.url.orEmpty()
+            if (!cur.startsWith(localAssetUrl)) {
+                try { targetView.stopLoading() } catch (_: Exception) {}
+                targetView.loadUrl(localAssetUrl)
+            }
+        }
+    }
+
+    private fun loadHinataUiWithOta() {
+        cancelOtaWatchdog()
+        if (liveUpdateUrl.isBlank() || !isOnlineForOta()) {
+            otaFallbackTriggered = true
+            isLoadingLiveOta = false
+            otaSourceMode = "local-asset (offline)"
+            isTrustedWebOrigin = true
+            webView.loadUrl(localAssetUrl)
+            return
+        }
+        otaFallbackTriggered = false
+        isLoadingLiveOta = true
+        otaSourceMode = "live-ota-loading"
+        isTrustedWebOrigin = true
+        val otaSep = if (liveUpdateUrl.contains("?")) "&" else "?"
+        val freshUrl = "${liveUpdateUrl}${otaSep}ota=${System.currentTimeMillis()}"
+        val watchdog = Runnable {
+            if (isLoadingLiveOta && !otaFallbackTriggered && !isFinishing && !isDestroyed) {
+                fallbackToLocalAsset(webView, "timeout")
+            }
+        }
+        otaWatchdogRunnable = watchdog
+        otaHandler.postDelayed(watchdog, 6500L)
+        webView.loadUrl(freshUrl, mutableMapOf("Cache-Control" to "no-cache"))
     }
 
     inner class HinataBridge {
@@ -2047,8 +2141,8 @@ class MainActivity : AppCompatActivity() {
                 val dbStats = db.getHealthStatsJson()
 
                 val pkgInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
-                val appVerName = pkgInfo?.versionName ?: "53.0"
-                val appVerCode = if (pkgInfo == null) 53L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                val appVerName = pkgInfo?.versionName ?: "54.0"
+                val appVerCode = if (pkgInfo == null) 54L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
 
                 val apiKeyPresent = !prefs.getString("gemini_api_key", "")?.trim().isNullOrEmpty()
                 val micOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -2178,6 +2272,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     else -> suggestions.put("Notification Access is OFF (optional: enable to read/reply to WhatsApp messages by voice).")
                 }
+
+                workingOk.put("Web UI Source: $otaSourceMode ($liveRepoUrl)")
 
                 // Overlay & Wake Word
                 val kwsAssetsOk = SherpaWakeEngine.areModelAssetsPresent(this@MainActivity)
@@ -2343,11 +2439,27 @@ class MainActivity : AppCompatActivity() {
                 val trusted = isUrlTrustedForBridge(url)
                 isTrustedWebOrigin = trusted
                 if (!trusted && view != null) {
+                    isLoadingLiveOta = false
+                    cancelOtaWatchdog()
+                    isTrustedWebOrigin = true
                     view.stopLoading()
                     view.loadUrl(localAssetUrl)
                     return
                 }
                 super.onPageStarted(view, url, favicon)
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                val u = url.orEmpty()
+                if (isUrlTrustedForBridge(u)) {
+                    isTrustedWebOrigin = true
+                    if (!u.startsWith(localAssetUrl) && !otaFallbackTriggered) {
+                        isLoadingLiveOta = false
+                        cancelOtaWatchdog()
+                        otaSourceMode = "live-ota"
+                    }
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
@@ -2407,6 +2519,20 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                val u = url.orEmpty()
+                if (!isUrlTrustedForBridge(u)) {
+                    fallbackToLocalAsset(view, "untrusted")
+                    return
+                }
+                isTrustedWebOrigin = true
+                if (!u.startsWith(localAssetUrl) && !otaFallbackTriggered) {
+                    isLoadingLiveOta = false
+                    cancelOtaWatchdog()
+                    otaSourceMode = "live-ota"
+                } else if (u.startsWith(localAssetUrl)) {
+                    isLoadingLiveOta = false
+                    cancelOtaWatchdog()
+                }
                 val brief = pendingFinanceBriefForWeb
                 if (brief.isNotEmpty() && isUrlTrustedForBridge(url)) {
                     pendingFinanceBriefForWeb = ""
@@ -2420,8 +2546,33 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?,
                 error: WebResourceError?
             ) {
-                if (request?.isForMainFrame == true && view?.url != localAssetUrl) {
-                    view?.loadUrl(localAssetUrl)
+                if (request?.isForMainFrame == true) {
+                    fallbackToLocalAsset(view, "net_${error?.errorCode ?: -1}")
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                    val code = errorResponse?.statusCode ?: 0
+                    HinataBlackBoxLogger.record(this@MainActivity, "OTA_WEBVIEW", "HTTP_$code", "GitHub Pages HTTP $code -> local fallback")
+                    fallbackToLocalAsset(view, "http_$code")
+                }
+            }
+
+            override fun onReceivedSslError(
+                view: WebView?,
+                handler: SslErrorHandler?,
+                error: SslError?
+            ) {
+                handler?.cancel()
+                if (isLoadingLiveOta || isUrlTrustedForBridge(error?.url)) {
+                    val errCode = error?.primaryError ?: -1
+                    HinataBlackBoxLogger.record(this@MainActivity, "OTA_WEBVIEW", "SSL_$errCode", "SSL error on OTA -> local fallback")
+                    fallbackToLocalAsset(view, "ssl_$errCode")
                 }
             }
         }
@@ -2473,7 +2624,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        webView.loadUrl(if (liveUpdateUrl.isNotBlank()) liveUpdateUrl else localAssetUrl)
+        loadHinataUiWithOta()
         webView.post { handleSpecialActionIntent(intent) }
     }
 
@@ -3103,6 +3254,7 @@ class MainActivity : AppCompatActivity() {
         nativeMicSessionId++
         cancelPendingNativeMicStart()
         stopInAppWakeListener()
+        cancelOtaWatchdog()
         inAppWakeHandler.removeCallbacksAndMessages(null)
         isManualNativeMicActive = false
         destroyNativeSpeechRecognizer()

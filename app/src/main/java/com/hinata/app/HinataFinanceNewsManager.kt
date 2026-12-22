@@ -338,7 +338,7 @@ object HinataFinanceNewsManager {
             val activeConn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "HinataAI/53.0 (Android)")
+                setRequestProperty("User-Agent", "HinataAI/54.0 (Android)")
                 setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml")
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs

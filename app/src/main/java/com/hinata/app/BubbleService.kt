@@ -164,6 +164,7 @@ class BubbleService : Service() {
                 mainHandler.post {
                     wakeHandler.removeCallbacksAndMessages(null)
                     stopOfflineWakeStandby(releaseEngine = false)
+                    if (!hasPromotedMicFgs) ensureMicrophoneForegroundService()
                     if (isCaptureActive() && !currentCaptureIsManualTap) {
                         captureToken++
                         state = BubbleVoiceState.IDLE
@@ -182,6 +183,9 @@ class BubbleService : Service() {
                 mainHandler.post {
                     val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                     wakeWordEnabled = prefsNow.getBoolean("wake_word_enabled", wakeWordEnabled)
+                    if (wakeWordEnabled && !hasPromotedMicFgs) {
+                        ensureMicrophoneForegroundService()
+                    }
                     if (!isServiceDestroyed &&
                         wakeWordEnabled &&
                         !isCaptureOrExecuting() &&
@@ -306,6 +310,11 @@ class BubbleService : Service() {
     private val wakeResumeRunnable = Runnable {
         if (state != BubbleVoiceState.KWS_LISTENING) return@Runnable
         startOfflineWakeIfEligible()
+    }
+    private val fgsMicRetryRunnable: Runnable = Runnable {
+        if (!isServiceDestroyed && !hasPromotedMicFgs && (wakeWordEnabled || isCaptureActive())) {
+            ensureMicrophoneForegroundService()
+        }
     }
     private val externalMicPollRunnable = Runnable {
         if (isServiceDestroyed || !wakeWordEnabled || state != BubbleVoiceState.KWS_LISTENING) return@Runnable
@@ -485,8 +494,13 @@ class BubbleService : Service() {
     }
 
     private fun isInHandoffGrace(nowMs: Long): Boolean {
-        val lastKwsRelease = sherpaWakeEngine?.getLastReleasedAtMs() ?: 0L
-        return (nowMs - lastKwsRelease) < 900L ||
+        val engine = sherpaWakeEngine
+        val lastKwsRelease = engine?.getLastReleasedAtMs() ?: 0L
+        val lastKwsStart = engine?.getLastStartedAtMs() ?: 0L
+        val inStartGrace = lastKwsStart > 0L && (nowMs - lastKwsStart) < 1500L
+        val inReleaseGrace = lastKwsRelease > 0L && (nowMs - lastKwsRelease) < 900L
+        return inStartGrace ||
+            inReleaseGrace ||
             (nowMs - lastRecognizerDestroyedAtMs) < 1200L ||
             (nowMs - MainActivity.lastHandoffFromMainAtMs) < 1300L
     }
@@ -644,7 +658,9 @@ class BubbleService : Service() {
                     HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
                     scheduleExternalMicPoll()
                 } else if (isOsZeroBlock) {
-                    state = BubbleVoiceState.IDLE
+                    state = BubbleVoiceState.KWS_LISTENING
+                    HinataVoicePrintEngine.setWakeEngineStatus("Retrying (OS Mic Block)", reason)
+                    scheduleOfflineWakeResume(3000L)
                 } else {
                     HinataVoicePrintEngine.setWakeEngineStatus("Retrying", reason)
                     scheduleOfflineWakeResume(2200L)
@@ -832,10 +848,15 @@ class BubbleService : Service() {
     }
 
     private fun ensureMicrophoneForegroundService() {
-        if (!hasPromotedMicFgs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        mainHandler.removeCallbacks(fgsMicRetryRunnable)
+        if (isServiceDestroyed || hasPromotedMicFgs) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (hasMic) {
                 startForegroundNotification()
+                if (!hasPromotedMicFgs && (wakeWordEnabled || isCaptureActive())) {
+                    mainHandler.postDelayed(fgsMicRetryRunnable, 3000L)
+                }
             }
         }
     }
@@ -1193,11 +1214,13 @@ class BubbleService : Service() {
                 if (hasMic) hasPromotedMicFgs = true
             } catch (_: Exception) {
                 hasPromotedMicFgs = false
-                startForeground(
-                    1001,
-                    notif,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
+                try {
+                    startForeground(
+                        1001,
+                        notif,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                } catch (_: Exception) {}
             }
         } else {
             hasPromotedMicFgs = true
