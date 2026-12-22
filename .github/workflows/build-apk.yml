@@ -17,54 +17,15 @@ jobs:
           distribution: 'temurin'
 
       - name: Fetch Sherpa-ONNX AAR & KWS Model
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p app/libs app/src/main/assets/kws
+          curl -L --fail --retry 3 -o app/libs/sherpa-onnx.aar "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
+          curl -L --fail --retry 3 -o /tmp/kws.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
+          tar -xjf /tmp/kws.tar.bz2 -C /tmp
           python3 -m pip install --break-system-packages -q sentencepiece
           python3 - << 'EOF'
-          import glob, json, os, re, shutil, subprocess, urllib.request
+          import glob, shutil
           import sentencepiece as spm
-
-          headers = {
-              "User-Agent": "HinataAI-Build",
-              "Accept": "application/vnd.github+json",
-          }
-          tok = os.environ.get("GH_TOKEN", "").strip()
-          if tok:
-              headers["Authorization"] = f"Bearer {tok}"
-
-          aar_url = None
-          try:
-              req = urllib.request.Request(
-                  "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/latest",
-                  headers=headers
-              )
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  data = json.loads(r.read().decode())
-              aar_url = next(
-                  a["browser_download_url"]
-                  for a in data["assets"]
-                  if re.fullmatch(r"sherpa-onnx-[0-9.]+\.aar", a["name"])
-              )
-          except Exception as api_err:
-              print("GitHub API lookup failed, falling back to release redirect:", api_err)
-              tag_req = urllib.request.Request(
-                  "https://github.com/k2-fsa/sherpa-onnx/releases/latest",
-                  headers={"User-Agent": "HinataAI-Build"}
-              )
-              with urllib.request.urlopen(tag_req, timeout=30) as r:
-                  final_url = r.geturl()
-              tag = final_url.rstrip("/").split("/")[-1]
-              ver = tag.lstrip("v")
-              aar_url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/sherpa-onnx-{ver}.aar"
-
-          print("Downloading AAR:", aar_url)
-          urllib.request.urlretrieve(aar_url, "app/libs/sherpa-onnx.aar")
-
-          kws_url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
-          subprocess.check_call(["curl", "-L", "--fail", "-o", "/tmp/kws.tar.bz2", kws_url])
-          subprocess.check_call(["tar", "-xjf", "/tmp/kws.tar.bz2", "-C", "/tmp"])
 
           model_dir = "/tmp/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
           enc = glob.glob(f"{model_dir}/encoder-*.int8.onnx")[0]
