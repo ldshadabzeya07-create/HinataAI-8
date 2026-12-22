@@ -1,92 +1,26 @@
-name: Build Hinata Android APK
+Project: Hinata AI Android app (`D:\chrome downloads\HinataAndroidApp`)
+Target Files ONLY:
+- `app/src/main/java/com/hinata/app/SherpaWakeEngine.kt`
+- `app/src/main/java/com/hinata/app/BubbleService.kt`
+- `app/build.gradle` (or `app/build.gradle.kts`) — bump versionCode to 55, versionName to "55.0"
+Do NOT touch any other file, keystore, or break the working 1-Tap Bubble command capture.
 
-on:
-  push:
-    branches: [ "main", "master" ]
-  workflow_dispatch:
+Exact Verified Fixes to Apply:
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+1. Fix `SherpaWakeEngine.kt`:
+   - REMOVE `AcousticEchoCanceler` and `NoiseSuppressor` completely (lines 374–388 & 465–466). Raw clean 16kHz PCM works far better with Sherpa-ONNX Zipformer on Realme/MediaTek Android 16.
+   - Add automatic `AudioSource` fallback on zero frames:
+     - Track `currentSourceIndex` (`0 = VOICE_RECOGNITION`, `1 = MIC`).
+     - If `peak == 0` for `20` consecutive frames (~2s) on `VOICE_RECOGNITION`, switch `currentSourceIndex` to `MediaRecorder.AudioSource.MIC` and reopen `AudioRecord` cleanly (instead of dying permanently!).
+     - Even if `MIC` also hits `50` consecutive zero frames, do NOT permanently kill wake — sleep `2000ms` and retry reopening `AudioRecord` while `shouldRun && !paused && !released` (only notify `onErrorOrBlocked(..., isOsZeroBlock = true)` as a status update, without terminating the retry loop forever).
+   - Track `lastStartedAtMs: Long` (set inside `start()` BEFORE launching `workerThread`) and expose `fun getLastStartedAtMs(): Long` so `BubbleService` never self-kills during startup.
+   - In `matchesSelectedWakeWord(detectedTag, selectedWakeName)`: always accept `"hinata"`, `"lucy"`, `"jarvis"`, and the currently selected wake name (keep `"mary"` only when explicitly selected so Hindi "meri" doesn't false-trigger).
 
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+2. Fix `BubbleService.kt`:
+   - Line 646–647 (`onErrorOrBlocked`): NEVER leave `state = BubbleVoiceState.IDLE` permanently on `isOsZeroBlock`. Instead, keep `state = BubbleVoiceState.KWS_LISTENING` and call `scheduleOfflineWakeResume(3000L)` so wake always self-heals automatically.
+   - Line 487–492 (`isInHandoffGrace`): Also return `true` if `(nowMs - (sherpaWakeEngine?.getLastStartedAtMs() ?: 0L)) < 1500L` so `AudioRecordingCallback` (line 548) NEVER mistakes Sherpa's own newly opened `AudioRecord` for an external app and kills itself!
+   - Line 834–841 (`ensureMicrophoneForegroundService`): Keep retrying `startForegroundNotification()` cleanly whenever `!hasPromotedMicFgs` and `RECORD_AUDIO` is granted.
 
-      - name: Fetch Sherpa-ONNX AAR & KWS Model
-        run: |
-          mkdir -p app/libs app/src/main/assets/kws
-          python3 -m pip install --break-system-packages -q sentencepiece
-          python3 - << 'EOF'
-          import glob, json, os, re, shutil, subprocess, urllib.request
-          import sentencepiece as spm
-
-          req = urllib.request.Request(
-              "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/latest",
-              headers={"User-Agent": "HinataAI-Build"}
-          )
-          with urllib.request.urlopen(req) as r:
-              data = json.loads(r.read().decode())
-          aar_url = next(
-              a["browser_download_url"]
-              for a in data["assets"]
-              if re.fullmatch(r"sherpa-onnx-[0-9.]+\.aar", a["name"])
-          )
-          print("Downloading AAR:", aar_url)
-          urllib.request.urlretrieve(aar_url, "app/libs/sherpa-onnx.aar")
-
-          kws_url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
-          subprocess.check_call(["curl", "-L", "--fail", "-o", "/tmp/kws.tar.bz2", kws_url])
-          subprocess.check_call(["tar", "-xjf", "/tmp/kws.tar.bz2", "-C", "/tmp"])
-
-          model_dir = "/tmp/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
-          enc = glob.glob(f"{model_dir}/encoder-*.int8.onnx")[0]
-          decs = [p for p in glob.glob(f"{model_dir}/decoder-*.onnx") if not p.endswith(".int8.onnx")]
-          dec = decs[0] if decs else glob.glob(f"{model_dir}/decoder-*.int8.onnx")[0]
-          joi = glob.glob(f"{model_dir}/joiner-*.int8.onnx")[0]
-
-          shutil.copy(enc, "app/src/main/assets/kws/encoder.int8.onnx")
-          shutil.copy(dec, "app/src/main/assets/kws/decoder.onnx")
-          shutil.copy(joi, "app/src/main/assets/kws/joiner.int8.onnx")
-          shutil.copy(f"{model_dir}/tokens.txt", "app/src/main/assets/kws/tokens.txt")
-
-          sp = spm.SentencePieceProcessor()
-          sp.load(f"{model_dir}/bpe.model")
-          phrases = [
-              ("HINATA", ":1.5 #0.25 @HINATA"),
-              ("HEY HINATA", ":1.5 #0.25 @HINATA"),
-              ("JARVIS", ":1.5 #0.25 @JARVIS"),
-              ("HEY JARVIS", ":1.5 #0.25 @JARVIS"),
-              ("LUCY", ":1.5 #0.25 @LUCY"),
-              ("HEY LUCY", ":1.5 #0.25 @LUCY"),
-              ("MARY", ":1.5 #0.25 @MARY"),
-              ("HEY MARY", ":1.5 #0.25 @MARY"),
-              ("L D", ":1.5 #0.30 @LD"),
-              ("HEY L D", ":1.5 #0.30 @LD"),
-              ("EL DI", ":1.5 #0.30 @LD"),
-          ]
-          lines = []
-          for phrase, meta in phrases:
-              pieces = sp.encode(phrase, out_type=str)
-              if pieces:
-                  lines.append(f"{' '.join(pieces)} {meta}")
-          with open("app/src/main/assets/kws/keywords.txt", "w", encoding="utf-8") as f:
-              f.write("\n".join(lines) + "\n")
-          print("Generated keywords.txt:\n" + "\n".join(lines))
-          EOF
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: HinataAI-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+3. Verification:
+   - Bump `versionCode = 55` and `versionName = "55.0"`.
+   - Verify zero Kotlin compile errors (and NO `break`/`continue` inside inline lambdas like `synchronized { ... }`).
