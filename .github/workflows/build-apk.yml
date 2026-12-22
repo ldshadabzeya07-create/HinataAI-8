@@ -17,6 +17,8 @@ jobs:
           distribution: 'temurin'
 
       - name: Fetch Sherpa-ONNX AAR & KWS Model
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p app/libs app/src/main/assets/kws
           python3 -m pip install --break-system-packages -q sentencepiece
@@ -24,17 +26,39 @@ jobs:
           import glob, json, os, re, shutil, subprocess, urllib.request
           import sentencepiece as spm
 
-          req = urllib.request.Request(
-              "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/latest",
-              headers={"User-Agent": "HinataAI-Build"}
-          )
-          with urllib.request.urlopen(req) as r:
-              data = json.loads(r.read().decode())
-          aar_url = next(
-              a["browser_download_url"]
-              for a in data["assets"]
-              if re.fullmatch(r"sherpa-onnx-[0-9.]+\.aar", a["name"])
-          )
+          headers = {
+              "User-Agent": "HinataAI-Build",
+              "Accept": "application/vnd.github+json",
+          }
+          tok = os.environ.get("GH_TOKEN", "").strip()
+          if tok:
+              headers["Authorization"] = f"Bearer {tok}"
+
+          aar_url = None
+          try:
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/latest",
+                  headers=headers
+              )
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  data = json.loads(r.read().decode())
+              aar_url = next(
+                  a["browser_download_url"]
+                  for a in data["assets"]
+                  if re.fullmatch(r"sherpa-onnx-[0-9.]+\.aar", a["name"])
+              )
+          except Exception as api_err:
+              print("GitHub API lookup failed, falling back to release redirect:", api_err)
+              tag_req = urllib.request.Request(
+                  "https://github.com/k2-fsa/sherpa-onnx/releases/latest",
+                  headers={"User-Agent": "HinataAI-Build"}
+              )
+              with urllib.request.urlopen(tag_req, timeout=30) as r:
+                  final_url = r.geturl()
+              tag = final_url.rstrip("/").split("/")[-1]
+              ver = tag.lstrip("v")
+              aar_url = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/{tag}/sherpa-onnx-{ver}.aar"
+
           print("Downloading AAR:", aar_url)
           urllib.request.urlretrieve(aar_url, "app/libs/sherpa-onnx.aar")
 
