@@ -365,25 +365,29 @@ class HinataAccessibilityService : AccessibilityService() {
             return scrolled
         }
 
-        fun swipeUpScroll(gentle: Boolean = false): Boolean {
-            return if (gentle) {
-                dispatchVerticalSwipe(startPctY = 0.66f, endPctY = 0.40f, durationMs = 290L)
+        fun performScrollUp(shortStep: Boolean = false): Boolean {
+            return if (shortStep) {
+                dispatchVerticalSwipe(startPctY = 0.62f, endPctY = 0.38f, durationMs = 320L)
             } else {
-                dispatchVerticalSwipe(startPctY = 0.76f, endPctY = 0.25f, durationMs = 320L)
+                dispatchVerticalSwipe(startPctY = 0.68f, endPctY = 0.28f, durationMs = 360L)
             }
         }
 
-        fun swipeDownScroll(gentle: Boolean = false): Boolean {
-            return if (gentle) {
-                dispatchVerticalSwipe(startPctY = 0.36f, endPctY = 0.64f, durationMs = 290L)
+        fun performScrollDown(shortStep: Boolean = false): Boolean {
+            return if (shortStep) {
+                dispatchVerticalSwipe(startPctY = 0.38f, endPctY = 0.62f, durationMs = 320L)
             } else {
-                dispatchVerticalSwipe(startPctY = 0.28f, endPctY = 0.76f, durationMs = 320L)
+                dispatchVerticalSwipe(startPctY = 0.30f, endPctY = 0.70f, durationMs = 360L)
             }
         }
 
-        fun scrollUp(gentle: Boolean = false): Boolean = swipeUpScroll(gentle)
+        fun swipeUpScroll(gentle: Boolean = false): Boolean = performScrollUp(shortStep = gentle)
 
-        fun scrollDown(gentle: Boolean = false): Boolean = swipeDownScroll(gentle)
+        fun swipeDownScroll(gentle: Boolean = false): Boolean = performScrollDown(shortStep = gentle)
+
+        fun scrollUp(gentle: Boolean = false): Boolean = performScrollUp(shortStep = gentle)
+
+        fun scrollDown(gentle: Boolean = false): Boolean = performScrollDown(shortStep = gentle)
 
         private fun dispatchVerticalSwipe(startPctY: Float, endPctY: Float, durationMs: Long): Boolean {
             val svc = instance ?: return false
@@ -651,6 +655,199 @@ class HinataAccessibilityService : AccessibilityService() {
                 } else {
                     true
                 }
+            }
+        }
+
+        private fun isYouTubeLikePackage(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return p == "com.google.android.youtube" ||
+                p.contains("youtube") ||
+                p.contains("revanced") ||
+                p.contains("vanced") ||
+                p.contains("newpipe") ||
+                p.contains("libretube")
+        }
+
+        /**
+         * Clicks a visible video card centered on screen (YouTube / video feeds) via ACTION_CLICK.
+         * Strictly blocked inside payment/banking/UPI apps and games.
+         */
+        fun clickVisibleVideoOnScreen(): Boolean {
+            val svc = instance ?: return false
+            val fgPkg = getCurrentForegroundPackage()
+            if (isPaymentOrBankingPackage(fgPkg) || CommandParser.isGamePackage(fgPkg)) {
+                return false
+            }
+
+            return runOnMainSync(450L) {
+                val roots = mutableListOf<Pair<AccessibilityNodeInfo, Boolean>>()
+                val activeRoot = try { svc.rootInActiveWindow } catch (_: Exception) { null }
+                val activePkg = try { activeRoot?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                if (isPaymentOrBankingPackage(activePkg) || CommandParser.isGamePackage(activePkg)) {
+                    try { activeRoot?.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync false
+                }
+                if (activeRoot != null &&
+                    activePkg != svc.packageName &&
+                    !svc.isIgnoredPackage(activePkg)
+                ) {
+                    roots.add(activeRoot to true)
+                } else if (activeRoot != null) {
+                    try { activeRoot.recycle() } catch (_: Exception) {}
+                }
+
+                if (roots.isEmpty() || !isYouTubeLikePackage(activePkg)) {
+                    try {
+                        val wins = svc.windows
+                        if (!wins.isNullOrEmpty()) {
+                            val ytWins = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                                .sortedByDescending { (if (it.isFocused) 100000 else 0) + (if (it.isActive) 50000 else 0) + it.layer }
+                            for (w in ytWins) {
+                                val wr = try { w.root } catch (_: Exception) { null } ?: continue
+                                val wp = try { wr.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                                if (wp.isNotEmpty() &&
+                                    wp != svc.packageName &&
+                                    !isTransientOverlayOrImePackage(wp) &&
+                                    !isPaymentOrBankingPackage(wp) &&
+                                    !CommandParser.isGamePackage(wp) &&
+                                    (roots.isEmpty() || isYouTubeLikePackage(wp))
+                                ) {
+                                    roots.add(0, wr to true)
+                                    break
+                                } else {
+                                    try { wr.recycle() } catch (_: Exception) {}
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (roots.isEmpty()) return@runOnMainSync false
+
+                val (screenW, screenH) = getRealScreenBounds(svc)
+                if (screenW <= 0 || screenH <= 0) {
+                    for ((r, owned) in roots) if (owned) try { r.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync false
+                }
+
+                val minCenterY = (screenH * 0.18f).toInt()
+                val maxCenterY = (screenH * 0.78f).toInt()
+                val idealCenterY = (screenH * 0.45f).toInt()
+                val minCardW = (screenW * 0.40f).toInt()
+                val minCardH = (screenH * 0.12f).toInt()
+                val minHintW = (screenW * 0.25f).toInt()
+
+                val videoHintRx = Regex(
+                    "(minute|minutes|second|seconds|hour|hours|views|view|\\bago\\b|\\bplay\\b|watch|वीडियो|मिनट|सेकंड|व्यूज|देखें|चलाएं)",
+                    RegexOption.IGNORE_CASE
+                )
+                val navChromeRx = Regex(
+                    "^(home|shorts|subscriptions|library|you|create|notifications|search|voice search|cast|settings|close|dismiss|back|navigate up|account|more options)$",
+                    RegexOption.IGNORE_CASE
+                )
+
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                for ((r, _) in roots) queue.add(r)
+
+                data class VideoCandidate(
+                    val node: AccessibilityNodeInfo,
+                    val score: Int,
+                    val centerDist: Int
+                )
+
+                val candidates = mutableListOf<VideoCandidate>()
+                val seenBounds = HashSet<String>()
+                val rect = Rect()
+                var visited = 0
+
+                while (queue.isNotEmpty() && visited < 260) {
+                    val node = queue.removeFirst()
+                    visited++
+                    val visible = try { node.isVisibleToUser } catch (_: Exception) { false }
+                    if (visible) {
+                        val desc = try { node.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val txt = try { node.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val label = if (desc.isNotEmpty()) desc else txt
+                        val isChrome = label.isNotEmpty() && navChromeRx.matches(label)
+                        val hasHint = label.isNotEmpty() && videoHintRx.containsMatchIn(label)
+
+                        var target: AccessibilityNodeInfo? = if (try { node.isClickable } catch (_: Exception) { false }) node else null
+                        if (target == null && !isChrome && hasHint) {
+                            var cur = try { node.parent } catch (_: Exception) { null }
+                            var depth = 0
+                            while (cur != null && depth < 4) {
+                                toRecycle.add(cur)
+                                val curClickable = try { cur.isVisibleToUser && cur.isClickable } catch (_: Exception) { false }
+                                if (curClickable) {
+                                    target = cur
+                                    break
+                                }
+                                cur = try { cur.parent } catch (_: Exception) { null }
+                                depth++
+                            }
+                        }
+
+                        if (target != null && !isChrome) {
+                            val okBounds = try {
+                                target.getBoundsInScreen(rect)
+                                rect.width() > 0 && rect.height() > 0
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (okBounds) {
+                                val cy = rect.centerY()
+                                val inYZone = cy in minCenterY..maxCenterY &&
+                                    rect.top >= (screenH * 0.08f).toInt() &&
+                                    rect.bottom <= (screenH * 0.88f).toInt() &&
+                                    rect.height() <= (screenH * 0.82f).toInt()
+                                val isLargeCard = rect.width() >= minCardW && rect.height() >= minCardH
+                                val targetLabel = try {
+                                    (target.contentDescription?.toString().orEmpty() + " " + target.text?.toString().orEmpty()).trim()
+                                } catch (_: Exception) { "" }
+                                val hintMatch = hasHint || (targetLabel.isNotEmpty() && videoHintRx.containsMatchIn(targetLabel))
+                                val chromeTarget = targetLabel.isNotEmpty() && navChromeRx.matches(targetLabel)
+
+                                if (inYZone && !chromeTarget && (isLargeCard || (hintMatch && rect.width() >= minHintW))) {
+                                    val key = "${rect.left},${rect.top},${rect.right},${rect.bottom}"
+                                    if (seenBounds.add(key)) {
+                                        var score = 0
+                                        if (isLargeCard) score += 20
+                                        if (hintMatch) score += 30
+                                        if (label.length >= 12 || targetLabel.length >= 12) score += 10
+                                        val dist = kotlin.math.abs(cy - idealCenterY)
+                                        candidates.add(VideoCandidate(target, score, dist))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val childCount = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until childCount) {
+                        val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+
+                var clicked = false
+                val ordered = candidates.sortedWith(
+                    compareByDescending<VideoCandidate> { it.score }
+                        .thenBy { it.centerDist }
+                )
+                for (c in ordered) {
+                    clicked = try { c.node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+                    if (clicked) break
+                }
+
+                for (n in toRecycle) {
+                    try { n.recycle() } catch (_: Exception) {}
+                }
+                for ((r, owned) in roots) {
+                    if (owned) try { r.recycle() } catch (_: Exception) {}
+                }
+                clicked
             }
         }
     }

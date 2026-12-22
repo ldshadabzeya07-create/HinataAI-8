@@ -1808,7 +1808,7 @@ class BubbleService : Service() {
         removePopup(stopAudio = false)
         mainHandler.postDelayed({
             if (isServiceDestroyed) return@postDelayed
-            val ok = if (isUp) HinataAccessibilityService.scrollUp(gentle) else HinataAccessibilityService.scrollDown(gentle)
+            val ok = if (isUp) HinataAccessibilityService.performScrollUp(shortStep = gentle) else HinataAccessibilityService.performScrollDown(shortStep = gentle)
             mainHandler.postDelayed({
                 if (isServiceDestroyed) return@postDelayed
                 if (ok) {
@@ -2050,27 +2050,338 @@ class BubbleService : Service() {
         if (speakStep) speakHindi(msg)
     }
 
+    private val DEVA_WORD_MAP = mapOf(
+        "\u092F\u0947" to "ye",
+        "\u092F\u0939" to "yah",
+        "\u0935\u094B" to "wo",
+        "\u0935\u0939" to "woh",
+        "\u0938\u093E\u092E\u093E\u0928" to "saman",
+        "\u0938\u092E\u093E\u0928" to "saman",
+        "\u092A\u0941\u0930\u093E\u0928\u093E" to "purana",
+        "\u092A\u0941\u0930\u093E\u0928\u0940" to "purani",
+        "\u0928\u092F\u093E" to "naya",
+        "\u0939\u0948" to "hai",
+        "\u0939\u0948\u0902" to "hain",
+        "\u0939\u0942\u0901" to "hoon",
+        "\u0939\u0942\u0902" to "hoon",
+        "\u0925\u093E" to "tha",
+        "\u0925\u0940" to "thi",
+        "\u0925\u0947" to "the",
+        "\u092E\u0948\u0902" to "main",
+        "\u092E\u0947\u0902" to "mein",
+        "\u092E\u0947" to "me",
+        "\u0915\u094B" to "ko",
+        "\u0915\u093E" to "ka",
+        "\u0915\u0940" to "ki",
+        "\u0915\u0947" to "ke",
+        "\u0938\u0947" to "se",
+        "\u092A\u0930" to "par",
+        "\u092A\u0947" to "pe",
+        "\u0914\u0930" to "aur",
+        "\u092F\u093E" to "ya",
+        "\u092D\u0940" to "bhi",
+        "\u0939\u0940" to "hi",
+        "\u0928\u0939\u0940\u0902" to "nahi",
+        "\u0928\u0939\u0940" to "nahi",
+        "\u0939\u093E\u0901" to "haan",
+        "\u0939\u093E\u0902" to "haan",
+        "\u0915\u094D\u092F\u093E" to "kya",
+        "\u0915\u094D\u092F\u094B\u0902" to "kyun",
+        "\u0915\u0948\u0938\u0947" to "kaise",
+        "\u0915\u0948\u0938\u093E" to "kaisa",
+        "\u0915\u0948\u0938\u0940" to "kaisi",
+        "\u0915\u0939\u093E\u0901" to "kahan",
+        "\u0915\u0939\u093E\u0902" to "kahan",
+        "\u0915\u092C" to "kab",
+        "\u0915\u094C\u0928" to "kaun",
+        "\u0915\u093F\u0924\u0928\u093E" to "kitna",
+        "\u0915\u093F\u0924\u0928\u0947" to "kitne",
+        "\u0924\u0941\u092E" to "tum",
+        "\u0906\u092A" to "aap",
+        "\u092E\u0947\u0930\u093E" to "mera",
+        "\u092E\u0947\u0930\u0940" to "meri",
+        "\u092E\u0947\u0930\u0947" to "mere",
+        "\u0939\u092E" to "hum",
+        "\u0907\u0938" to "is",
+        "\u0909\u0938" to "us",
+        "\u0907\u0938\u0915\u094B" to "isko",
+        "\u0909\u0938\u0915\u094B" to "usko",
+        "\u0907\u0938\u092E\u0947\u0902" to "isme",
+        "\u0907\u0938\u092E\u0947" to "isme",
+        "\u0905\u092D\u0940" to "abhi",
+        "\u0906\u091C" to "aaj",
+        "\u0915\u0932" to "kal",
+        "\u0915\u0930" to "kar",
+        "\u0915\u0930\u094B" to "karo",
+        "\u0926\u094B" to "do",
+        "\u0930\u0939\u093E" to "raha",
+        "\u0930\u0939\u0940" to "rahi",
+        "\u0930\u0939\u0947" to "rahe",
+        "\u091C\u093E\u0928\u093E" to "jana",
+        "\u091C\u093E\u0913" to "jao",
+        "\u092C\u094B\u0932\u094B" to "bolo",
+        "\u0932\u093F\u0916\u094B" to "likho",
+        "\u092C\u0924\u093E\u0913" to "batao",
+        "\u0926\u093F\u0916\u093E\u0913" to "dikhao",
+        "\u0905\u091A\u094D\u091B\u093E" to "achha",
+        "\u092C\u0939\u0941\u0924" to "bahut",
+        "\u0925\u094B\u0921\u093C\u093E" to "thoda",
+        "\u0925\u094B\u095C\u093E" to "thoda",
+        "\u0920\u0940\u0915" to "theek",
+        "\u091C\u0940" to "ji",
+        "\u0938\u0930\u094D\u091A" to "search",
+        "\u092C\u0949\u0915\u094D\u0938" to "box",
+        "\u091C\u0947\u092E\u093F\u0928\u0940" to "gemini",
+        "\u092F\u0939\u093E\u0901" to "yahan",
+        "\u092F\u0939\u093E\u0902" to "yahan",
+        "\u092F\u0939\u093E" to "yaha",
+        "\u0938\u093E\u092E\u0928\u0947" to "samne",
+        "\u0935\u0940\u0921\u093F\u092F\u094B" to "video",
+        "\u092A\u094D\u0932\u0947" to "play",
+        "\u091A\u0932\u093E\u0913" to "chalao",
+        "\u092A\u0939\u0932\u093E" to "pehla",
+        "\u0935\u093E\u0932\u093E" to "wala",
+        "\u090F\u0915" to "ek",
+        "\u0939\u093F\u0928\u093E\u0924\u093E" to "hinata",
+        "\u0932\u0942\u0938\u0940" to "lucy",
+        "\u091C\u093E\u0930\u094D\u0935\u093F\u0938" to "jarvis",
+        "\u091F\u093E\u0907\u092A" to "type",
+        "\u092A\u0947\u0938\u094D\u091F" to "paste",
+        "\u0939\u093F\u0902\u0926\u0940" to "hindi"
+    )
+
+    private val DEVA_VOWELS = mapOf(
+        '\u0905' to "a", '\u0906' to "aa", '\u0907' to "i", '\u0908' to "ee",
+        '\u0909' to "u", '\u090A' to "oo", '\u090B' to "ri",
+        '\u090D' to "e", '\u090E' to "e", '\u090F' to "e", '\u0910' to "ai",
+        '\u0911' to "o", '\u0912' to "o", '\u0913' to "o", '\u0914' to "au"
+    )
+
+    private val DEVA_MATRAS = mapOf(
+        '\u093E' to "a", '\u093F' to "i", '\u0940' to "i",
+        '\u0941' to "u", '\u0942' to "oo", '\u0943' to "ri",
+        '\u0945' to "e", '\u0946' to "e", '\u0947' to "e", '\u0948' to "ai",
+        '\u0949' to "o", '\u094A' to "o", '\u094B' to "o", '\u094C' to "au"
+    )
+
+    private val DEVA_CONSONANTS = mapOf(
+        '\u0915' to "k", '\u0916' to "kh", '\u0917' to "g", '\u0918' to "gh", '\u0919' to "ng",
+        '\u091A' to "ch", '\u091B' to "chh", '\u091C' to "j", '\u091D' to "jh", '\u091E' to "ny",
+        '\u091F' to "t", '\u0920' to "th", '\u0921' to "d", '\u0922' to "dh", '\u0923' to "n",
+        '\u0924' to "t", '\u0925' to "th", '\u0926' to "d", '\u0927' to "dh", '\u0928' to "n",
+        '\u092A' to "p", '\u092B' to "ph", '\u092C' to "b", '\u092D' to "bh", '\u092E' to "m",
+        '\u092F' to "y", '\u0930' to "r", '\u0931' to "r", '\u0932' to "l", '\u0933' to "l", '\u0935' to "v",
+        '\u0936' to "sh", '\u0937' to "sh", '\u0938' to "s", '\u0939' to "h",
+        '\u0958' to "q", '\u0959' to "kh", '\u095A' to "gh", '\u095B' to "z",
+        '\u095C' to "d", '\u095D' to "dh", '\u095E' to "f", '\u095F' to "y"
+    )
+
+    private fun isDevanagariChar(c: Char): Boolean = c in '\u0900'..'\u097F'
+
+    private fun normalizeDevanagariNuktaPairs(word: String): String {
+        return word
+            .replace("\u0915\u093C", "\u0958")
+            .replace("\u0916\u093C", "\u0959")
+            .replace("\u0917\u093C", "\u095A")
+            .replace("\u091C\u093C", "\u095B")
+            .replace("\u0921\u093C", "\u095C")
+            .replace("\u0922\u093C", "\u095D")
+            .replace("\u092B\u093C", "\u095E")
+            .replace("\u092F\u093C", "\u095F")
+    }
+
+    private fun transliterateDevanagariWord(rawWord: String): String {
+        val norm = normalizeDevanagariNuktaPairs(rawWord)
+        DEVA_WORD_MAP[norm]?.let { return it }
+
+        val sb = StringBuilder()
+        var i = 0
+        val n = norm.length
+        while (i < n) {
+            val ch = norm[i]
+            if (ch in '\u0966'..'\u096F') {
+                sb.append(('0'.code + (ch.code - 0x0966)).toChar())
+                i++
+                continue
+            }
+            val vowel = DEVA_VOWELS[ch]
+            if (vowel != null) {
+                sb.append(vowel)
+                i++
+                continue
+            }
+            val cons = DEVA_CONSONANTS[ch]
+            if (cons != null) {
+                sb.append(cons)
+                val next = if (i + 1 < n) norm[i + 1] else '\u0000'
+                if (next == '\u094D') {
+                    // Halant suppresses inherent vowel
+                    i += 2
+                    continue
+                }
+                val matra = DEVA_MATRAS[next]
+                if (matra != null) {
+                    sb.append(matra)
+                    i += 2
+                    continue
+                }
+                // Inherent schwa 'a': drop at end of word, keep internally
+                if (i + 1 < n && norm[i + 1] != '\u0964' && norm[i + 1] != '\u0965') {
+                    sb.append('a')
+                }
+                i++
+                continue
+            }
+            when (ch) {
+                '\u0902' -> {
+                    val nextC = if (i + 1 < n) norm[i + 1] else '\u0000'
+                    sb.append(if (nextC in '\u092A'..'\u092E') 'm' else 'n')
+                }
+                '\u0901' -> sb.append('n')
+                '\u0903' -> sb.append('h')
+                '\u094D', '\u093C' -> {}
+                '\u0964', '\u0965' -> sb.append('.')
+                else -> if (!isDevanagariChar(ch)) sb.append(ch)
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun devanagariToHinglish(text: String): String {
+        if (text.isEmpty() || text.none { isDevanagariChar(it) }) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        val n = text.length
+        while (i < n) {
+            if (isDevanagariChar(text[i])) {
+                val start = i
+                while (i < n && isDevanagariChar(text[i])) i++
+                out.append(transliterateDevanagariWord(text.substring(start, i)))
+            } else {
+                out.append(text[i])
+                i++
+            }
+        }
+        return out.toString().replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun cleanExtractedDictationPayload(rawPayload: String): String? {
+        val cleaned = rawPayload
+            .replace(Regex("^(?:karo|kar\\s+do|do|dijiye|please|plz|:|,|-|—|\\.)+\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*(?:please|plz)$", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .trim('"', '\'', '\u2018', '\u2019', '\u201C', '\u201D', ' ')
+        return cleaned.ifBlank { null }
+    }
+
     private fun extractActiveBoxDictationText(raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        val lower = trimmed.lowercase()
-        if (Regex("^(?:please\\s+)?(?:reply|jawab|रिप्लाई|जवाब)(?:\\s|$)", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
+        val lowerRaw = trimmed.lowercase()
+        if (Regex("^(?:please\\s+)?(?:reply|jawab|\\u0930\\u093F\\u092A\\u094D\\u0932\\u093E\\u0908|\\u091C\\u0935\\u093E\\u092C)(?:\\s|$)", RegexOption.IGNORE_CASE).containsMatchIn(lowerRaw)) {
             return null
         }
-        val tier1Multi = Regex(
-            "(?:search\\s+box\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|(?:chat|input|message)\\s+box\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|box\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|gemini\\s+(?:mein|me|par|pe)\\s+(?:likho|likh\\s+do|type\\s+kar\\s+do|type\\s+karo|type)|बॉक्स\\s*(?:में|मे|पर|पे)\\s*(?:लिखो|लिख\\s+दो|टाइप\\s+करो)|जेमिनी\\s*(?:में|मे|पर|पे)\\s*(?:लिखो|लिख\\s+दो|टाइप\\s+करो)|type\\s+kar\\s+do|type\\s+karke|type\\s+karo|paste\\s+kar\\s+do|paste\\s+karo|likh\\s+dijiye|likh\\s+do|टाइप\\s+कर\\s+दो|टाइप\\s+करो|पेस्ट\\s+करो|लिख\\s+दीजिए|लिख\\s+दो)[:;,\\-—\\s]+",
+        val keepHindiScript = Regex("(?:hindi|devanagari|\\u0939\\u093F\\u0902\\u0926\\u0940)\\s+(?:mein|me|bhasha\\s+mein|\\u092E\\u0947\\u0902|\\u092E\\u0947)\\s+(?:likho|likh\\s+do|type|\\u0932\\u093F\\u0916\\u094B|\\u0932\\u093F\\u0916\\s+\\u0926\\u094B|\\u091F\\u093E\\u0907\\u092A)", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
+        val working = if (keepHindiScript) trimmed else devanagariToHinglish(trimmed)
+        val workLower = working.lowercase()
+
+        val hasBoxTarget = Regex("(?:search|message|chat|input|text|prompt|gemini|chatgpt|google|youtube|whatsapp)?\\s*box\\s+(?:mein|me|par|pe)|gemini\\s+(?:k[aei]\\s+)?(?:search\\s+)?(?:box\\s+)?(?:mein|me|par|pe)", RegexOption.IGNORE_CASE).containsMatchIn(workLower)
+        val hasDictVerb = Regex("(?:^|\\s)(?:type\\s+kar\\s*do|type\\s+karo|type|likho|likh\\s+dijiye|likh\\s+do|paste\\s+kar\\s*do|paste\\s+karo|write\\s+down|write|\\u0932\\u093F\\u0916\\u094B|\\u0932\\u093F\\u0916\\s+\\u0926\\u094B|\\u091F\\u093E\\u0907\\u092A\\s+\\u0915\\u0930\\u094B)(?:\\s|[,:;.!?]|$)", RegexOption.IGNORE_CASE).containsMatchIn(workLower)
+        if (!hasBoxTarget && !hasDictVerb) return null
+
+        // 1. Explicit quoted text inside a dictation command (e.g. Lucy Gemini ke search box mein 'ye saman purana hai' likho)
+        val quotedRx = Regex("(?<![A-Za-z0-9])['\"\\u2018\\u201C]([^'\"\\u2018\\u2019\\u201C\\u201D]{1,400})['\"\\u2019\\u201D](?![A-Za-z0-9])")
+        val quotedMatch = quotedRx.find(working)
+        if (quotedMatch != null) {
+            val qInner = cleanExtractedDictationPayload(quotedMatch.groupValues[1])
+            if (qInner != null) return qInner
+        }
+
+        // 2. Trailing dictation verb at end (e.g. Lucy Gemini ke search box mein ye saman purana hai likho)
+        val trailingVerbRx = Regex("\\s+(?:type\\s+kar\\s+do|type\\s+karo|likh\\s+dijiye|likh\\s+do|likho|paste\\s+kar\\s+do|paste\\s+karo|write\\s+down|write|\\u0932\\u093F\\u0916\\u094B|\\u0932\\u093F\\u0916\\s+\\u0926\\u094B|\\u091F\\u093E\\u0907\\u092A\\s+\\u0915\\u0930\\u094B)(?:\\s+(?:please|plz))?[.!?\\s]*$", RegexOption.IGNORE_CASE)
+        val prefixWrapperRx = Regex(
+            "^(?:(?:hinata|heena|lucy|jarvis|mary|ld|hey|ok|please|plz|zara|bhai|yaar|ek\\s+kaam\\s+karo|hindi|devanagari|\\u0939\\u093F\\u0902\\u0926\\u0940)[\\s,:]+)*(?:(?:(?:gemini|chatgpt|google|youtube|whatsapp|chrome|instagram|this|current|active|yahan|yaha|is|isme|is\\s+me|is\\s+mein|uski|uske|uska)[\\s,:]+)*(?:k[aei]\\s+)?(?:search|message|chat|input|text|prompt)?\\s*(?:box|bar|field|mein|me|par|pe)[\\s,:]+)*(?:(?:yahan|yaha|isme|is\\s+mein|is\\s+me)[\\s,:]+)*",
+            RegexOption.IGNORE_CASE
+        )
+
+        // Check pre-verb pattern FIRST only if a dictation verb appears BEFORE trailing payload
+        val tier1Pre = Regex(
+            "(?:gemini\\s+(?:k[aei]\\s+)?(?:search\\s+)?box\\s+(?:mein|me|par|pe)|search\\s+box\\s+(?:mein|me|par|pe)|(?:chat|input|message)\\s+box\\s+(?:mein|me|par|pe)|box\\s+(?:mein|me|par|pe)|gemini\\s+(?:mein|me|par|pe)|hindi\\s+(?:mein|me)\\s+|\\u0939\\u093F\\u0902\\u0926\\u0940\\s+(?:\\u092E\\u0947\\u0902|\\u092E\\u0947)\\s+)?(?:type\\s+kar\\s+do|type\\s+karke|type\\s+karo|paste\\s+kar\\s+do|paste\\s+karo|likh\\s+dijiye|likh\\s+do|likho|\\u0932\\u093F\\u0916\\u094B|\\u0932\\u093F\\u0916\\s+\\u0926\\u094B|\\u091F\\u093E\\u0907\\u092A\\s+\\u0915\\u0930\\u094B)[:;,\\-—\\s]+",
             RegexOption.IGNORE_CASE
         )
         val tier2Start = Regex(
-            "^(?:(?:hinata|heena|hey|ok|please|plz|zara|yahan|yaha|यहाँ|यहा)\\s*[:,]?\\s*)*(?:type|likho|write\\s+down|write|लिखो|टाइप)[:;,\\-—\\s]+",
+            "^(?:(?:hinata|heena|lucy|jarvis|mary|ld|hey|ok|please|plz|zara|yahan|yaha|isme|is\\s+mein|is\\s+me|\\u092F\\u0939\\u093E\\u0901|\\u092F\\u0939\\u093E)\\s*[:,]?\\s*)*(?:type|likho|write\\s+down|write|\\u0932\\u093F\\u0916\\u094B|\\u091F\\u093E\\u0907\\u092A)[:;,\\-—\\s]+",
             RegexOption.IGNORE_CASE
         )
-        val match = tier1Multi.find(trimmed) ?: tier2Start.find(trimmed) ?: return null
-        val rest = trimmed.substring(match.range.last + 1)
-            .replace(Regex("^(?:karo|kar\\s+do|do|dijiye|:|,|-|—|\\.)+\\s*", RegexOption.IGNORE_CASE), "")
+
+        val trailingMatch = trailingVerbRx.find(working)
+        val preMatch = tier1Pre.find(working) ?: tier2Start.find(working)
+        if (trailingMatch != null && (preMatch == null || preMatch.range.last >= trailingMatch.range.first)) {
+            val withoutEnd = working.substring(0, trailingMatch.range.first).trim()
+            val strippedFront = withoutEnd.replace(prefixWrapperRx, "").trim()
+            val core = cleanExtractedDictationPayload(strippedFront)
+            if (core != null) return core
+        }
+
+        if (preMatch != null) {
+            val afterPre = working.substring(preMatch.range.last + 1).trim()
+            val strippedAfter = afterPre.replace(prefixWrapperRx, "").trim()
+            val core = cleanExtractedDictationPayload(strippedAfter.ifEmpty { afterPre })
+            if (core != null) return core
+        }
+        return null
+    }
+
+    private fun hasShortStepCue(raw: String): Boolean {
+        val norm = devanagariToHinglish(raw).lowercase()
+        return Regex("\\b(thoda|thoda\\s+sa|halka|halka\\s+sa|slight|slightly|zara|little|bit)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(norm)
+    }
+
+    private fun hasExplicitMiniPlayerTrigger(raw: String): Boolean {
+        val norm = devanagariToHinglish(raw).lowercase()
+        return Regex("(mini|chhot[ae]\\s*window|floating|small\\s*window)", RegexOption.IGNORE_CASE)
+            .containsMatchIn(norm)
+    }
+
+    private fun isFallbackFakeMiniQuery(q: String): Boolean {
+        val c = q.trim().lowercase()
+        return c.isEmpty() || c == "hindi love song" || c == "video" || c == "song" || c == "play karo" || c == "video chalao"
+    }
+
+    private fun isContextualOnScreenVideoCommand(raw: String): Boolean {
+        if (hasExplicitMiniPlayerTrigger(raw)) return false
+        val norm = devanagariToHinglish(raw).lowercase()
+        if (!norm.contains("video")) return false
+        val hasContextualPointer = Regex("\\b(ye|yeh|is|samne|saamne|pehla|pehle|first|this|that|current|front|usko|isko|screen)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(norm)
+        val hasPlayAction = Regex("\\b(play|chalao|chala\\s+do|open|kholo|start)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(norm)
+        if (hasContextualPointer && hasPlayAction) return true
+        // Also match bare "<wake> video play karo / video chalao" without a song title
+        val bare = norm
+            .replace(Regex("^(?:(?:hinata|heena|lucy|jarvis|mary|ld|hey|ok|please|plz|bhai|sir|abhi|zara)\\b[\\s,:]*)+"), "")
             .trim()
-            .trim('"', '\'', '\u201C', '\u201D', ' ')
-        return rest.ifBlank { null }
+        return Regex("^(?:ek\\s+)?video\\s+(?:ko\\s+)?(?:play\\s+kar\\s*do|play\\s+karo|play|chalao|chala\\s+do|open\\s+karo)$|^play\\s+video$").matches(bare)
+    }
+
+    private fun executePlayVisibleScreenVideo(fgPkg: String) {
+        if (AppLauncher.isPaymentOrBankingPackage(fgPkg) || CommandParser.isGamePackage(fgPkg)) {
+            val msg = "Safety rule: Payment ya game screen par auto-click disabled hai."
+            showPopup("Hinata Safety", msg, autoHide = true, hideDelayMs = 3000L)
+            return
+        }
+        val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Video play karne")
+        if (accErr.isNotEmpty()) {
+            showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3800L)
+            speakHindi(accErr)
+            return
+        }
+        removePopup(stopAudio = false)
+        val clicked = HinataAccessibilityService.clickVisibleVideoOnScreen()
+        keepCustomBubblePill = true
+        showListeningPillNearBubble(if (clicked) "Playing ✓" else "Video nahi mila", autoHideMs = 1500L)
     }
 
     private fun handleUniversalBubbleCommand(raw: String) {
@@ -2080,6 +2391,11 @@ class BubbleService : Service() {
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
         val inGame = CommandParser.isGamePackage(fgPkg)
+
+        if (isContextualOnScreenVideoCommand(raw)) {
+            executePlayVisibleScreenVideo(fgPkg)
+            return
+        }
 
         val dictationText = extractActiveBoxDictationText(raw)
         if (dictationText != null) {
@@ -2189,10 +2505,10 @@ class BubbleService : Service() {
                 speakHindi("Ji Sir! Roz ka default morning alarm $t save kar diya hai.")
             }
             is ParsedCommand.SwipeUpScroll -> {
-                executeSwipeGesture(isUp = true, gentle = cmd.gentle)
+                executeSwipeGesture(isUp = true, gentle = cmd.gentle || hasShortStepCue(raw))
             }
             is ParsedCommand.SwipeDownScroll -> {
-                executeSwipeGesture(isUp = false, gentle = cmd.gentle)
+                executeSwipeGesture(isUp = false, gentle = cmd.gentle || hasShortStepCue(raw))
             }
             is ParsedCommand.PerformBack -> {
                 executePerformBack()
@@ -2237,11 +2553,17 @@ class BubbleService : Service() {
                 executePlayLocalMusic(cmd.query, cmd.sleepMinutes, cmd.lockScreenOnEnd)
             }
             is ParsedCommand.PlayMiniYouTube -> {
-                miniPlayer?.show(cmd.query)
-                val msg = "Mini window: ${cmd.query}"
-                showPopup("🎵 Mini YouTube", msg, autoHide = true, hideDelayMs = 3000L)
-                notifyDone(msg)
-                speakHindi("Ji Sir! Chhote window mein ${cmd.query} chala rahi hoon.")
+                if (isFallbackFakeMiniQuery(cmd.query)) {
+                    executePlayVisibleScreenVideo(fgPkg)
+                } else if (hasExplicitMiniPlayerTrigger(raw) || inGame) {
+                    miniPlayer?.show(cmd.query)
+                    val msg = "Mini window: ${cmd.query}"
+                    showPopup("🎵 Mini YouTube", msg, autoHide = true, hideDelayMs = 3000L)
+                    notifyDone(msg)
+                    speakHindi("Ji Sir! Chhote window mein ${cmd.query} chala rahi hoon.")
+                } else {
+                    executePlayVisibleScreenVideo(fgPkg)
+                }
             }
             is ParsedCommand.SaveDailyJournal -> {
                 saveTodayJournalSilently("", speakStep = true)
@@ -2966,10 +3288,16 @@ class BubbleService : Service() {
                 executeFocusMode(mins * 60, inGame, prefix = prefix, speakStep = speakStep)
             }
             "play_mini_youtube" -> {
-                val q = d.query.ifEmpty { d.task.ifEmpty { "hindi love song" } }
-                miniPlayer?.show(q)
-                showPopup("🎵 Mini YouTube", "${prefix}Chhote window mein: $q", autoHide = true, hideDelayMs = 3000L)
-                if (speakStep) speakHindi("Ji Sir! Chhote window mein $q chala rahi hoon.")
+                val explicitMini = hasExplicitMiniPlayerTrigger(raw)
+                val cleanQ = d.query.ifEmpty { d.task }.trim()
+                if (explicitMini && !isFallbackFakeMiniQuery(cleanQ)) {
+                    miniPlayer?.show(cleanQ)
+                    showPopup("🎵 Mini YouTube", "${prefix}Chhote window mein: $cleanQ", autoHide = true, hideDelayMs = 3000L)
+                    if (speakStep) speakHindi("Ji Sir! Chhote window mein $cleanQ chala rahi hoon.")
+                } else {
+                    val fgNow = HinataAccessibilityService.getCurrentForegroundPackage()
+                    executePlayVisibleScreenVideo(fgNow)
+                }
             }
             "close_mini_player" -> {
                 miniPlayer?.close()
@@ -3159,9 +3487,14 @@ class BubbleService : Service() {
             }
             "open_app" -> {
                 if (inGame && (d.appName.lowercase().contains("youtube") || d.appName.lowercase().contains("यूट्यूब"))) {
-                    miniPlayer?.show(d.query.ifEmpty { "hindi love song" })
-                    showPopup("🎵 Mini YouTube", "${prefix}Mini YouTube khol diya.", autoHide = true)
-                    if (speakStep) speakHindi("Ji Sir! Mini YouTube chalu kar diya hai.")
+                    val cleanQ = d.query.trim()
+                    if (hasExplicitMiniPlayerTrigger(raw) && !isFallbackFakeMiniQuery(cleanQ)) {
+                        miniPlayer?.show(cleanQ)
+                        showPopup("🎵 Mini YouTube", "${prefix}Mini YouTube khol diya.", autoHide = true)
+                        if (speakStep) speakHindi("Ji Sir! Mini YouTube chalu kar diya hai.")
+                    } else {
+                        showPopup("Hinata Game-Safe", "${prefix}Game chalu hai — mini window ke liye 'mini window mein <song>' bolein.", autoHide = true)
+                    }
                     return ""
                 }
                 val out = AppLauncher.openDynamicApp(this, d.appName)
