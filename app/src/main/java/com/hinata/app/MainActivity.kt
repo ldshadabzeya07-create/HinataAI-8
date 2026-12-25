@@ -13,12 +13,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
-import android.media.AudioFormat
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.AudioRecord
-import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -26,9 +23,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.sqrt
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -97,6 +92,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun canUnifiedSherpaArmInMain(): Boolean {
+            val act = activeMainRef?.get() ?: return false
+            return isMainActivityForeground &&
+                isAppInForeground &&
+                !act.isFinishing &&
+                !act.isDestroyed &&
+                act.canArmUnifiedHomeWakeNow()
+        }
+
+        fun onUnifiedSherpaWakeDetectedForHome(wakeUsed: String): Boolean {
+            val act = activeMainRef?.get() ?: return false
+            if (!isMainActivityForeground || act.isFinishing || act.isDestroyed) return false
+            act.runOnUiThread {
+                act.handleUnifiedHomeWakeTriggered(wakeUsed)
+            }
+            return true
+        }
+
         const val EXTRA_OPEN_DOC_READER = "extra_open_doc_reader"
         const val EXTRA_REQUEST_IMAGES_PERM = "extra_request_images_perm"
 
@@ -128,6 +141,120 @@ class MainActivity : AppCompatActivity() {
             }
         }
         cb.onReceiveValue(uris)
+    }
+
+    @Volatile
+    private var pendingExamSubjectForImport: String = ""
+    @Volatile
+    private var pendingExamSubjectFromNotif: String = ""
+
+    private val backupExportLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        Thread {
+            val outObj = JSONObject()
+            try {
+                val json = BackupManager.buildFullBackupJson(this@MainActivity)
+                contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(json.toByteArray(Charsets.UTF_8))
+                }
+                outObj.put("ok", true)
+                outObj.put("message", "Hinata_Backup.json SAF par export ho gaya!")
+            } catch (ex: Exception) {
+                outObj.put("ok", false)
+                outObj.put("error", ex.message ?: "Backup export fail hua.")
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                    val safe = JSONObject.quote(outObj.toString())
+                    webView.evaluateJavascript("window.onHinataBackupResult && window.onHinataBackupResult('export', $safe);", null)
+                }
+            }
+        }.apply { name = "Hinata-BackupExport"; isDaemon = true }.start()
+    }
+
+    private val backupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        Thread {
+            val resObj = try {
+                val rawJson = contentResolver.openInputStream(uri)?.use {
+                    it.bufferedReader(Charsets.UTF_8).readText()
+                }.orEmpty()
+                BackupManager.restoreFromBackupJson(this@MainActivity, rawJson)
+            } catch (ex: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("error", ex.message ?: "Backup file read nahi ho saki.")
+                }
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                    val safe = JSONObject.quote(resObj.toString())
+                    webView.evaluateJavascript("window.onHinataBackupResult && window.onHinataBackupResult('import', $safe);", null)
+                    webView.evaluateJavascript("window.onExamCoachUpdated && window.onExamCoachUpdated();", null)
+                }
+            }
+        }.apply { name = "Hinata-BackupImport"; isDaemon = true }.start()
+    }
+
+    private val examPdfPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {}
+        val subjectName = pendingExamSubjectForImport.trim().ifEmpty { "General" }
+        val apiKey = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            .getString("gemini_api_key", "")?.trim().orEmpty()
+        val docName = HinataDocReader.queryDisplayName(this@MainActivity, uri)
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                val safeMsg = JSONObject.quote("'$docName' se $subjectName ke Q&As extract kar rahi hoon...")
+                webView.evaluateJavascript("window.onExamCoachImportStatus && window.onExamCoachImportStatus(false, $safeMsg);", null)
+            }
+        }
+        Thread {
+            val extractRes = HinataPdfTextExtractor.extractPdfToQaBlocking(
+                context = this@MainActivity,
+                uri = uri,
+                apiKey = apiKey,
+                docName = docName,
+                subjectName = subjectName
+            )
+            var savedCount = 0
+            if (extractRes.ok && extractRes.qaPairs.isNotEmpty()) {
+                val db = HinataExamCoachDb(this@MainActivity)
+                try {
+                    savedCount = db.saveImportedQaItems(subjectName, docName, extractRes.qaPairs)
+                } finally {
+                    try { db.close() } catch (_: Exception) {}
+                }
+            }
+            val msg = if (extractRes.ok && savedCount > 0) {
+                "$docName se $savedCount $subjectName Q&As save ho gaye (${extractRes.method})!"
+            } else if (extractRes.ok) {
+                "$docName ke questions pehle se $subjectName library mein save hain."
+            } else {
+                extractRes.error.ifEmpty { "PDF import nahi ho saka." }
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                    val safeMsg = JSONObject.quote(msg)
+                    webView.evaluateJavascript("window.onExamCoachImportStatus && window.onExamCoachImportStatus(${extractRes.ok}, $safeMsg);", null)
+                    webView.evaluateJavascript("window.onExamCoachUpdated && window.onExamCoachUpdated();", null)
+                }
+            }
+        }.apply {
+            name = "Hinata-ExamPdfImport"
+            isDaemon = true
+        }.start()
     }
 
     private val docReaderLauncher = registerForActivityResult(
@@ -328,6 +455,87 @@ class MainActivity : AppCompatActivity() {
         fun getLastScreenText(): String = HinataAccessibilityService.lastExternalScreenText
 
         @JavascriptInterface
+        fun isAirWaveEnabled(): Boolean =
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("air_wave_wake_enabled", true)
+
+        @JavascriptInterface
+        fun setAirWaveEnabled(enabled: Boolean): Boolean {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("air_wave_wake_enabled", enabled).apply()
+            if (BubbleService.isServiceRunning) {
+                try {
+                    startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_UPDATE_ACCESSIBILITY_PREFS
+                    })
+                } catch (_: Exception) {}
+            }
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun isYtAutoSkipAdEnabled(): Boolean =
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("yt_auto_skip_ad_enabled", true)
+
+        @JavascriptInterface
+        fun setYtAutoSkipAdEnabled(enabled: Boolean): Boolean {
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("yt_auto_skip_ad_enabled", enabled).apply()
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun notifyWebSpeechIdle() {
+            isHomeVoiceSpeaking = false
+            scheduleUnifiedHomeWakeSync(400L)
+        }
+
+        @JavascriptInterface
+        fun executeAccessibilityCommand(action: String, arg: String): String {
+            val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this@MainActivity, "Yeh action")
+            return when (action.lowercase(Locale.ROOT)) {
+                "open_notifications" -> {
+                    if (accErr.isNotEmpty()) accErr
+                    else if (HinataAccessibilityService.performOpenNotifications()) "Notification panel khol diya."
+                    else "Notification panel nahi khula."
+                }
+                "open_quick_settings" -> {
+                    if (accErr.isNotEmpty()) accErr
+                    else if (HinataAccessibilityService.performQuickSettings()) "Quick Settings khol diya."
+                    else "Quick Settings nahi khula."
+                }
+                "auto_scroll_on" -> {
+                    if (accErr.isNotEmpty()) accErr
+                    else {
+                        HinataAccessibilityService.startAutoScrollReels()
+                        "Auto-scroll shuru kar diya."
+                    }
+                }
+                "auto_scroll_off" -> {
+                    HinataAccessibilityService.stopAutoScrollReels()
+                    "Auto-scroll band kar diya."
+                }
+                "yt_seek_fwd" -> {
+                    if (accErr.isNotEmpty()) accErr
+                    else if (HinataAccessibilityService.seekYouTubeVideo(true)) "10 second aage badha diya."
+                    else "Video seek nahi hua."
+                }
+                "yt_seek_bwd" -> {
+                    if (accErr.isNotEmpty()) accErr
+                    else if (HinataAccessibilityService.seekYouTubeVideo(false)) "10 second peeche kar diya."
+                    else "Video seek nahi hua."
+                }
+                "click_text" -> {
+                    if (accErr.isNotEmpty()) accErr
+                    else if (HinataAccessibilityService.clickNodeByText(arg)) "\"$arg\" par click kar diya."
+                    else "\"$arg\" screen par nahi mila."
+                }
+                else -> "Unknown accessibility action."
+            }
+        }
+
+        @JavascriptInterface
         fun startNativeMic(): Boolean {
             if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 runOnUiThread {
@@ -351,7 +559,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
                 }
-                scheduleInAppWakeResume(650L)
+                scheduleUnifiedHomeWakeSync(420L)
             }
         }
 
@@ -932,15 +1140,15 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 stopInAppWakeListener()
-                scheduleInAppWakeResume(280L)
+                scheduleUnifiedHomeWakeSync(260L)
             }
             return clean
         }
 
         @JavascriptInterface
         fun isInAppWakeEnabled(): Boolean {
-            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .getBoolean("in_app_wake_enabled", false)
+            val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            return prefs.getBoolean("in_app_wake_enabled", prefs.getBoolean("wake_word_enabled", false))
         }
 
         @JavascriptInterface
@@ -957,7 +1165,7 @@ class MainActivity : AppCompatActivity() {
                 .edit().putBoolean("in_app_wake_enabled", enabled).apply()
             runOnUiThread {
                 if (enabled) {
-                    scheduleInAppWakeResume(300L)
+                    scheduleUnifiedHomeWakeSync(260L)
                 } else {
                     stopInAppWakeListener()
                 }
@@ -972,7 +1180,7 @@ class MainActivity : AppCompatActivity() {
                 if (paused) {
                     stopInAppWakeListener()
                 } else {
-                    scheduleInAppWakeResume(650L)
+                    scheduleUnifiedHomeWakeSync(420L)
                 }
             }
         }
@@ -1092,12 +1300,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun speakText(text: String) {
+            isHomeVoiceSpeaking = true
+            pauseUnifiedWakeServiceForAudio()
             voiceHelper?.speak(text)
         }
 
         @JavascriptInterface
         fun stopSpeaking() {
+            isHomeVoiceSpeaking = false
             voiceHelper?.stop()
+            scheduleUnifiedHomeWakeSync(420L)
         }
 
         @JavascriptInterface
@@ -1985,6 +2197,315 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setWriteSystemSettings(): Boolean {
+            runOnUiThread {
+                try {
+                    val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
+                } catch (_: Exception) {}
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun canWriteSystemSettings(): Boolean {
+            return try { Settings.System.canWrite(this@MainActivity) } catch (_: Exception) { false }
+        }
+
+        @JavascriptInterface
+        fun getBossHabitAdaptiveContext(rawQuery: String): String {
+            if (!requireTrusted()) return ""
+            return try { BossHabitEngine.buildPromptContext(this@MainActivity, rawQuery) } catch (_: Exception) { "" }
+        }
+
+        @JavascriptInterface
+        fun runJarvisProtocol(protocol: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            return try {
+                val res = HinataRoutines.executeJarvisProtocol(this@MainActivity, protocol, inGame = false)
+                JSONObject().apply {
+                    put("ok", true)
+                    put("title", res.title)
+                    put("popup", res.popupText)
+                    put("speak", res.speakText)
+                }.toString()
+            } catch (ex: Exception) {
+                JSONObject().apply {
+                    put("ok", false)
+                    put("popup", ex.message ?: "Protocol failed")
+                }.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun getJarvisTacticalHud(): String {
+            if (!requireTrusted()) return "{}"
+            return try {
+                val (popup, speak) = HinataBatteryMonitor.buildJarvisTacticalHud(this@MainActivity)
+                JSONObject().apply {
+                    put("ok", true)
+                    put("popup", popup)
+                    put("speak", speak)
+                }.toString()
+            } catch (_: Exception) {
+                "{\"ok\":false}"
+            }
+        }
+
+        @JavascriptInterface
+        fun scanExternalScreenWithJarvis(): String {
+            if (!requireTrusted()) return "Untrusted origin"
+            val apiKey = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getString("gemini_api_key", "")?.trim().orEmpty()
+            HinataRoutines.runJarvisScreenScanAsync(this@MainActivity, apiKey) { _, title, text ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                        val t = JSONObject.quote(title)
+                        val m = JSONObject.quote(text)
+                        webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
+                        voiceHelper?.speak(text)
+                    }
+                }
+            }
+            return "__ASYNC__"
+        }
+
+        @JavascriptInterface
+        fun teleportDeepLink(target: String, arg: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val out = AppLauncher.teleportTo(this@MainActivity, target, arg)
+            return JSONObject().apply {
+                put("ok", out.ok)
+                put("popup", out.popupText)
+                put("speak", out.speakText)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun examCoachGetDashboard(): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try { db.getDashboardJson() } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachCreateSubject(name: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val created = db.createOrGetSubject(name)
+                JSONObject().apply {
+                    put("ok", created != null)
+                    put("subjectName", created?.name ?: "")
+                }.toString()
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachDeleteSubject(subjectId: Long): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val ok = db.deleteSubject(subjectId)
+                JSONObject().put("ok", ok).toString()
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachPickPdfForSubject(subjectName: String): Boolean {
+            if (!requireTrusted()) return false
+            pendingExamSubjectForImport = subjectName.trim().ifEmpty { "General" }
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf"))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    examPdfPickerLauncher.launch(intent)
+                } catch (_: Exception) {}
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun examCoachSetSchedule(subjectName: String, hour: Int, minute: Int, enabled: Boolean): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val (ok, msg) = db.setSubjectSchedule(subjectName, hour, minute, enabled)
+                JSONObject().apply {
+                    put("ok", ok)
+                    put("message", msg)
+                }.toString()
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachAskNextQuestion(subjectName: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val q = db.getNextQuestionForSubject(subjectName)
+                if (q == null) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("message", if (subjectName.isNotBlank()) "$subjectName mein koi pending question nahi hai — PDF import karein ya manual note add karein." else "Abhi koi pending question nahi hai — Exam Coach 2027 mein PDF add karein.")
+                    }.toString()
+                } else {
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("id", q.id)
+                        put("subjectName", q.subjectName)
+                        put("sourceDoc", q.sourceDoc)
+                        put("question", q.question)
+                        put("answer", q.answer)
+                        put("reviewCount", q.reviewCount)
+                    }.toString()
+                }
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachConfirmMastered(): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val (ok, subj, nextQ) = db.confirmActiveQuestionMastered()
+                JSONObject().apply {
+                    put("ok", ok)
+                    put("subjectName", subj?.name ?: "")
+                    put("masteredCount", subj?.masteredCount ?: 0)
+                    put("totalCount", subj?.totalCount ?: 0)
+                    put("hasNext", nextQ != null)
+                    put("progressText", db.buildProgressSummary(subj?.name ?: ""))
+                }.toString()
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachAddQuickQuestion(subjectName: String, question: String, answer: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val ok = db.addManualQuestion(subjectName, question, answer)
+                JSONObject().put("ok", ok).toString()
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun getExamCoachProgressSummary(subjectName: String): String {
+            if (!requireTrusted()) return ""
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try { db.buildProgressSummary(subjectName) } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun exportBackupViaSaf(): Boolean {
+            if (!requireTrusted()) return false
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, "Hinata_Backup.json")
+                    }
+                    backupExportLauncher.launch(intent)
+                } catch (_: Exception) {}
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun importBackupViaSaf(): Boolean {
+            if (!requireTrusted()) return false
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+                    }
+                    backupImportLauncher.launch(intent)
+                } catch (_: Exception) {}
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun isWarmCompanionMode(): Boolean {
+            if (!requireTrusted()) return false
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("warm_companion_mode", false)
+        }
+
+        @JavascriptInterface
+        fun setWarmCompanionMode(enabled: Boolean): Boolean {
+            if (!requireTrusted()) return false
+            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("warm_companion_mode", enabled)
+                .putString("hinata_mood", if (enabled) "girlfriend" else "bestfriend")
+                .apply()
+            return enabled
+        }
+
+        @JavascriptInterface
+        fun getClipboardVaultJson(): String {
+            if (!requireTrusted()) return "[]"
+            return try {
+                ClipboardVault.getItemsJsonString(this@MainActivity)
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
+        @JavascriptInterface
+        fun clearClipboardVault(): Boolean {
+            if (!requireTrusted()) return false
+            ClipboardVault.clearVault(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
+        fun copyVaultItemToClipboard(text: String): Boolean {
+            if (!requireTrusted()) return false
+            val clean = text.trim()
+            if (clean.isEmpty()) return false
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Vault", clean))
+                ClipboardVault.recordText(this@MainActivity, clean, packageName)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun evaluateOfflineBrain(query: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            return try {
+                val res = OfflineBrain.tryEvaluate(this@MainActivity, query)
+                if (res == null) {
+                    "{\"ok\":false}"
+                } else {
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("title", res.title)
+                        put("display", res.displayText)
+                        put("speak", res.speakText)
+                    }.toString()
+                }
+            } catch (_: Exception) {
+                "{\"ok\":false}"
+            }
+        }
+
+        @JavascriptInterface
         fun getFinanceBriefConfig(): String {
             return try {
                 val (lastText, lastAt) = HinataFinanceNewsManager.getLastSavedBrief(this@MainActivity)
@@ -2141,8 +2662,8 @@ class MainActivity : AppCompatActivity() {
                 val dbStats = db.getHealthStatsJson()
 
                 val pkgInfo = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
-                val appVerName = pkgInfo?.versionName ?: "54.0"
-                val appVerCode = if (pkgInfo == null) 54L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+                val appVerName = pkgInfo?.versionName ?: "60.0"
+                val appVerCode = if (pkgInfo == null) 60L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
 
                 val apiKeyPresent = !prefs.getString("gemini_api_key", "")?.trim().isNullOrEmpty()
                 val micOk = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -2393,10 +2914,33 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         memoryDb = HinataMemoryDb(this).also { it.runMaintenanceHygiene() }
-        voiceHelper = HinataVoiceHelper(this) { statusMsg ->
-            val safe = org.json.JSONObject.quote(statusMsg)
-            webView.evaluateJavascript("if (window.onHinataVoiceStatus) window.onHinataVoiceStatus($safe);", null)
-        }
+        voiceHelper = HinataVoiceHelper(
+            this,
+            onStatus = { statusMsg ->
+                val safe = org.json.JSONObject.quote(statusMsg)
+                webView.evaluateJavascript("if (window.onHinataVoiceStatus) window.onHinataVoiceStatus($safe);", null)
+            },
+            onSpeakingFinished = {
+                isHomeVoiceSpeaking = false
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                        webView.evaluateJavascript("if (window.onHinataVoicePlaybackDone) window.onHinataVoicePlaybackDone();", null)
+                    }
+                    scheduleUnifiedHomeWakeSync(400L)
+                }
+            },
+            onWordProgress = { wordIdx, totalWords, wordText, isDone ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                        val w = JSONObject.quote(wordText)
+                        webView.evaluateJavascript(
+                            "if (window.onHinataWordHighlight) window.onHinataWordHighlight($wordIdx, $totalWords, $w, $isDone);",
+                            null
+                        )
+                    }
+                }
+            }
+        )
 
         val perms = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -2539,6 +3083,12 @@ class MainActivity : AppCompatActivity() {
                     val q = JSONObject.quote(brief)
                     view?.evaluateJavascript("window.onHinataFinanceBrief && window.onHinataFinanceBrief($q, false);", null)
                 }
+                val pendingExam = pendingExamSubjectFromNotif
+                if (pendingExam.isNotEmpty() && isUrlTrustedForBridge(url)) {
+                    pendingExamSubjectFromNotif = ""
+                    val q = JSONObject.quote(pendingExam)
+                    view?.evaluateJavascript("window.onHinataOpenExamCoach && window.onHinataOpenExamCoach($q);", null)
+                }
             }
 
             override fun onReceivedError(
@@ -2632,39 +3182,81 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var nativeMicSessionId = 0
     @Volatile private var isManualNativeMicActive = false
     @Volatile private var isInAppWakePausedByUi = false
-    @Volatile private var isInAppGateRunning = false
-    @Volatile private var isInAppWakeChecking = false
-    @Volatile private var inAppWakeTriggered = false
-    @Volatile private var lastInAppAudioReleasedAtMs = 0L
+    @Volatile private var isHomeVoiceSpeaking = false
     @Volatile private var lastInAppSrDestroyedAtMs = 0L
+    private var nativeSpeechFocusReq: AudioFocusRequest? = null
     private var pendingNativeMicRunnable: Runnable? = null
-    private var inAppWakeGateThread: Thread? = null
-    @Volatile private var inAppGateAudioRecord: AudioRecord? = null
-    private var inAppWakeRecognizer: SpeechRecognizer? = null
-    private var inAppWakeInlineCmd = ""
-    private var inAppWakeLastTranscript = ""
     @Volatile private var lastInAppPartialText = ""
 
     private val inAppWakeResumeRunnable = Runnable {
-        startInAppWakeIfEligible()
+        syncUnifiedWakeWithBubbleService()
     }
-    private val inAppWakeCheckLaunchRunnable = Runnable {
-        launchInAppWakeSpeechCheck(useFallbackLocale = false)
+
+    private fun requestNativeSpeechDuckFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (am.mode == AudioManager.MODE_IN_CALL) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                nativeSpeechFocusReq = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            }
+        } catch (_: Exception) {}
     }
-    private val inAppWakeSilenceRunnable = Runnable {
-        finishInAppWakeTriggeredCapture()
+
+    private fun abandonNativeSpeechDuckFocus() {
+        val req = nativeSpeechFocusReq ?: return
+        nativeSpeechFocusReq = null
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                am.abandonAudioFocusRequest(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {}
     }
-    private val inAppWakeTimeoutRunnable = Runnable {
-        if (inAppWakeTriggered) {
-            finishInAppWakeTriggeredCapture()
-        } else {
-            finishInAppWakeUnmatchedOrTimeout()
+
+    private fun pauseUnifiedWakeServiceForAudio() {
+        if (BubbleService.isServiceRunning) {
+            try {
+                startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_PAUSE_WAKE_FOR_APP
+                })
+            } catch (_: Exception) {}
         }
     }
 
-    private fun activeSavedWakeName(): String {
-        return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-            .getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+    private fun syncUnifiedWakeWithBubbleService() {
+        if (isFinishing || isDestroyed || !isMainActivityForeground) return
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val wantInApp = prefs.getBoolean("in_app_wake_enabled", prefs.getBoolean("wake_word_enabled", false))
+        if (wantInApp && canArmUnifiedHomeWakeNow()) {
+            try {
+                val i = Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = BubbleService.ACTION_SYNC_HOME_WAKE
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(i)
+                } else {
+                    startService(i)
+                }
+            } catch (_: Exception) {}
+        } else {
+            pauseUnifiedWakeServiceForAudio()
+        }
     }
 
     private fun destroyNativeSpeechRecognizer() {
@@ -2674,6 +3266,7 @@ class MainActivity : AppCompatActivity() {
         try { sr.cancel() } catch (_: Exception) {}
         try { sr.destroy() } catch (_: Exception) {}
         lastInAppSrDestroyedAtMs = SystemClock.elapsedRealtime()
+        abandonNativeSpeechDuckFocus()
     }
 
     private fun cancelPendingNativeMicStart() {
@@ -2690,23 +3283,19 @@ class MainActivity : AppCompatActivity() {
         }
         cancelPendingNativeMicStart()
         val sid = ++nativeMicSessionId
-        val wakeWasRunning = inAppWakeRecognizer != null ||
-            isInAppWakeChecking ||
-            isInAppGateRunning ||
-            inAppWakeGateThread != null
+        val sherpaReleasedMs = BubbleService.getLastSherpaReleasedAtMs()
 
         isManualNativeMicActive = true
         lastInAppPartialText = ""
         destroyNativeSpeechRecognizer()
         stopInAppWakeListener()
+        isHomeVoiceSpeaking = false
         voiceHelper?.stop()
 
         val now = SystemClock.elapsedRealtime()
-        val audioSettle = (120L - (now - lastInAppAudioReleasedAtMs)).coerceAtLeast(0L)
+        val kwsSettle = if (sherpaReleasedMs > 0L) (440L - (now - sherpaReleasedMs)).coerceAtLeast(0L) else 0L
         val srSettle = (240L - (now - lastInAppSrDestroyedAtMs)).coerceAtLeast(0L)
-        val baseWaitMs = max(audioSettle, srSettle).coerceIn(0L, 420L)
-        // Give Google RecognitionService/AudioFlinger clean time to finish tearing down active wake recognizer
-        val waitMs = if (wakeWasRunning) max(baseWaitMs, 400L) else baseWaitMs
+        val waitMs = max(kwsSettle, srSettle).coerceIn(0L, 480L)
 
         val startTask = Runnable {
             pendingNativeMicRunnable = null
@@ -2723,7 +3312,7 @@ class MainActivity : AppCompatActivity() {
             if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
                 isManualNativeMicActive = false
                 webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
-                scheduleInAppWakeResume(900L)
+                scheduleUnifiedHomeWakeSync(900L)
                 return
             }
             val sr = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
@@ -2756,7 +3345,7 @@ class MainActivity : AppCompatActivity() {
                         destroyNativeSpeechRecognizer()
                         val safe = JSONObject.quote(rescuedPartial)
                         webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
-                        scheduleInAppWakeResume(950L)
+                        scheduleUnifiedHomeWakeSync(950L)
                         return
                     }
                     destroyNativeSpeechRecognizer()
@@ -2781,7 +3370,7 @@ class MainActivity : AppCompatActivity() {
                         HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
                     }
                     webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
-                    scheduleInAppWakeResume(800L)
+                    scheduleUnifiedHomeWakeSync(500L)
                 }
                 override fun onResults(results: Bundle?) {
                     if (sid != nativeMicSessionId) return
@@ -2793,7 +3382,7 @@ class MainActivity : AppCompatActivity() {
                     lastInAppPartialText = ""
                     val safe = JSONObject.quote(txt)
                     webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
-                    scheduleInAppWakeResume(950L)
+                    scheduleUnifiedHomeWakeSync(1100L)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (sid != nativeMicSessionId || !isManualNativeMicActive) return
@@ -2817,6 +3406,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
             }
+            requestNativeSpeechDuckFocus()
             sr.startListening(intent)
         } catch (_: Exception) {
             destroyNativeSpeechRecognizer()
@@ -2831,8 +3421,18 @@ class MainActivity : AppCompatActivity() {
             }
             isManualNativeMicActive = false
             webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
-            scheduleInAppWakeResume(900L)
+            scheduleUnifiedHomeWakeSync(600L)
         }
+    }
+
+    fun handleUnifiedHomeWakeTriggered(wakeUsed: String) {
+        if (isFinishing || isDestroyed || !isMainActivityForeground) return
+        if (isManualNativeMicActive || isHomeVoiceSpeaking || isBubbleManualCaptureActive) return
+        val safeWake = JSONObject.quote(wakeUsed.ifBlank { "Lucy" })
+        if (::webView.isInitialized && isTrustedWebOrigin) {
+            webView.evaluateJavascript("window.onInAppWakeActivated && window.onInAppWakeActivated($safeWake);", null)
+        }
+        startNativeMicInternal(requireTrusted = false)
     }
 
     fun pauseInAppMicForBubbleTap() {
@@ -2841,22 +3441,24 @@ class MainActivity : AppCompatActivity() {
         stopInAppWakeListener()
         lastInAppPartialText = ""
         isManualNativeMicActive = false
+        isHomeVoiceSpeaking = false
         destroyNativeSpeechRecognizer()
     }
 
     fun resumeInAppMicAfterBubbleTap() {
         if (isMainActivityForeground && !isFinishing && !isDestroyed) {
-            scheduleInAppWakeResume(450L)
+            scheduleUnifiedHomeWakeSync(420L)
         }
     }
 
-    private fun isInAppWakeEligible(): Boolean {
+    fun canArmUnifiedHomeWakeNow(): Boolean {
         if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground) return false
-        if (isBubbleManualCaptureActive) return false
+        if (isBubbleManualCaptureActive || isManualNativeMicActive || isInAppWakePausedByUi || isHomeVoiceSpeaking) return false
+        if (liveCallHelper?.isActive() == true) return false
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("in_app_wake_enabled", false)) return false
-        if (isManualNativeMicActive || isInAppWakePausedByUi) return false
-        if (voiceHelper?.isSpeaking() == true) return false
+        if (!prefs.getBoolean("in_app_wake_enabled", prefs.getBoolean("wake_word_enabled", false))) return false
+        val pm = try { getSystemService(Context.POWER_SERVICE) as? PowerManager } catch (_: Exception) { null }
+        if (pm?.isInteractive == false) return false
         val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
         val mode = try { am?.mode ?: AudioManager.MODE_NORMAL } catch (_: Exception) { AudioManager.MODE_NORMAL }
         if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE) {
@@ -2868,382 +3470,15 @@ class MainActivity : AppCompatActivity() {
         return SpeechRecognizer.isRecognitionAvailable(this)
     }
 
-    private fun scheduleInAppWakeResume(delayMs: Long = 550L) {
+    private fun scheduleUnifiedHomeWakeSync(delayMs: Long = 400L) {
         inAppWakeHandler.removeCallbacks(inAppWakeResumeRunnable)
-        if (isFinishing || isDestroyed || !isAppInForeground) return
+        if (isFinishing || isDestroyed || !isMainActivityForeground) return
         inAppWakeHandler.postDelayed(inAppWakeResumeRunnable, delayMs)
-    }
-
-    private fun stopInAppWakeGate() {
-        isInAppGateRunning = false
-        val ar = inAppGateAudioRecord
-        if (ar != null) {
-            try {
-                if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                    ar.stop()
-                }
-            } catch (_: Exception) {}
-        }
-        val t = inAppWakeGateThread
-        inAppWakeGateThread = null
-        if (t != null && t.isAlive && Thread.currentThread() !== t) {
-            try { t.interrupt() } catch (_: Exception) {}
-            try { t.join(220L) } catch (_: Exception) {}
-        }
-    }
-
-    private fun destroyInAppWakeRecognizer() {
-        inAppWakeHandler.removeCallbacks(inAppWakeCheckLaunchRunnable)
-        inAppWakeHandler.removeCallbacks(inAppWakeSilenceRunnable)
-        inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
-        isInAppWakeChecking = false
-        inAppWakeTriggered = false
-        inAppWakeInlineCmd = ""
-        inAppWakeLastTranscript = ""
-        if (inAppWakeRecognizer != null) {
-            try { inAppWakeRecognizer?.setRecognitionListener(null) } catch (_: Exception) {}
-            try { inAppWakeRecognizer?.cancel() } catch (_: Exception) {}
-            try { inAppWakeRecognizer?.destroy() } catch (_: Exception) {}
-            inAppWakeRecognizer = null
-            lastInAppSrDestroyedAtMs = SystemClock.elapsedRealtime()
-        }
     }
 
     private fun stopInAppWakeListener() {
         inAppWakeHandler.removeCallbacks(inAppWakeResumeRunnable)
-        stopInAppWakeGate()
-        destroyInAppWakeRecognizer()
-    }
-
-    private fun startInAppWakeIfEligible() {
-        if (!isInAppWakeEligible()) {
-            stopInAppWakeGate()
-            destroyInAppWakeRecognizer()
-            if (isAppInForeground && !isFinishing && !isDestroyed) {
-                val en = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("in_app_wake_enabled", false)
-                if (en) scheduleInAppWakeResume(900L)
-            }
-            return
-        }
-        if (isInAppGateRunning || isInAppWakeChecking) return
-        val sinceSrDestroy = SystemClock.elapsedRealtime() - lastInAppSrDestroyedAtMs
-        if (sinceSrDestroy < 180L) {
-            scheduleInAppWakeResume((180L - sinceSrDestroy).coerceAtLeast(50L))
-            return
-        }
-        startInAppQuietGate()
-    }
-
-    private fun startInAppQuietGate() {
-        if (isFinishing || isDestroyed || isInAppGateRunning || isInAppWakeChecking || !isInAppWakeEligible()) return
-        isInAppGateRunning = true
-        val thread = Thread {
-            val sampleRate = 16000
-            val frameSamples = 480
-            val minBuf = AudioRecord.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(frameSamples * 4)
-            val bufBytes = max(minBuf, frameSamples * 4 * 4)
-
-            var ar: AudioRecord? = null
-            for (src in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
-                try {
-                    val rec = AudioRecord(src, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
-                    if (rec.state == AudioRecord.STATE_INITIALIZED) {
-                        ar = rec
-                        break
-                    }
-                    try { rec.release() } catch (_: Exception) {}
-                } catch (_: Exception) {}
-            }
-            if (ar == null) {
-                isInAppGateRunning = false
-                inAppWakeHandler.post { scheduleInAppWakeResume(1800L) }
-                return@Thread
-            }
-            inAppGateAudioRecord = ar
-
-            var aec: AcousticEchoCanceler? = null
-            var ns: NoiseSuppressor? = null
-            lastInAppAudioSessionId = ar.audioSessionId
-            try {
-                if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(ar.audioSessionId)?.apply { enabled = true }
-            } catch (_: Exception) {}
-            try {
-                if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(ar.audioSessionId)?.apply { enabled = true }
-            } catch (_: Exception) {}
-
-            var speechOnset = false
-            try {
-                ar.startRecording()
-                if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                    throw IllegalStateException("AudioRecord not recording")
-                }
-                val pcm = ShortArray(frameSamples)
-                var ambientRms = 185f
-                var onsetFrames = 0
-                var eligibilityChecks = 0
-
-                while (isInAppGateRunning && !Thread.currentThread().isInterrupted && isAppInForeground) {
-                    eligibilityChecks++
-                    if (eligibilityChecks % 10 == 0 && !isInAppWakeEligible()) break
-                    val read = try { ar.read(pcm, 0, frameSamples) } catch (_: Exception) { -1 }
-                    if (read <= 0) {
-                        try { Thread.sleep(25L) } catch (_: InterruptedException) { break }
-                        continue
-                    }
-                    var sumSq = 0.0
-                    var zeroCross = 0
-                    var prev = pcm[0].toInt()
-                    for (i in 0 until read) {
-                        val s = pcm[i].toDouble()
-                        sumSq += s * s
-                        if (i > 0) {
-                            val cur = pcm[i].toInt()
-                            if ((cur >= 0 && prev < 0) || (cur < 0 && prev >= 0)) zeroCross++
-                            prev = cur
-                        }
-                    }
-                    val rms = sqrt(sumSq / read).toFloat()
-                    val zcr = zeroCross.toFloat() / read
-                    ambientRms = if (rms < ambientRms * 1.45f) {
-                        (ambientRms * 0.94f + rms * 0.06f).coerceIn(110f, 1800f)
-                    } else {
-                        ambientRms
-                    }
-                    val threshold = max(320f, ambientRms * 2.15f)
-                    if (rms >= threshold && zcr in 0.015f..0.48f) {
-                        onsetFrames++
-                        if (onsetFrames >= 3) {
-                            speechOnset = true
-                            break
-                        }
-                    } else {
-                        onsetFrames = (onsetFrames - 1).coerceAtLeast(0)
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                try { aec?.release() } catch (_: Exception) {}
-                try { ns?.release() } catch (_: Exception) {}
-                try { if (ar.recordingState == AudioRecord.RECORDSTATE_RECORDING) ar.stop() } catch (_: Exception) {}
-                try { ar.release() } catch (_: Exception) {}
-                if (inAppGateAudioRecord === ar) inAppGateAudioRecord = null
-                lastHandoffFromMainAtMs = SystemClock.elapsedRealtime()
-                lastInAppAudioReleasedAtMs = lastHandoffFromMainAtMs
-                isInAppGateRunning = false
-                if (inAppWakeGateThread === Thread.currentThread()) inAppWakeGateThread = null
-            }
-
-            if (speechOnset && isInAppWakeEligible()) {
-                inAppWakeHandler.post {
-                    if (isInAppWakeEligible() && !isInAppWakeChecking) {
-                        val settle = (95L - (SystemClock.elapsedRealtime() - lastInAppAudioReleasedAtMs)).coerceIn(30L, 110L)
-                        inAppWakeHandler.removeCallbacks(inAppWakeCheckLaunchRunnable)
-                        inAppWakeHandler.postDelayed(inAppWakeCheckLaunchRunnable, settle)
-                    }
-                }
-            }
-        }.apply {
-            name = "Hinata-InAppWakeGate"
-            isDaemon = true
-        }
-        inAppWakeGateThread = thread
-        thread.start()
-    }
-
-    private fun launchInAppWakeSpeechCheck(useFallbackLocale: Boolean = false) {
-        if (!isInAppWakeEligible()) return
-        val srGap = SystemClock.elapsedRealtime() - lastInAppSrDestroyedAtMs
-        if (srGap < 220L) {
-            inAppWakeHandler.postDelayed({ launchInAppWakeSpeechCheck(useFallbackLocale) }, (220L - srGap).coerceAtLeast(40L))
-            return
-        }
-        stopInAppWakeGate()
-        destroyInAppWakeRecognizer()
-
-        try {
-            val sr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
-            inAppWakeRecognizer = sr
-            isInAppWakeChecking = true
-            inAppWakeTriggered = false
-            inAppWakeInlineCmd = ""
-            inAppWakeLastTranscript = ""
-
-            val wakeTarget = activeSavedWakeName()
-
-            fun findWakeMatch(candidates: List<String>, fallbackTxt: String): Pair<String, HinataOfflineWakeEngine.WakeMatchResult>? {
-                var firstMatch: Pair<String, HinataOfflineWakeEngine.WakeMatchResult>? = null
-                for (c in candidates.take(5)) {
-                    val m = HinataOfflineWakeEngine.extractWakeMatch(c, wakeTarget)
-                    if (m.matched) {
-                        if (m.inlineCommand.isNotBlank()) return c to m
-                        if (firstMatch == null) firstMatch = c to m
-                    }
-                }
-                if (firstMatch != null) return firstMatch
-                if (inAppWakeTriggered && fallbackTxt.isNotBlank()) {
-                    val m = HinataOfflineWakeEngine.extractWakeMatch(fallbackTxt, wakeTarget)
-                    if (m.matched) return fallbackTxt to m
-                }
-                return null
-            }
-
-            fun onMatched(candidate: String, match: HinataOfflineWakeEngine.WakeMatchResult, isFinal: Boolean) {
-                inAppWakeTriggered = true
-                inAppWakeLastTranscript = candidate
-                val trailing = match.inlineCommand.trim()
-                if (trailing.isNotEmpty()) {
-                    inAppWakeInlineCmd = trailing
-                }
-                inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
-                inAppWakeHandler.removeCallbacks(inAppWakeSilenceRunnable)
-                if (isFinal) {
-                    finishInAppWakeTriggeredCapture()
-                } else {
-                    val waitMs = if (inAppWakeInlineCmd.isNotEmpty()) 1350L else 1900L
-                    inAppWakeHandler.postDelayed(inAppWakeSilenceRunnable, waitMs)
-                }
-            }
-
-            sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
-                    inAppWakeHandler.postDelayed(inAppWakeTimeoutRunnable, 5400L)
-                }
-                override fun onBeginningOfSpeech() {
-                    inAppWakeHandler.removeCallbacks(inAppWakeTimeoutRunnable)
-                    inAppWakeHandler.postDelayed(inAppWakeTimeoutRunnable, 5000L)
-                }
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (!isInAppWakeChecking || !isInAppWakeEligible()) return
-                    val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                    val firstTxt = list.firstOrNull()?.trim().orEmpty()
-                    if (firstTxt.isNotEmpty()) inAppWakeLastTranscript = firstTxt
-                    val matchPair = findWakeMatch(list, firstTxt)
-                    if (matchPair != null) {
-                        onMatched(matchPair.first.ifEmpty { firstTxt }, matchPair.second, isFinal = false)
-                    } else if (inAppWakeTriggered && firstTxt.length > inAppWakeInlineCmd.length) {
-                        val cleaned = HinataOfflineWakeEngine.stripLeadingWakeWord(firstTxt, wakeTarget).trim()
-                        if (cleaned.isNotEmpty()) {
-                            inAppWakeInlineCmd = cleaned
-                            inAppWakeHandler.removeCallbacks(inAppWakeSilenceRunnable)
-                            inAppWakeHandler.postDelayed(inAppWakeSilenceRunnable, 1350L)
-                        }
-                    }
-                }
-                override fun onResults(results: Bundle?) {
-                    if (!isInAppWakeChecking) return
-                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                    val firstTxt = list.firstOrNull()?.trim().orEmpty()
-                    if (firstTxt.isNotEmpty()) inAppWakeLastTranscript = firstTxt
-                    val matchPair = findWakeMatch(list, firstTxt)
-                    if (matchPair != null) {
-                        onMatched(matchPair.first.ifEmpty { matchPair.second.wakePhrase }, matchPair.second, isFinal = true)
-                    } else if (inAppWakeTriggered) {
-                        if (firstTxt.isNotEmpty() && inAppWakeInlineCmd.isEmpty()) {
-                            inAppWakeInlineCmd = HinataOfflineWakeEngine.stripLeadingWakeWord(firstTxt, wakeTarget).trim()
-                        }
-                        finishInAppWakeTriggeredCapture()
-                    } else {
-                        finishInAppWakeUnmatchedOrTimeout()
-                    }
-                }
-                override fun onError(error: Int) {
-                    if (!isInAppWakeChecking) return
-                    if (inAppWakeTriggered) {
-                        finishInAppWakeTriggeredCapture()
-                        return
-                    }
-                    destroyInAppWakeRecognizer()
-                    if (!useFallbackLocale &&
-                        (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
-                    ) {
-                        inAppWakeHandler.postDelayed({ launchInAppWakeSpeechCheck(useFallbackLocale = true) }, 240L)
-                        return
-                    }
-                    val delay = when (error) {
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                        SpeechRecognizer.ERROR_CLIENT,
-                        SpeechRecognizer.ERROR_AUDIO -> {
-                            HinataBlackBoxLogger.record(this@MainActivity, "WAKE_SPEECH", "INAPP_ERR_$error", "In-app wake SpeechRecognizer error")
-                            1500L
-                        }
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                            HinataBlackBoxLogger.record(this@MainActivity, "WAKE_SPEECH", "INAPP_PERM_$error", "In-app wake mic permission missing")
-                            return
-                        }
-                        else -> 700L
-                    }
-                    scheduleInAppWakeResume(delay)
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-
-            val localeTag = if (useFallbackLocale) "en-IN" else "hi-IN"
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2600L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1900L)
-            }
-            inAppWakeHandler.postDelayed(inAppWakeTimeoutRunnable, 5400L)
-            sr.startListening(intent)
-        } catch (_: Exception) {
-            destroyInAppWakeRecognizer()
-            scheduleInAppWakeResume(1500L)
-        }
-    }
-
-    private fun finishInAppWakeTriggeredCapture() {
-        val triggered = inAppWakeTriggered
-        val inlineCmd = inAppWakeInlineCmd.trim()
-        val fullTxt = inAppWakeLastTranscript.trim()
-        destroyInAppWakeRecognizer()
-        if (!triggered || !isInAppWakeEligible()) {
-            scheduleInAppWakeResume(700L)
-            return
-        }
-        val wakeTarget = activeSavedWakeName()
-        val cleanCmd = if (inlineCmd.isNotEmpty()) {
-            inlineCmd
-        } else {
-            HinataOfflineWakeEngine.extractWakeMatch(fullTxt, wakeTarget).inlineCommand.trim()
-        }
-        if (cleanCmd.isNotEmpty()) {
-            val parsed = CommandParser.parse(cleanCmd, hasApiKey = false, inGame = false)
-            val words = cleanCmd.split(Regex("\\s+")).count { it.isNotBlank() }
-            if (parsed !is ParsedCommand.NeedsAiRouter || words >= 2) {
-                val safeCmd = JSONObject.quote(cleanCmd)
-                webView.evaluateJavascript("window.onInAppWakeCommand && window.onInAppWakeCommand($safeCmd);", null)
-                scheduleInAppWakeResume(1200L)
-                return
-            }
-        }
-        // Wake-only activation: launch long-sentence Speak capture seamlessly
-        val safeWake = JSONObject.quote(wakeTarget)
-        webView.evaluateJavascript("window.onInAppWakeActivated && window.onInAppWakeActivated($safeWake);", null)
-        inAppWakeHandler.postDelayed({
-            if (isAppInForeground && !isFinishing && !isDestroyed && !isManualNativeMicActive) {
-                startNativeMicInternal(requireTrusted = false)
-            }
-        }, 220L)
-    }
-
-    private fun finishInAppWakeUnmatchedOrTimeout() {
-        destroyInAppWakeRecognizer()
-        if (isInAppWakeEligible()) {
-            scheduleInAppWakeResume(650L)
-        }
+        pauseUnifiedWakeServiceForAudio()
     }
 
     override fun onDestroy() {
@@ -3257,6 +3492,7 @@ class MainActivity : AppCompatActivity() {
         cancelOtaWatchdog()
         inAppWakeHandler.removeCallbacksAndMessages(null)
         isManualNativeMicActive = false
+        isHomeVoiceSpeaking = false
         destroyNativeSpeechRecognizer()
         if (isResumedForNotifier) {
             isResumedForNotifier = false
@@ -3318,6 +3554,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleSpecialActionIntent(srcIntent: Intent?) {
         if (srcIntent == null) return
+        val examSubj = srcIntent.getStringExtra(ExamCoachReceiver.EXTRA_START_EXAM_SUBJECT)?.trim().orEmpty()
+        if (examSubj.isNotEmpty()) {
+            srcIntent.removeExtra(ExamCoachReceiver.EXTRA_START_EXAM_SUBJECT)
+            pendingExamSubjectFromNotif = examSubj
+            if (::webView.isInitialized && webView.progress == 100 && isTrustedWebOrigin) {
+                val q = JSONObject.quote(examSubj)
+                pendingExamSubjectFromNotif = ""
+                webView.post {
+                    webView.evaluateJavascript("window.onHinataOpenExamCoach && window.onHinataOpenExamCoach($q);", null)
+                }
+            }
+        }
         if (srcIntent.getBooleanExtra(EXTRA_OPEN_DOC_READER, false)) {
             srcIntent.removeExtra(EXTRA_OPEN_DOC_READER)
             launchDocumentReaderPicker()
@@ -3384,7 +3632,7 @@ class MainActivity : AppCompatActivity() {
         if (BubbleService.isServiceRunning) {
             try {
                 startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                    action = BubbleService.ACTION_PAUSE_WAKE_FOR_APP
+                    action = BubbleService.ACTION_SYNC_HOME_WAKE
                 })
             } catch (_: Exception) {}
         }
@@ -3430,7 +3678,32 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        scheduleInAppWakeResume(450L)
+        HinataAccessibilityService.onAccessibilityDisconnected = {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (::webView.isInitialized && isTrustedWebOrigin) {
+                        webView.evaluateJavascript("window.onHinataAccDisconnected && window.onHinataAccDisconnected();", null)
+                    }
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "Hinata Accessibility disconnect hui — Settings mein OFF karke fir ON karein.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+        scheduleUnifiedHomeWakeSync(420L)
+        if (::webView.isInitialized && isUrlTrustedForBridge(webView.url)) {
+            val rebindNeeded = HinataAccessibilityService.isAccessibilitySettingsEnabled(this) &&
+                !HinataAccessibilityService.isServiceBound()
+            if (rebindNeeded) {
+                webView.post {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.onHinataAccDisconnected && window.onHinataAccDisconnected();", null)
+                    }
+                }
+            }
+        }
     }
 
     @Volatile
@@ -3490,6 +3763,8 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         isMainActivityForeground = false
         isAppInForeground = false
+        isHomeVoiceSpeaking = false
+        HinataAccessibilityService.onAccessibilityDisconnected = null
         stopInAppTtsImmediately()
         if (isResumedForNotifier) {
             isResumedForNotifier = false
@@ -3499,25 +3774,37 @@ class MainActivity : AppCompatActivity() {
         }
         nativeMicSessionId++
         cancelPendingNativeMicStart()
-        stopInAppWakeListener()
+        inAppWakeHandler.removeCallbacks(inAppWakeResumeRunnable)
         lastInAppPartialText = ""
         isManualNativeMicActive = false
+        isHomeVoiceSpeaking = false
         destroyNativeSpeechRecognizer()
         isBubbleManualCaptureActive = false
         lastHandoffFromMainAtMs = SystemClock.elapsedRealtime()
         HinataVoicePrintEngine.onWakeTestListener = null
         HinataVoicePrintEngine.onLiveMicListener = null
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-        if (BubbleService.isServiceRunning &&
-            prefs.getBoolean("wake_word_enabled", false)
-        ) {
+        if (BubbleService.isServiceRunning) {
             try {
                 startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                    action = BubbleService.ACTION_RESUME_WAKE_AFTER_APP
+                    action = if (prefs.getBoolean("wake_word_enabled", false)) {
+                        BubbleService.ACTION_RESUME_WAKE_AFTER_APP
+                    } else {
+                        BubbleService.ACTION_PAUSE_WAKE_FOR_APP
+                    }
                 })
             } catch (_: Exception) {}
         }
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            try {
+                ClipboardVault.captureFromSystemClipboard(this, packageName)
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onStop() {

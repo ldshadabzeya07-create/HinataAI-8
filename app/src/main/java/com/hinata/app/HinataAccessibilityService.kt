@@ -3,6 +3,9 @@ package com.hinata.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -17,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -44,7 +48,14 @@ class HinataAccessibilityService : AccessibilityService() {
         @Volatile
         var onForegroundPackageChanged: ((String) -> Unit)? = null
 
+        @Volatile
+        var onAccessibilityDisconnected: (() -> Unit)? = null
+
+        @Volatile
+        var isAutoScrollingReels: Boolean = false
+
         private val mainHandler = Handler(Looper.getMainLooper())
+        private var autoScrollRunnable: Runnable? = null
 
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val STATUS_NOISE_REGEX = Regex(
@@ -166,6 +177,35 @@ class HinataAccessibilityService : AccessibilityService() {
             }
             val collected = svc.extractVisibleScreenText(root)
             return if (hasReadableScreenText(collected)) collected else ""
+        }
+
+        /**
+         * Returns true if the foreground package or ANY visible node is a banking/payment/password screen.
+         * Used as an ironclad security gate for Jarvis Screen Scan.
+         */
+        fun hasSensitivePasswordOrPaymentUi(): Boolean {
+            val svc = instance ?: return false
+            val fg = getCurrentForegroundPackage()
+            if (isPaymentOrBankingPackage(fg)) return true
+            val root = svc.rootInActiveWindow ?: return false
+            val rootPkg = root.packageName?.toString().orEmpty()
+            if (isPaymentOrBankingPackage(rootPkg)) return true
+            var sensitive = false
+            var visited = 0
+            fun walk(n: AccessibilityNodeInfo?) {
+                if (n == null || sensitive || visited >= 140) return
+                visited++
+                if (isNodePasswordOrPayment(n)) {
+                    sensitive = true
+                    return
+                }
+                for (i in 0 until n.childCount) {
+                    walk(n.getChild(i))
+                    if (sensitive) return
+                }
+            }
+            walk(root)
+            return sensitive
         }
 
         fun readCurrentScreenNow(): String {
@@ -463,6 +503,314 @@ class HinataAccessibilityService : AccessibilityService() {
             }
         }
 
+        fun performOpenNotifications(): Boolean {
+            val svc = instance ?: return false
+            return runOnMainSync {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        fun performQuickSettings(): Boolean {
+            val svc = instance ?: return false
+            return runOnMainSync {
+                try {
+                    svc.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        private fun dispatchSingleTap(x: Float, y: Float, onComplete: (() -> Unit)? = null): Boolean {
+            val svc = instance ?: return false
+            if (getGestureSafetyBlockReason() != null) return false
+            return runOnMainSync {
+                try {
+                    val path = Path().apply { moveTo(x, y) }
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
+                    val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                    val cb = if (onComplete != null) {
+                        object : GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                onComplete.invoke()
+                            }
+                        }
+                    } else null
+                    svc.dispatchGesture(gesture, cb, mainHandler)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        private fun findClickableTargetWithLabel(
+            root: AccessibilityNodeInfo?,
+            pkgExclude: String,
+            matchesFn: (String, String, String) -> Int
+        ): Pair<AccessibilityNodeInfo?, Rect?> {
+            if (root == null) return null to null
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+            queue.add(root)
+            var visited = 0
+            var bestScore = 0
+            var bestNode: AccessibilityNodeInfo? = null
+            var bestRect: Rect? = null
+            val rect = Rect()
+
+            while (queue.isNotEmpty() && visited < 220) {
+                val node = queue.removeFirst()
+                visited++
+                val visible = try { node.isVisibleToUser } catch (_: Exception) { false }
+                if (visible) {
+                    val npkg = try { node.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                    if (npkg != pkgExclude && !isNodePasswordOrPayment(node)) {
+                        val txt = try { node.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val desc = try { node.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val id = try { node.viewIdResourceName?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                        val sc = matchesFn(txt, desc, id)
+                        if (sc > bestScore) {
+                            var clickTarget: AccessibilityNodeInfo? = node
+                            var depth = 0
+                            while (clickTarget != null && !(try { clickTarget.isClickable } catch (_: Exception) { false }) && depth < 3) {
+                                val p = try { clickTarget.parent } catch (_: Exception) { null }
+                                if (p != null) toRecycle.add(p)
+                                clickTarget = p
+                                depth++
+                            }
+                            if (clickTarget != null && try { clickTarget.isEnabled && clickTarget.isVisibleToUser } catch (_: Exception) { false }) {
+                                bestScore = sc
+                                bestNode = clickTarget
+                                bestRect = Rect().also { r -> try { clickTarget.getBoundsInScreen(r) } catch (_: Exception) {} }
+                            }
+                        }
+                    }
+                }
+                val cc = try { node.childCount } catch (_: Exception) { 0 }
+                for (i in 0 until cc) {
+                    val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                    toRecycle.add(ch)
+                    queue.add(ch)
+                }
+            }
+            val clickedOk = if (bestNode != null) {
+                try { bestNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+            } else false
+            for (n in toRecycle) {
+                try { n.recycle() } catch (_: Exception) {}
+            }
+            return (if (clickedOk) bestNode else null) to bestRect
+        }
+
+        fun seekYouTubeVideo(forward: Boolean): Boolean {
+            val svc = instance ?: return false
+            if (getGestureSafetyBlockReason() != null) return false
+            val targetRx = if (forward) {
+                Regex("(fast\\s*forward|forward\\s*10|skip\\s*forward)", RegexOption.IGNORE_CASE)
+            } else {
+                Regex("(rewind|back\\s*10|skip\\s*back)", RegexOption.IGNORE_CASE)
+            }
+            val root = try { svc.rootInActiveWindow } catch (_: Exception) { null }
+            if (root != null) {
+                val (clickedNode, _) = runOnMainSyncAndReturnNode(svc, root, targetRx)
+                try { root.recycle() } catch (_: Exception) {}
+                if (clickedNode) return true
+            }
+            val (w, h) = getRealScreenBounds(svc)
+            if (w <= 0 || h <= 0) return false
+            val tapX = w * (if (forward) 0.78f else 0.22f)
+            val tapY = h * 0.25f
+            val first = dispatchSingleTap(tapX, tapY)
+            if (first) {
+                mainHandler.postDelayed({ dispatchSingleTap(tapX, tapY) }, 95L)
+            }
+            return first
+        }
+
+        private fun runOnMainSyncAndReturnNode(
+            svc: HinataAccessibilityService,
+            root: AccessibilityNodeInfo,
+            rx: Regex
+        ): Pair<Boolean, Rect?> {
+            var hit = false
+            var hitRect: Rect? = null
+            runOnMainSync(350L) {
+                val (node, rect) = findClickableTargetWithLabel(root, svc.packageName) { t, d, _ ->
+                    val hay = "$t $d".trim()
+                    if (hay.isNotEmpty() && rx.containsMatchIn(hay)) 50 else 0
+                }
+                hit = node != null
+                hitRect = rect
+                hit
+            }
+            return hit to hitRect
+        }
+
+        fun clickYouTubeNextPrev(next: Boolean, onDone: (Boolean) -> Unit) {
+            val svc = instance
+            if (svc == null || getGestureSafetyBlockReason() != null) {
+                onDone(false)
+                return
+            }
+            val rx = if (next) {
+                Regex("^(next\\s+video|next)$", RegexOption.IGNORE_CASE)
+            } else {
+                Regex("^(previous\\s+video|previous)$", RegexOption.IGNORE_CASE)
+            }
+            val idHint = if (next) "player_control_next_button" else "player_control_previous_button"
+
+            fun tryFindAndClick(): Boolean {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return false
+                var ok = false
+                runOnMainSync(350L) {
+                    val (node, _) = findClickableTargetWithLabel(root, svc.packageName) { t, d, id ->
+                        when {
+                            id.contains(idHint) -> 100
+                            rx.matches(d.trim()) || rx.matches(t.trim()) -> 90
+                            else -> 0
+                        }
+                    }
+                    ok = node != null
+                    ok
+                }
+                try { root.recycle() } catch (_: Exception) {}
+                return ok
+            }
+
+            if (tryFindAndClick()) {
+                onDone(true)
+                return
+            }
+            val (w, h) = getRealScreenBounds(svc)
+            if (w <= 0 || h <= 0) {
+                onDone(false)
+                return
+            }
+            dispatchSingleTap(w * 0.50f, h * 0.25f)
+            mainHandler.postDelayed({
+                onDone(tryFindAndClick())
+            }, 340L)
+        }
+
+        private val UNSAFE_BUTTON_LABEL_RX = Regex("(\\bpay\\b|upi|transfer|mpin|pin|cvv|net\\s*banking|confirm\\s+pay|send\\s+money|पैसे|पेमेंट|यूपीआई)", RegexOption.IGNORE_CASE)
+
+        fun clickNodeByText(rawLabel: String): Boolean {
+            val query = rawLabel.trim()
+            if (query.length < 2 || UNSAFE_BUTTON_LABEL_RX.containsMatchIn(query)) return false
+            val svc = instance ?: return false
+            if (getGestureSafetyBlockReason() != null) return false
+
+            return runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                val rootPkg = try { root.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                if (isPaymentOrBankingPackage(rootPkg) || CommandParser.isGamePackage(rootPkg)) {
+                    try { root.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync false
+                }
+                val qLow = query.lowercase()
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                queue.add(root)
+                var visited = 0
+                var bestScore = 0
+                var bestNode: AccessibilityNodeInfo? = null
+                val rect = Rect()
+                var bestRect: Rect? = null
+
+                while (queue.isNotEmpty() && visited < 240) {
+                    val node = queue.removeFirst()
+                    visited++
+                    val vis = try { node.isVisibleToUser } catch (_: Exception) { false }
+                    if (vis && !isNodePasswordOrPayment(node)) {
+                        val txt = try { node.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val desc = try { node.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val candidates = listOf(txt, desc).filter { it.isNotEmpty() && !UNSAFE_BUTTON_LABEL_RX.containsMatchIn(it) }
+                        var sc = 0
+                        for (c in candidates) {
+                            val cl = c.lowercase()
+                            sc = maxOf(
+                                sc,
+                                when {
+                                    cl == qLow -> 120
+                                    cl.startsWith(qLow) -> 80 - (cl.length - qLow.length).coerceAtMost(25)
+                                    cl.contains(qLow) -> 50 - (cl.length - qLow.length).coerceAtMost(25)
+                                    else -> 0
+                                }
+                            )
+                        }
+                        if (sc > bestScore) {
+                            var clickTarget: AccessibilityNodeInfo? = node
+                            var depth = 0
+                            while (clickTarget != null && !(try { clickTarget.isClickable } catch (_: Exception) { false }) && depth < 3) {
+                                val p = try { clickTarget.parent } catch (_: Exception) { null }
+                                if (p != null) toRecycle.add(p)
+                                clickTarget = p
+                                depth++
+                            }
+                            if (clickTarget != null && try { clickTarget.isEnabled && clickTarget.isVisibleToUser } catch (_: Exception) { false }) {
+                                bestScore = sc
+                                bestNode = clickTarget
+                                bestRect = Rect().also { r -> try { clickTarget.getBoundsInScreen(r) } catch (_: Exception) {} }
+                            }
+                        }
+                    }
+                    val cc = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+
+                var ok = if (bestNode != null) {
+                    try { bestNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+                } else false
+                if (!ok && bestRect != null && bestRect.width() > 4 && bestRect.height() > 4) {
+                    val path = Path().apply { moveTo(bestRect.centerX().toFloat(), bestRect.centerY().toFloat()) }
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
+                    ok = try { svc.dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, mainHandler) } catch (_: Exception) { false }
+                }
+                for (n in toRecycle) {
+                    try { n.recycle() } catch (_: Exception) {}
+                }
+                try { root.recycle() } catch (_: Exception) {}
+                ok
+            }
+        }
+
+        fun startAutoScrollReels(intervalMs: Long = 9500L) {
+            stopAutoScrollReels()
+            isAutoScrollingReels = true
+            val runner = object : Runnable {
+                override fun run() {
+                    if (!isAutoScrollingReels) return
+                    val svc = instance
+                    val fgPkg = getCurrentForegroundPackage()
+                    if (svc == null || fgPkg == svc.packageName || isLauncherOrHomePackage(fgPkg) || getGestureSafetyBlockReason() != null) {
+                        isAutoScrollingReels = false
+                        autoScrollRunnable = null
+                        return
+                    }
+                    performScrollUp(shortStep = false)
+                    if (isAutoScrollingReels) {
+                        mainHandler.postDelayed(this, intervalMs)
+                    }
+                }
+            }
+            autoScrollRunnable = runner
+            mainHandler.postDelayed(runner, intervalMs)
+        }
+
+        fun stopAutoScrollReels() {
+            isAutoScrollingReels = false
+            autoScrollRunnable?.let { mainHandler.removeCallbacks(it) }
+            autoScrollRunnable = null
+        }
+
         fun performScreenshot(): Boolean {
             val svc = instance ?: return false
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -550,7 +898,43 @@ class HinataAccessibilityService : AccessibilityService() {
             }
         }
 
+        private fun isNodePasswordOrPayment(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            val pkg = try { node.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (pkg.isNotEmpty() && isPaymentOrBankingPackage(pkg)) return true
+            if (try { node.isPassword } catch (_: Exception) { false }) return true
+            val inputType = try { node.inputType } catch (_: Exception) { 0 }
+            val inputClass = inputType and InputType.TYPE_MASK_CLASS
+            val inputVar = inputType and InputType.TYPE_MASK_VARIATION
+            val isPassVar = (inputClass == InputType.TYPE_CLASS_TEXT && (
+                inputVar == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    inputVar == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                    inputVar == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                )) || (inputClass == InputType.TYPE_CLASS_NUMBER && inputVar == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+            if (isPassVar) return true
+            val id = try { node.viewIdResourceName?.lowercase().orEmpty() } catch (_: Exception) { "" }
+            val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try { node.hintText?.toString()?.lowercase().orEmpty() } catch (_: Exception) { "" }
+            } else ""
+            if (id.contains("password") || id.contains("mpin") || id.contains("cvv") ||
+                hint.contains("password") || hint.contains("enter pin") || hint.contains("upi pin") || hint.contains("mpin")
+            ) {
+                return true
+            }
+            return false
+        }
+
+        private fun readEditableNodeText(node: AccessibilityNodeInfo): String {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    if (node.isShowingHintText) return ""
+                } catch (_: Exception) {}
+            }
+            return try { node.text?.toString().orEmpty() } catch (_: Exception) { "" }
+        }
+
         private fun trySetTextOnNode(node: AccessibilityNodeInfo, text: String): Boolean {
+            if (isNodePasswordOrPayment(node)) return false
             return try {
                 if (!node.isFocused) {
                     try { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) {}
@@ -564,21 +948,15 @@ class HinataAccessibilityService : AccessibilityService() {
             }
         }
 
-        /**
-         * Injects dictation text into the active/focused input field WITHOUT auto-tapping Send.
-         * Falls back to copying text to ClipboardManager if no editable node accepts ACTION_SET_TEXT.
-         * Strictly blocked inside payment/banking/UPI apps.
-         */
-        fun typeTextIntoFocusedField(text: String): Boolean {
-            val cleanText = text.trim()
-            if (cleanText.isEmpty()) return false
-            val svc = instance ?: return false
+        private inline fun withSafeEditableTarget(
+            svc: HinataAccessibilityService,
+            crossinline action: (AccessibilityNodeInfo) -> Boolean
+        ): Boolean {
             val fgPkg = getCurrentForegroundPackage()
             val activeRootPkg = try { svc.rootInActiveWindow?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
             if (isPaymentOrBankingPackage(fgPkg) || (activeRootPkg.isNotEmpty() && isPaymentOrBankingPackage(activeRootPkg))) {
                 return false
             }
-
             return runOnMainSync(450L) {
                 val root = try { svc.rootInActiveWindow } catch (_: Exception) { null }
                 val rootPkg = try { root?.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
@@ -587,19 +965,19 @@ class HinataAccessibilityService : AccessibilityService() {
                     return@runOnMainSync false
                 }
 
-                var typedOk = false
+                var doneOk = false
                 val focusedNode = try { svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Exception) { null }
                 if (focusedNode != null) {
                     val focusedPkg = try { focusedNode.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
-                    val focusedAllowed = focusedPkg != svc.packageName && !isPaymentOrBankingPackage(focusedPkg)
+                    val focusedAllowed = focusedPkg != svc.packageName && !isNodePasswordOrPayment(focusedNode)
                     val focusedEditable = try { focusedNode.isVisibleToUser && focusedNode.isEditable } catch (_: Exception) { false }
                     if (focusedAllowed && focusedEditable) {
-                        typedOk = trySetTextOnNode(focusedNode, cleanText)
+                        doneOk = action(focusedNode)
                     }
                     try { focusedNode.recycle() } catch (_: Exception) {}
                 }
 
-                if (!typedOk && root != null && rootPkg != svc.packageName && !isTransientOverlayOrImePackage(rootPkg)) {
+                if (!doneOk && root != null && rootPkg != svc.packageName && !isTransientOverlayOrImePackage(rootPkg)) {
                     val queue = ArrayDeque<AccessibilityNodeInfo>()
                     val toRecycle = mutableListOf<AccessibilityNodeInfo>()
                     val candidates = mutableListOf<Triple<Boolean, Int, AccessibilityNodeInfo>>()
@@ -610,7 +988,7 @@ class HinataAccessibilityService : AccessibilityService() {
                         val node = queue.removeFirst()
                         visited++
                         val visibleEditable = try {
-                            node.isVisibleToUser && node.isEditable
+                            node.isVisibleToUser && node.isEditable && !isNodePasswordOrPayment(node)
                         } catch (_: Exception) {
                             false
                         }
@@ -637,8 +1015,8 @@ class HinataAccessibilityService : AccessibilityService() {
                             .thenByDescending { it.second }
                     )
                     for ((_, _, candidate) in ordered) {
-                        if (trySetTextOnNode(candidate, cleanText)) {
-                            typedOk = true
+                        if (action(candidate)) {
+                            doneOk = true
                             break
                         }
                     }
@@ -648,14 +1026,392 @@ class HinataAccessibilityService : AccessibilityService() {
                 }
 
                 try { root?.recycle() } catch (_: Exception) {}
+                doneOk
+            }
+        }
 
-                if (!typedOk) {
-                    copyToClipboardFallback(svc, cleanText)
+        private fun levenshteinDistance(a: String, b: String): Int {
+            if (a == b) return 0
+            if (a.isEmpty()) return b.length
+            if (b.isEmpty()) return a.length
+            var prev = IntArray(b.length + 1) { it }
+            var cur = IntArray(b.length + 1)
+            for (i in a.indices) {
+                cur[0] = i + 1
+                for (j in b.indices) {
+                    val cost = if (a[i] == b[j]) 0 else 1
+                    cur[j + 1] = minOf(cur[j] + 1, prev[j + 1] + 1, prev[j] + cost)
+                }
+                val tmp = prev
+                prev = cur
+                cur = tmp
+            }
+            return prev[b.length]
+        }
+
+        /**
+         * Injects dictation text into the active/focused input field WITHOUT auto-tapping Send.
+         * Falls back to copying text to ClipboardManager if no editable node accepts ACTION_SET_TEXT.
+         * Strictly blocked inside payment/banking/UPI apps and password fields.
+         */
+        fun typeTextIntoFocusedField(text: String): Boolean {
+            val cleanText = text.trim()
+            if (cleanText.isEmpty()) return false
+            val svc = instance ?: return false
+            val typedOk = withSafeEditableTarget(svc) { node ->
+                trySetTextOnNode(node, cleanText)
+            }
+            return if (!typedOk) {
+                copyToClipboardFallback(svc, cleanText)
+                false
+            } else {
+                true
+            }
+        }
+
+        fun findAndReplaceInFocusedField(oldText: String, newText: String): Pair<Boolean, String> {
+            val oldTarget = oldText.trim()
+            val newRep = newText.trim()
+            if (oldTarget.isEmpty() || newRep.isEmpty()) return false to "Replace text khali hai."
+            val svc = instance ?: return false to "Accessibility service band hai — Settings mein Hinata AI ON karein."
+            var statusMsg = "Editable box ya matching text nahi mila."
+            val ok = withSafeEditableTarget(svc) { node ->
+                val current = readEditableNodeText(node)
+                if (current.isBlank()) {
+                    statusMsg = "Box abhi khali hai."
+                    return@withSafeEditableTarget false
+                }
+                val exactRx = Regex(Regex.escape(oldTarget), RegexOption.IGNORE_CASE)
+                val updated = if (exactRx.containsMatchIn(current)) {
+                    exactRx.replaceFirst(current, java.util.regex.Matcher.quoteReplacement(newRep))
+                } else {
+                    val words = current.split(Regex("\\s+")).toMutableList()
+                    val oldLow = oldTarget.lowercase()
+                    val maxDist = if (oldLow.length <= 4) 1 else 2
+                    var bestIdx = -1
+                    var bestDist = Int.MAX_VALUE
+                    for (idx in words.indices) {
+                        val wClean = words[idx].trim(',', '.', '!', '?', '"', '\'').lowercase()
+                        val d = levenshteinDistance(wClean, oldLow)
+                        if (d <= maxDist && d < bestDist) {
+                            bestDist = d
+                            bestIdx = idx
+                        }
+                    }
+                    if (bestIdx >= 0) {
+                        words[bestIdx] = newRep
+                        words.joinToString(" ")
+                    } else ""
+                }
+                if (updated.isEmpty() || updated == current) {
+                    statusMsg = "'$oldTarget' box mein nahi mila."
                     false
                 } else {
-                    true
+                    val setOk = trySetTextOnNode(node, updated)
+                    if (setOk) statusMsg = "Badal diya: $newRep"
+                    setOk
                 }
             }
+            return ok to statusMsg
+        }
+
+        fun deleteLastWordInFocusedField(): Pair<Boolean, String> {
+            val svc = instance ?: return false to "Accessibility service band hai."
+            var statusMsg = "Editable box khali hai ya nahi mila."
+            val ok = withSafeEditableTarget(svc) { node ->
+                val current = readEditableNodeText(node)
+                if (current.isBlank()) {
+                    statusMsg = "Box pehle se khali hai."
+                    return@withSafeEditableTarget false
+                }
+                val updated = current.replace(Regex("\\s*\\S+\\s*$"), "").trimEnd()
+                val setOk = trySetTextOnNode(node, updated)
+                if (setOk) statusMsg = if (updated.isEmpty()) "Aakhiri shabd hata diya." else "Pichla shabd hata diya."
+                setOk
+            }
+            return ok to statusMsg
+        }
+
+        /**
+         * Reads current text inside the active editable field (for Instant Undo snapshot).
+         */
+        fun readFocusedEditableText(): String {
+            val svc = instance ?: return ""
+            var captured = ""
+            withSafeEditableTarget(svc) { node ->
+                captured = readEditableNodeText(node)
+                false
+            }
+            return captured
+        }
+
+        /**
+         * Reads longer visible content for Gmail inbox rows, open emails, or Facebook/X/Chrome articles.
+         * Strictly blocks banking/payment apps and password fields.
+         */
+        fun readVisibleInboxOrArticleText(maxChars: Int = 4600): String {
+            if (hasSensitivePasswordOrPaymentUi()) return ""
+            val svc = instance ?: return ""
+            return runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync ""
+                val rootPkg = try { root.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                if (rootPkg == svc.packageName || svc.isIgnoredPackage(rootPkg) || isPaymentOrBankingPackage(rootPkg) || CommandParser.isGamePackage(rootPkg)) {
+                    try { root.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync ""
+                }
+                val items = mutableListOf<Pair<Int, String>>()
+                val seen = LinkedHashSet<String>()
+                val rect = Rect()
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                queue.add(root)
+                var visited = 0
+                while (queue.isNotEmpty() && visited < 280) {
+                    val node = queue.removeFirst()
+                    visited++
+                    val vis = try { node.isVisibleToUser } catch (_: Exception) { false }
+                    if (vis && !isNodePasswordOrPayment(node)) {
+                        try { node.getBoundsInScreen(rect) } catch (_: Exception) {}
+                        val txt = try { node.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val desc = try { node.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val cand = if (txt.length >= 3) txt else if (desc.length >= 12) desc else ""
+                        if (cand.isNotEmpty()) {
+                            val clean = cand.replace(WHITESPACE_REGEX, " ").trim()
+                            if (clean.length >= 3 && !STATUS_NOISE_REGEX.matches(clean) && seen.add(clean)) {
+                                items.add(rect.top to clean)
+                            }
+                        }
+                    }
+                    val cc = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+                for (n in toRecycle) try { n.recycle() } catch (_: Exception) {}
+                try { root.recycle() } catch (_: Exception) {}
+                val sb = StringBuilder()
+                for ((_, line) in items.sortedBy { it.first }) {
+                    if (sb.length + line.length + 1 > maxChars) break
+                    sb.append(line).append('\n')
+                }
+                sb.toString().trim()
+            }
+        }
+
+        /**
+         * Finds and opens an email row matching sender or subject tokens in Gmail/Mail lists.
+         */
+        fun findAndClickEmailRow(query: String): Boolean {
+            if (hasSensitivePasswordOrPaymentUi()) return false
+            val tokens = query.lowercase()
+                .replace(Regex("\\b(wala|email|mail|gmail|kholo|open|padho|read|ka|ki|ke|ko|aur)\\b"), " ")
+                .trim()
+                .split(WHITESPACE_REGEX)
+                .filter { it.length >= 2 }
+            if (tokens.isEmpty()) return false
+            val svc = instance ?: return false
+            return runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                val clickables = mutableListOf<Pair<AccessibilityNodeInfo, String>>()
+                queue.add(root)
+                var visited = 0
+                while (queue.isNotEmpty() && visited < 280) {
+                    val node = queue.removeFirst()
+                    visited++
+                    val vis = try { node.isVisibleToUser } catch (_: Exception) { false }
+                    if (vis && !isNodePasswordOrPayment(node)) {
+                        val isClickable = try { node.isClickable } catch (_: Exception) { false }
+                        if (isClickable && try { node.childCount } catch (_: Exception) { 0 } > 0) {
+                            val combinedSb = StringBuilder()
+                            fun gather(n: AccessibilityNodeInfo?, depth: Int) {
+                                if (n == null || depth > 4 || combinedSb.length > 500) return
+                                val t = try { n.text?.toString().orEmpty() } catch (_: Exception) { "" }
+                                val d = try { n.contentDescription?.toString().orEmpty() } catch (_: Exception) { "" }
+                                if (t.isNotEmpty()) combinedSb.append(' ').append(t)
+                                if (d.isNotEmpty()) combinedSb.append(' ').append(d)
+                                val cc = try { n.childCount } catch (_: Exception) { 0 }
+                                for (k in 0 until cc) {
+                                    val cNode = try { n.getChild(k) } catch (_: Exception) { null } ?: continue
+                                    toRecycle.add(cNode)
+                                    gather(cNode, depth + 1)
+                                }
+                            }
+                            gather(node, 0)
+                            val txt = combinedSb.toString().lowercase()
+                            if (txt.isNotBlank()) clickables.add(node to txt)
+                        }
+                    }
+                    val cc = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+                var clicked = false
+                for ((rowNode, rowText) in clickables) {
+                    if (tokens.all { tk -> rowText.contains(tk) }) {
+                        clicked = try { rowNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+                        if (clicked) break
+                    }
+                }
+                if (!clicked) {
+                    for ((rowNode, rowText) in clickables) {
+                        if (tokens.any { tk -> rowText.contains(tk) }) {
+                            clicked = try { rowNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+                            if (clicked) break
+                        }
+                    }
+                }
+                for (n in toRecycle) try { n.recycle() } catch (_: Exception) {}
+                try { root.recycle() } catch (_: Exception) {}
+                clicked
+            }
+        }
+
+        /**
+         * Attempts to locate and tap a Reply / Comment composer button without ever clicking Send.
+         * Returns Pair(readyToType, friendlyMessageIfBlocked).
+         */
+        fun findAndOpenReplyComposer(): Pair<Boolean, String> {
+            if (hasSensitivePasswordOrPaymentUi()) {
+                return false to "Safety rule: Banking, UPI ya OTP screen par reply nahi karti."
+            }
+            val svc = instance ?: return false to "Accessibility service band hai — Settings mein Hinata AI ON karein."
+            val composerHintRx = Regex(
+                "(?:reply|comment|write\\s+a\\s+comment|add\\s+a\\s+comment|post\\s+your\\s+reply|add\\s+comment|reply\\s+all|जवाब|कमेंट)",
+                RegexOption.IGNORE_CASE
+            )
+            // Step 1: Is a non-search compose/comment EditText already open on screen?
+            val alreadyOpen = runOnMainSync(400L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                var found = false
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                queue.add(root)
+                var visited = 0
+                while (queue.isNotEmpty() && visited < 220 && !found) {
+                    val n = queue.removeFirst()
+                    visited++
+                    val visEdit = try { n.isVisibleToUser && n.isEditable && !isNodePasswordOrPayment(n) } catch (_: Exception) { false }
+                    if (visEdit) {
+                        val id = try { n.viewIdResourceName?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try { n.hintText?.toString()?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                        } else ""
+                        if (!id.contains("search") && !hint.contains("search in mail")) {
+                            try { n.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) {}
+                            found = true
+                            break
+                        }
+                    }
+                    val cc = try { n.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val ch = try { n.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+                for (n in toRecycle) try { n.recycle() } catch (_: Exception) {}
+                try { root.recycle() } catch (_: Exception) {}
+                found
+            }
+            if (alreadyOpen) return true to ""
+
+            // Step 2: Locate Reply / Comment trigger button or box via text or contentDescription
+            val tappedTrigger = runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                val rect = Rect()
+                var bestTarget: AccessibilityNodeInfo? = null
+                var bestRect: Rect? = null
+                var bestScore = 0
+                queue.add(root)
+                var visited = 0
+                while (queue.isNotEmpty() && visited < 260) {
+                    val n = queue.removeFirst()
+                    visited++
+                    val vis = try { n.isVisibleToUser } catch (_: Exception) { false }
+                    if (vis && !isNodePasswordOrPayment(n)) {
+                        val t = try { n.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val d = try { n.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try { n.hintText?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                        } else ""
+                        val combined = "$t $d $hint".trim()
+                        if (combined.isNotEmpty() && composerHintRx.containsMatchIn(combined) &&
+                            !combined.contains("notification", ignoreCase = true) &&
+                            !combined.contains("turn on", ignoreCase = true)
+                        ) {
+                            var clickNode: AccessibilityNodeInfo? = n
+                            var depth = 0
+                            while (clickNode != null && !(try { clickNode.isClickable } catch (_: Exception) { false }) && depth < 4) {
+                                val p = try { clickNode.parent } catch (_: Exception) { null }
+                                if (p != null) toRecycle.add(p)
+                                clickNode = p
+                                depth++
+                            }
+                            if (clickNode != null && try { clickNode.isEnabled && clickNode.isVisibleToUser } catch (_: Exception) { false }) {
+                                val sc = if (t.equals("Reply", true) || t.equals("Comment", true) || t.contains("Write a comment", true)) 100 else 65
+                                if (sc > bestScore) {
+                                    bestScore = sc
+                                    bestTarget = clickNode
+                                    bestRect = Rect().also { r -> try { clickNode.getBoundsInScreen(r) } catch (_: Exception) {} }
+                                }
+                            }
+                        }
+                    }
+                    val cc = try { n.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val ch = try { n.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+                var ok = if (bestTarget != null) {
+                    try { bestTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+                } else false
+                if (!ok && bestRect != null && bestRect.width() > 4 && bestRect.height() > 4) {
+                    val path = Path().apply { moveTo(bestRect.centerX().toFloat(), bestRect.centerY().toFloat()) }
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
+                    ok = try { svc.dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, mainHandler) } catch (_: Exception) { false }
+                }
+                for (n in toRecycle) try { n.recycle() } catch (_: Exception) {}
+                try { root.recycle() } catch (_: Exception) {}
+                ok
+            }
+            if (tappedTrigger) {
+                try { Thread.sleep(450L) } catch (_: Exception) {}
+                val hasBoxNow = runOnMainSync(400L) {
+                    val r = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                    var ok = false
+                    val q = ArrayDeque<AccessibilityNodeInfo>()
+                    val rec = mutableListOf<AccessibilityNodeInfo>()
+                    q.add(r)
+                    var v = 0
+                    while (q.isNotEmpty() && v < 180) {
+                        val n = q.removeFirst(); v++
+                        if (try { n.isVisibleToUser && n.isEditable && !isNodePasswordOrPayment(n) } catch (_: Exception) { false }) {
+                            ok = true; break
+                        }
+                        val cc = try { n.childCount } catch (_: Exception) { 0 }
+                        for (i in 0 until cc) {
+                            val ch = try { n.getChild(i) } catch (_: Exception) { null } ?: continue
+                            rec.add(ch); q.add(ch)
+                        }
+                    }
+                    for (n in rec) try { n.recycle() } catch (_: Exception) {}
+                    try { r.recycle() } catch (_: Exception) {}
+                    ok
+                }
+                if (hasBoxNow) return true to ""
+            }
+            return false to "Reply box nahi mila, ek baar box pe tap kar do, main turant likh dungi."
         }
 
         private fun isYouTubeLikePackage(pkg: String): Boolean {
@@ -854,6 +1610,10 @@ class HinataAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var lastEventMs: Long = 0L
+    @Volatile
+    private var lastYtAdScanMs: Long = 0L
+    @Volatile
+    private var lastYtAdClickedMs: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -865,14 +1625,77 @@ class HinataAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun tryAutoSkipYouTubeAd(root: AccessibilityNodeInfo?, rawPkg: String) {
+        if (root == null) return
+        val ytPkg = root.packageName?.toString().orEmpty().ifEmpty { rawPkg }
+        if (!isYouTubeLikePackage(ytPkg)) return
+        if (isPaymentOrBankingPackage(ytPkg) || CommandParser.isGamePackage(ytPkg)) return
+        val prefs = try { getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE) } catch (_: Exception) { null }
+        if (prefs?.getBoolean("yt_auto_skip_ad_enabled", true) == false) return
+        val now = System.currentTimeMillis()
+        if (now - lastYtAdScanMs < 420L || now - lastYtAdClickedMs < 950L) return
+        lastYtAdScanMs = now
+
+        val skipRx = Regex("^(skip|skip\\s+ad|skip\\s+ads|\u0935\u093F\u091C\u094D\u091E\u093E\u092A\u0928\\s+\u091B\u094B\u0921\u093C\u0947\u0902)$", RegexOption.IGNORE_CASE)
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        var clicked = false
+        while (queue.isNotEmpty() && visited < 120) {
+            val node = queue.removeFirst()
+            visited++
+            val vis = try { node.isVisibleToUser } catch (_: Exception) { false }
+            if (vis) {
+                val id = try { node.viewIdResourceName?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                val txt = try { node.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                val desc = try { node.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                val isSkipId = id.endsWith("skip_ad_button") || id.endsWith("skip_ad_button_container") || id.endsWith("skip_ad_text")
+                val isSkipLabel = (txt.isNotEmpty() && skipRx.matches(txt)) || (desc.isNotEmpty() && skipRx.matches(desc))
+                if (isSkipId || isSkipLabel) {
+                    var target: AccessibilityNodeInfo? = node
+                    var depth = 0
+                    while (target != null && !(try { target.isClickable } catch (_: Exception) { false }) && depth < 3) {
+                        val p = try { target.parent } catch (_: Exception) { null }
+                        if (p != null) toRecycle.add(p)
+                        target = p
+                        depth++
+                    }
+                    if (target != null && try { target.isVisibleToUser && target.isEnabled } catch (_: Exception) { false }) {
+                        clicked = try { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
+                        if (clicked) {
+                            lastYtAdClickedMs = now
+                            break
+                        }
+                    }
+                }
+            }
+            val cc = try { node.childCount } catch (_: Exception) { 0 }
+            for (i in 0 until cc) {
+                val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                toRecycle.add(ch)
+                queue.add(ch)
+            }
+        }
+        for (n in toRecycle) {
+            try { n.recycle() } catch (_: Exception) {}
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
         val isWindowChange = event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        val rawPkg = event?.packageName?.toString().orEmpty()
+        val maybeYt = isYouTubeLikePackage(rawPkg) || isYouTubeLikePackage(lastLiveForegroundPackage)
+        if (!isWindowChange && !maybeYt && now - lastEventMs < 400L) return
+        if (!isWindowChange && maybeYt && now - lastYtAdScanMs >= 420L) {
+            val ytRoot = try { rootInActiveWindow } catch (_: Exception) { null }
+            try { tryAutoSkipYouTubeAd(ytRoot, rawPkg) } finally { try { ytRoot?.recycle() } catch (_: Exception) {} }
+        }
         if (!isWindowChange && now - lastEventMs < 400L) return
         lastEventMs = now
 
-        val rawPkg = event?.packageName?.toString().orEmpty()
         val livePkg = if (isWindowChange && rawPkg.isNotEmpty() && !isTransientOverlayOrImePackage(rawPkg)) {
             rawPkg
         } else {
@@ -906,6 +1729,7 @@ class HinataAccessibilityService : AccessibilityService() {
         if (isPaymentOrBankingPackage(rootPkg) || CommandParser.isGamePackage(rootPkg)) {
             return
         }
+        tryAutoSkipYouTubeAd(root, rootPkg)
 
         val collected = extractVisibleScreenText(root)
         if (collected.length > 10) {
@@ -937,7 +1761,7 @@ class HinataAccessibilityService : AccessibilityService() {
                 rect.top >= topSafe && rect.bottom <= bottomSafe &&
                 rect.right > 0 && rect.left < screenW
 
-            if (onScreen) {
+            if (onScreen && !isNodePasswordOrPayment(node)) {
                 val txt = node.text?.toString()?.trim()
                 val desc = node.contentDescription?.toString()?.trim()
                 val cls = node.className?.toString()?.lowercase() ?: ""
@@ -1064,17 +1888,59 @@ class HinataAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun notifyAccessibilityRebindIfEnabled() {
+        try {
+            stopAutoScrollReels()
+            val ctx = applicationContext
+            if (isAccessibilitySettingsEnabled(ctx)) {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null) {
+                    val chId = "hinata_acc_rebind"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val ch = NotificationChannel(chId, "Hinata Accessibility Status", NotificationManager.IMPORTANCE_DEFAULT)
+                        nm.createNotificationChannel(ch)
+                    }
+                    val accIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val pi = PendingIntent.getActivity(
+                        ctx,
+                        4109,
+                        accIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val nb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        android.app.Notification.Builder(ctx, chId)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        android.app.Notification.Builder(ctx)
+                    }
+                    val n = nb
+                        .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                        .setContentTitle("Hinata Accessibility Reconnect Needed")
+                        .setContentText("Android ne service disconnect ki — Settings mein OFF karke fir ON karein.")
+                        .setContentIntent(pi)
+                        .setAutoCancel(true)
+                        .build()
+                    nm.notify(4109, n)
+                }
+                onAccessibilityDisconnected?.invoke()
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun onInterrupt() {
         HinataBlackBoxLogger.record(applicationContext, "ACCESSIBILITY", "ON_INTERRUPT", "Accessibility service interrupted by OS")
+        notifyAccessibilityRebindIfEnabled()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         HinataBlackBoxLogger.record(applicationContext, "ACCESSIBILITY", "ON_UNBIND", "Accessibility service unbound")
+        notifyAccessibilityRebindIfEnabled()
         instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        stopAutoScrollReels()
         super.onDestroy()
         instance = null
     }

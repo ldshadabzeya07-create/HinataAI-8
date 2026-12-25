@@ -32,6 +32,7 @@ object HinataToolRouter {
         memorySummary: String,
         inGame: Boolean = false,
         context: Context? = null,
+        conversationHistory: String = "",
         onResult: (AgentPlan?) -> Unit
     ) {
         val key = apiKey.trim()
@@ -40,7 +41,7 @@ object HinataToolRouter {
             return
         }
         routerExecutor.execute {
-            val plan = routePlanBlocking(context, key, userCommand, foregroundPkg, memorySummary, inGame)
+            val plan = routePlanBlocking(context, key, userCommand, foregroundPkg, memorySummary, inGame, conversationHistory)
             onResult(plan)
         }
     }
@@ -64,7 +65,10 @@ object HinataToolRouter {
         val gestureOrSearch = step.action == "search_in_app" ||
             step.action == "swipe_up_scroll" ||
             step.action == "swipe_down_scroll" ||
-            step.action == "perform_back"
+            step.action == "perform_back" ||
+            step.action == "click_text" ||
+            step.action == "type_text" ||
+            step.action == "find_replace_text"
         return CommandParser.isPaymentCommand(combined) ||
             (gestureOrSearch && AppLauncher.isPaymentOrBankingPackage(step.appName))
     }
@@ -75,7 +79,8 @@ object HinataToolRouter {
         userCommand: String,
         foregroundPkg: String,
         memorySummary: String,
-        inGame: Boolean
+        inGame: Boolean,
+        conversationHistory: String = ""
     ): AgentPlan? {
         if (CommandParser.isPaymentCommand(userCommand)) {
             return AgentPlan(
@@ -89,7 +94,10 @@ object HinataToolRouter {
             )
         }
 
-        val memLine = if (memorySummary.isNotBlank()) "User memories: $memorySummary." else ""
+        val memLine = if (memorySummary.isNotBlank()) "USER SAVED MEMORIES (always recall accurately if asked):\n$memorySummary\n" else ""
+        val histLine = if (conversationHistory.isNotBlank()) {
+            "RECENT BUBBLE CONTEXT (use when user asks follow-up questions like 'iske baare mein aur batao', 'aur details do', 'next step', 'why'; if user starts a new topic, answer freshly):\n$conversationHistory\n"
+        } else ""
         val isNewsOrFact = HinataFinanceNewsManager.isPublicNewsOrFactCheckQuery(userCommand)
         val liveNewsCtx = if (isNewsOrFact) {
             try {
@@ -99,16 +107,24 @@ object HinataToolRouter {
             }
         } else ""
         val gameLine = if (inGame) {
-            "GAME-SAFE MODE ACTIVE (user is playing a game): NEVER use full-screen open_app, google_search, swipe_up_scroll, or swipe_down_scroll. Use set_alarm/set_reminder (background), play_mini_youtube (floating mini window), save_daily_journal (background note), check_weather, check_mood, save_memory, or answer_only so the user stays inside the game!"
+            "GAME-SAFE MODE ACTIVE (user is playing a game): NEVER use full-screen open_app, google_search, swipe_up_scroll, swipe_down_scroll, or click_text. Use set_alarm/set_reminder (background), play_mini_youtube (floating mini window), save_daily_journal (background note), check_weather, check_mood, save_memory, or answer_only so the user stays inside the game!"
         } else {
-            "If user asks for small/mini window YouTube playback, use play_mini_youtube. For Instagram Reels / YouTube Shorts / Chrome scrolling, use swipe_up_scroll (next reel / scroll down) or swipe_down_scroll (previous reel / scroll up)."
+            "If user asks for small/mini window YouTube playback, use play_mini_youtube. For Instagram Reels / YouTube Shorts / Chrome scrolling, use swipe_up_scroll (next reel / scroll down), swipe_down_scroll (previous reel / scroll up), or auto_scroll. Inside YouTube, use youtube_seek ('forward'/'backward'), click_text (button label), or youtube_next_prev."
         }
-        val sysPrompt = "You are Hinata AI's Multi-Step Android Agent Planner. " +
-            "Current open app package: '$foregroundPkg'. $memLine $gameLine " +
+        val isWarmCompanion = context?.applicationContext
+            ?.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            ?.getBoolean("warm_companion_mode", false) == true
+        val companionLine = if (isWarmCompanion) {
+            "WARM COMPANION MODE ACTIVE: Respond like a warm, caring, cheerful late-night study companion in natural Hinglish—supportive and personal without lecturing or unsolicited nagging. "
+        } else {
+            "JARVIS PRO MODE ACTIVE: Razor-sharp, calm, executive, high-signal Hinglish responses. "
+        }
+        val sysPrompt = "You are Hinata AI's Multi-Step Android Agent Planner. $companionLine" +
+            "Current open app package: '$foregroundPkg'. $memLine$histLine$gameLine " +
             "Convert the user's Hindi/Hinglish/English command into EXACTLY ONE JSON object with NO markdown, NO extra text: " +
             "{\"steps\":[{\"action\":\"...\",\"app_name\":\"\",\"query\":\"\",\"task\":\"\",\"when_text\":\"\",\"target\":\"\",\"reply_hinglish\":\"\"}],\"summary_hinglish\":\"\"}. " +
             "Use 1 step for simple commands, or 2 to 5 ordered steps for multi-task commands (example: set_alarm + play_mini_youtube + save_daily_journal + check_weather + check_mood). Never exceed 5 steps. " +
-            "Allowed actions: camera_vision, universal_sleep_timer, cancel_sleep_timer, read_notifications, reply_notification, toggle_flashlight, take_screenshot, adjust_volume, toggle_dnd, open_wifi_panel, open_bluetooth_settings, battery_status, translate_screen, open_doc_reader, share_last_screenshot, share_location, return_to_hinata, swipe_up_scroll, swipe_down_scroll, perform_back, perform_home, perform_recents, toggle_media_play_pause, good_night_routine, focus_mode_routine, play_local_music, stop_local_music, next_local_music, prev_local_music, check_live_time, set_alarm, set_reminder, list_reminders, delete_reminder, play_mini_youtube, close_mini_player, save_daily_journal, check_weather, check_mood, open_app, open_notes, search_in_app, call_contact, copy_number, create_note, search_photos, save_memory, search_memory, delete_memory, google_search, answer_only. " +
+            "Allowed actions: camera_vision, universal_sleep_timer, cancel_sleep_timer, read_notifications, reply_notification, toggle_flashlight, take_screenshot, adjust_volume, toggle_dnd, open_wifi_panel, open_bluetooth_settings, battery_status, jarvis_protocol, jarvis_hud, jarvis_screen_scan, deep_link_teleport, exam_coach, translate_screen, open_doc_reader, share_last_screenshot, share_location, open_notifications, open_quick_settings, youtube_seek, youtube_next_prev, auto_scroll, click_text, return_to_hinata, swipe_up_scroll, swipe_down_scroll, perform_back, perform_home, perform_recents, toggle_media_play_pause, good_night_routine, focus_mode_routine, play_local_music, stop_local_music, next_local_music, prev_local_music, check_live_time, set_alarm, set_reminder, list_reminders, delete_reminder, play_mini_youtube, close_mini_player, save_daily_journal, check_weather, check_mood, open_app, open_notes, search_in_app, call_contact, copy_number, create_note, search_photos, save_memory, search_memory, delete_memory, google_search, answer_only. " +
             "SAFETY: Never automate payments, UPI, or bank transfers; for any payment request return a single step with action='answer_only' and a polite refusal in reply_hinglish. " +
             "LIVE NEWS & FACT-CHECK RULE: When the user asks about news, rumors, sports/IPL, current events, prices, or launches, NEVER deflect by asking 'aapne kahan dekha?' or asking user to verify. Always return 1 step with action='answer_only' and answer DIRECTLY first in 2-3 short Roman Hinglish sentences using the supplied [LIVE PUBLIC NEWS CONTEXT] (citing news source & date naturally, or stating clearly that no credible news report confirms the claim). " +
             "Order background steps (set_alarm, set_reminder, save_daily_journal, save_memory, check_weather, check_mood) smoothly alongside play_mini_youtube. " +

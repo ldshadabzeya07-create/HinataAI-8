@@ -400,4 +400,129 @@ object HinataRoutines {
             speakText = speak
         )
     }
+
+    /**
+     * House Party Protocols ("study" / "game" / "sleep") shared cleanly by BubbleService & MainActivity.
+     */
+    fun executeJarvisProtocol(
+        context: Context,
+        protocol: String,
+        inGame: Boolean = false,
+        closeMiniPlayer: (() -> Unit)? = null
+    ): RoutineOutcome {
+        val appCtx = context.applicationContext
+        val p = protocol.trim().lowercase(Locale.ROOT)
+        BossHabitEngine.recordProtocolHabit(appCtx, p)
+        return when (p) {
+            "study" -> {
+                HinataDeviceControls.toggleDnd(appCtx, true)
+                HinataDeviceControls.adjustVolume(appCtx, "percent", 15)
+                val (_, brightMsg) = HinataDeviceControls.setComfortableBrightness(appCtx, 55)
+                HinataMusicPlayer.stopMusic()
+                closeMiniPlayer?.invoke()
+                val examDb = HinataExamCoachDb(appCtx)
+                val (_, _, rem) = try { examDb.getOverallCounts() } finally { try { examDb.close() } catch (_: Exception) {} }
+                val nextNote = if (rem > 0) " • 📚 $rem Exam Q&As ready" else ""
+                RoutineOutcome(
+                    title = "⚡ Protocol Study Active",
+                    popupText = "DND ON • Vol 15% • $brightMsg$nextNote",
+                    speakText = "Protocol Study chalu Boss! DND on kar diya hai, volume kam hai aur brightness comfortable set kar di hai. Chaliye shuru karte hain!"
+                )
+            }
+            "game" -> {
+                HinataDeviceControls.toggleDnd(appCtx, true)
+                HinataDeviceControls.adjustVolume(appCtx, "percent", 85)
+                val (_, brightMsg) = HinataDeviceControls.setComfortableBrightness(appCtx, 90)
+                RoutineOutcome(
+                    title = "🎮 Protocol Game Active",
+                    popupText = "DND ON • Vol 85% • $brightMsg • Booyah Guard Armed",
+                    speakText = "Protocol Game activate kar diya Boss! Notifications silent hain, sound boost aur Booyah Guard ready hai. GG!"
+                )
+            }
+            else -> {
+                HinataDeviceControls.toggleDnd(appCtx, true)
+                HinataDeviceControls.adjustVolume(appCtx, "percent", 15)
+                val (_, brightMsg) = HinataDeviceControls.setComfortableBrightness(appCtx, 15)
+                val timerApplied = if (HinataMusicPlayer.isPlaying()) {
+                    HinataMusicPlayer.applySleepTimerToCurrentPlayback(20, lockScreenOnEnd = false)
+                } else false
+                val alarmPrefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val ah = alarmPrefs.getInt(KEY_DEF_ALARM_H, -1)
+                val am = alarmPrefs.getInt(KEY_DEF_ALARM_M, 0)
+                val alarmNote = if (ah in 0..23) " • ⏰ Alarm ${formatTime12h(ah, am)}" else ""
+                val timerNote = if (timerApplied) " • 🎵 20m sleep timer" else ""
+                RoutineOutcome(
+                    title = "🌙 Protocol Sleep Active",
+                    popupText = "DND ON • Vol 15% • $brightMsg$alarmNote$timerNote",
+                    speakText = "Protocol Sleep active hai Boss! DND on, volume quiet aur brightness kam kar di hai. Aaram se so jaiye!"
+                )
+            }
+        }
+    }
+
+    /**
+     * Jarvis 3-Bullet Screen Scan with ironclad payment/banking/password privacy guard.
+     */
+    fun runJarvisScreenScanAsync(
+        context: Context,
+        apiKey: String,
+        onComplete: (ok: Boolean, title: String, text: String) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        if (HinataAccessibilityService.hasSensitivePasswordOrPaymentUi()) {
+            mainHandler.post {
+                onComplete(
+                    false,
+                    "🛡️ Jarvis Security Shield",
+                    "Security Shield: Banking, UPI ya password screen ko scan karna mana hai Boss."
+                )
+            }
+            return
+        }
+        val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(appCtx, "Screen scan karne")
+        if (accErr.isNotEmpty()) {
+            mainHandler.post { onComplete(false, "Hinata Accessibility", accErr) }
+            return
+        }
+        bgExecutor.execute {
+            val screenTxt = HinataAccessibilityService.readLiveScreenStrict().trim()
+            if (!HinataAccessibilityService.hasReadableScreenText(screenTxt)) {
+                mainHandler.post {
+                    onComplete(false, "🔍 Jarvis Screen Scan", "Abhi screen par scan karne layak text nahi dikh raha Boss.")
+                }
+                return@execute
+            }
+            val prompt = "You are Jarvis AI giving Tony Stark a razor-sharp screen analysis. " +
+                "Analyze this visible phone screen and reply in natural Roman Hinglish with EXACTLY 3 tight bullets (max 55 words total):\n" +
+                "• Screen: what this screen shows\n" +
+                "• Key Info: important numbers, prices, or facts\n" +
+                "• Next Action: best 1-step suggestion\n\n" +
+                "Visible Screen:\n${screenTxt.take(2400)}"
+
+            val fallbackLines = screenTxt.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+            val fallbackSummary = if (fallbackLines.isNotEmpty()) {
+                "• Screen: ${fallbackLines.joinToString(" | ").take(140)}\n• Key Info: Offline scan complete\n• Next Action: Detail chahiye toh bolein."
+            } else {
+                "Screen scan complete Boss."
+            }
+
+            if (apiKey.isBlank()) {
+                mainHandler.post { onComplete(true, "🔍 Jarvis Screen Scan", fallbackSummary) }
+                return@execute
+            }
+            val contents = org.json.JSONArray().put(
+                org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", prompt)))
+            )
+            val res = HinataAiRouter.generateContentWithFallback(
+                context = appCtx,
+                apiKey = apiKey,
+                contents = contents,
+                connectTimeoutMs = 4500,
+                readTimeoutMs = 7500,
+                overallBudgetMs = 12000L
+            )
+            val out = if (res.ok && res.text.isNotBlank()) res.text.trim() else fallbackSummary
+            mainHandler.post { onComplete(true, "🔍 Jarvis Screen Scan", out) }
+        }
+    }
 }

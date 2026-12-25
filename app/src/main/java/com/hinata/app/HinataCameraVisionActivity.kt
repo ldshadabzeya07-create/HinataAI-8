@@ -849,6 +849,15 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 lowAns.contains("qr कोड स्कैन नहीं करती")
             lastAnswer = answer
             memoryDb?.logDailyInteraction("Camera: " + answer.take(180))
+            if (!isErrorState && !isQrBlocked && answer.isNotBlank()) {
+                try {
+                    getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("last_vision_summary", answer.replace(Regex("\\s+"), " ").trim().take(280))
+                        .putLong("last_vision_at_ms", System.currentTimeMillis())
+                        .apply()
+                } catch (_: Exception) {}
+            }
 
             runOnUiThread {
                 if (isActivityDestroyed) return@runOnUiThread

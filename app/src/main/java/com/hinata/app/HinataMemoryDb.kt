@@ -212,12 +212,40 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context.applicationCon
         }
     }
 
+    private fun expandBilingualTokens(raw: String): List<String> {
+        val out = LinkedHashSet<String>()
+        val rawTokens = raw.lowercase(Locale.US)
+            .split(Regex("[^a-z0-9\\u0900-\\u097f]+"))
+            .filter { it.length >= 2 }
+        for (tk in rawTokens) {
+            out.add(tk)
+            val mapped = when (tk) {
+                "pasandida", "\u092A\u0938\u0902\u0926\u0940\u0926\u093E", "fav", "favourite", "favorite" -> "favorite"
+                "rang", "ranj", "\u0930\u0902\u0917", "color", "colour", "kalar", "\u0915\u0932\u0930" -> "color"
+                "naam", "\u0928\u093E\u092E", "name" -> "name"
+                "janamdin", "\u091C\u0928\u094D\u092E\u0926\u093F\u0928", "bday", "birthday" -> "birthday"
+                "shahar", "\u0936\u0939\u0930", "city" -> "city"
+                "gaon", "\u0917\u093E\u0902\u0935", "village" -> "village"
+                "khana", "\u0916\u093E\u0928\u093E", "food" -> "food"
+                "neela", "\u0928\u0940\u0932\u093E", "blue" -> "blue"
+                "laal", "\u0932\u093E\u0932", "red" -> "red"
+                "hara", "\u0939\u0930\u093E", "green" -> "green"
+                "kaala", "kala", "\u0915\u093E\u0932\u093E", "black" -> "black"
+                "safed", "\u0938\u092B\u0947\u0926", "white" -> "white"
+                "peela", "pila", "\u092A\u0940\u0932\u093E", "yellow" -> "yellow"
+                else -> ""
+            }
+            if (mapped.isNotEmpty()) out.add(mapped)
+        }
+        return out.toList()
+    }
+
     private fun buildKeywords(text: String, explicit: String = ""): String {
-        val combined = "$explicit $text".lowercase(Locale.US)
-        return combined.split(Regex("[^a-z0-9\\u0900-\\u097f]+"))
+        val combined = "$explicit $text"
+        return expandBilingualTokens(combined)
             .filter { it.length >= 2 && it !in STOP_WORDS }
             .distinct()
-            .take(12)
+            .take(16)
             .joinToString(",")
     }
 
@@ -594,11 +622,11 @@ class HinataMemoryDb(context: Context) : SQLiteOpenHelper(context.applicationCon
     fun searchMemories(keyword: String, limit: Int = 8, includePrivate: Boolean = isCreatorUnlocked(appContext)): List<MemoryEntry> {
         val clean = normalize(keyword)
         if (clean.isEmpty()) return getRecentMemories(limit, includePrivate)
-        val tokens = clean.split(" ")
+        val tokens = expandBilingualTokens("$keyword $clean")
             .map { it.trim(' ', ',', '.', ':', ';', '-', '?', '!') }
             .filter { it.length >= 2 && it !in STOP_WORDS }
             .distinct()
-            .take(6)
+            .take(8)
         if (tokens.isEmpty()) return getRecentMemories(limit, includePrivate)
 
         val out = mutableListOf<MemoryEntry>()

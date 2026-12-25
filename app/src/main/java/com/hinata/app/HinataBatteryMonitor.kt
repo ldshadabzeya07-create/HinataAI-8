@@ -141,4 +141,81 @@ object HinataBatteryMonitor {
             }
         }
     }
+
+    /**
+     * Builds a crisp Tony Stark Jarvis-style Tactical HUD summary covering Battery, Temp,
+     * Network, Storage, Accessibility + Sherpa "Lucy" wake status, Reminders & Exam Coach.
+     */
+    fun buildJarvisTacticalHud(context: Context): Pair<String, String> {
+        val appCtx = context.applicationContext
+        var pct = -1
+        var charging = false
+        var tempC = 0f
+        try {
+            val bInt = appCtx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            if (bInt != null) {
+                val lvl = bInt.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scl = bInt.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (lvl >= 0 && scl > 0) pct = (lvl * 100) / scl
+                val st = bInt.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                val tTenths = bInt.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+                if (tTenths > 0) tempC = tTenths / 10f
+            }
+        } catch (_: Exception) {}
+
+        var netLabel = "Offline"
+        try {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val net = cm?.activeNetwork
+            val caps = if (net != null) cm.getNetworkCapabilities(net) else null
+            netLabel = when {
+                caps == null -> "Offline"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "5G/Mobile"
+                else -> "Online"
+            }
+        } catch (_: Exception) {}
+
+        val freeGb = try {
+            val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            String.format(java.util.Locale.US, "%.1f GB", stat.availableBytes / (1024.0 * 1024.0 * 1024.0))
+        } catch (_: Exception) {
+            "N/A"
+        }
+
+        val accBound = HinataAccessibilityService.isServiceBound()
+        val prefs = appCtx.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val wakeOn = prefs.getBoolean("wake_word_enabled", false)
+        val wakeName = prefs.getString("wake_word_name", "Hinata")?.trim().orEmpty().ifEmpty { "Hinata" }
+        val remindersCount = try { HinataReminderManager.getTodayReminders(appCtx).size } catch (_: Exception) { 0 }
+        val examDb = HinataExamCoachDb(appCtx)
+        val (todayMastered, totalMast, totalQ) = try {
+            val tm = examDb.getTodayMasteredCount()
+            val (t, m, _) = examDb.getOverallCounts()
+            Triple(tm, m, t)
+        } finally {
+            try { examDb.close() } catch (_: Exception) {}
+        }
+
+        val batTxt = if (pct >= 0) {
+            "$pct%${if (charging) " Charging" else ""}${if (tempC > 0f) " (${String.format(java.util.Locale.US, "%.1f", tempC)}°C)" else ""}"
+        } else "N/A"
+
+        val hudPopup = buildString {
+            append("⚡ JARVIS HUD\n")
+            append("• Battery: $batTxt | Net: $netLabel | Free: $freeGb\n")
+            append("• Systems: Acc ${if (accBound) "ON" else "OFF"} | Wake '$wakeName' ${if (wakeOn) "ARMED" else "TAP"}\n")
+            append("• Alerts: $remindersCount today | Exam Coach: $todayMastered today ($totalMast/$totalQ)")
+        }
+        val hudSpeak = buildString {
+            append("Tactical report ready Boss! ")
+            append("Battery $pct percent${if (charging) " charging" else ""}${if (tempC > 0f) ", temp ${tempC.toInt()} degree" else ""}. ")
+            append("Network $netLabel, storage $freeGb free. ")
+            append("Accessibility ${if (accBound) "active" else "off"}, wake engine ${if (wakeOn) "armed" else "standby"}. ")
+            if (remindersCount > 0) append("$remindersCount reminders pending. ")
+            if (totalQ > 0) append("Exam Coach: aaj $todayMastered mastered, total $totalMast out of $totalQ complete.")
+        }.trim()
+        return hudPopup to hudSpeak
+    }
 }

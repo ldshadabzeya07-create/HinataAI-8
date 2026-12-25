@@ -285,4 +285,32 @@ object HinataDeviceControls {
             false to "Location share app nahi khul saka."
         }
     }
+
+    /**
+     * Safely adjusts screen brightness ONLY when Android's Settings.System.canWrite(context) is granted.
+     */
+    fun setComfortableBrightness(context: Context, levelPercent: Int): Pair<Boolean, String> {
+        val appCtx = context.applicationContext
+        val pct = levelPercent.coerceIn(5, 100)
+        return try {
+            if (!android.provider.Settings.System.canWrite(appCtx)) {
+                false to "brightness system permission pending"
+            } else {
+                val val255 = ((pct * 255) / 100).coerceIn(12, 255)
+                android.provider.Settings.System.putInt(
+                    appCtx.contentResolver,
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                )
+                android.provider.Settings.System.putInt(
+                    appCtx.contentResolver,
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                    val255
+                )
+                true to "brightness $pct%"
+            }
+        } catch (_: Exception) {
+            false to "brightness unchanged"
+        }
+    }
 }

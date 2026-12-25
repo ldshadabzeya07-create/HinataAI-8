@@ -13,12 +13,14 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -44,7 +46,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class HinataVoiceHelper(
     private val context: Context,
-    private val onStatus: ((String) -> Unit)? = null
+    private val onStatus: ((String) -> Unit)? = null,
+    private val onSpeakingFinished: (() -> Unit)? = null,
+    private val onWordProgress: ((wordIndex: Int, totalWords: Int, wordText: String, isDone: Boolean) -> Unit)? = null
 ) : TextToSpeech.OnInitListener {
 
     companion object {
@@ -171,13 +175,70 @@ class HinataVoiceHelper(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionCounter = AtomicInteger(0)
+    private val activePlaybackSid = AtomicInteger(0)
     private var mediaPlayer: MediaPlayer? = null
     private var speechFocusReq: AudioFocusRequest? = null
     private var tts: TextToSpeech? = null
-    private var cachedSelectedVoice: Voice? = null
+    private var cachedHindiFemaleVoice: Voice? = null
+    private var cachedEnInFemaleVoice: Voice? = null
     @Volatile
     private var ttsReady = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var currentAndroidTtsText: String = ""
+    @Volatile
+    private var currentAndroidTtsSid: Int = 0
+    @Volatile
+    private var currentAndroidTtsBaseWordOffset: Int = 0
+    @Volatile
+    private var currentAndroidTtsTotalWords: Int = 0
+    @Volatile
+    private var currentAndroidTtsWordStarts: List<Int> = emptyList()
+    @Volatile
+    private var currentAndroidTtsWordTokens: List<String> = emptyList()
+    private val activeWordRunnables = mutableListOf<Runnable>()
+
+    private fun cancelWordGlowTimers() {
+        for (r in activeWordRunnables) {
+            mainHandler.removeCallbacks(r)
+        }
+        activeWordRunnables.clear()
+    }
+
+    private fun emitWordProgress(wordIndex: Int, totalWords: Int, wordText: String, isDone: Boolean) {
+        val cb = onWordProgress ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cb.invoke(wordIndex, totalWords, wordText, isDone)
+        } else {
+            mainHandler.post { cb.invoke(wordIndex, totalWords, wordText, isDone) }
+        }
+    }
+
+    private fun extractWordSpans(src: String): List<Triple<Int, Int, String>> {
+        val list = mutableListOf<Triple<Int, Int, String>>()
+        val rx = Regex("\\S+")
+        for (m in rx.findAll(src)) {
+            list.add(Triple(m.range.first, m.range.last + 1, m.value))
+        }
+        return list
+    }
+
+    private fun notifyPlaybackFinishedIfCurrent(sid: Int) {
+        if (sid <= 0) return
+        if (activePlaybackSid.compareAndSet(sid, 0)) {
+            cancelWordGlowTimers()
+            emitWordProgress(-1, 0, "", true)
+            val cb = onSpeakingFinished ?: return
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                cb.invoke()
+            } else {
+                mainHandler.post { cb.invoke() }
+            }
+        }
+    }
+
+    private fun containsDevanagari(text: String): Boolean = text.any { it in '\u0900'..'\u097F' }
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
@@ -219,18 +280,47 @@ class HinataVoiceHelper(
             )
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
+                    if (uid <= 0 || uid != activePlaybackSid.get() || uid != currentAndroidTtsSid) return
+                    val starts = currentAndroidTtsWordStarts
+                    val tokens = currentAndroidTtsWordTokens
+                    if (starts.isEmpty() || tokens.isEmpty()) return
+                    var idx = starts.binarySearch(start)
+                    if (idx < 0) idx = (-idx - 2).coerceIn(0, tokens.lastIndex)
+                    val tok = tokens[idx]
+                    val globalIdx = currentAndroidTtsBaseWordOffset + idx
+                    val total = currentAndroidTtsTotalWords.coerceAtLeast(tokens.size)
+                    emitWordProgress(globalIdx, total, tok, false)
+                }
                 override fun onDone(utteranceId: String?) {
-                    mainHandler.post { abandonSpeechAudioFocus() }
+                    val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
+                    mainHandler.post {
+                        abandonSpeechAudioFocus()
+                        notifyPlaybackFinishedIfCurrent(uid)
+                    }
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    mainHandler.post { abandonSpeechAudioFocus() }
+                    val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
+                    mainHandler.post {
+                        abandonSpeechAudioFocus()
+                        notifyPlaybackFinishedIfCurrent(uid)
+                    }
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    mainHandler.post { abandonSpeechAudioFocus() }
+                    val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
+                    mainHandler.post {
+                        abandonSpeechAudioFocus()
+                        notifyPlaybackFinishedIfCurrent(uid)
+                    }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                    mainHandler.post { abandonSpeechAudioFocus() }
+                    val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
+                    mainHandler.post {
+                        abandonSpeechAudioFocus()
+                        if (!interrupted) notifyPlaybackFinishedIfCurrent(uid)
+                    }
                 }
             })
             val res = tts?.setLanguage(Locale("hi", "IN"))
@@ -249,13 +339,22 @@ class HinataVoiceHelper(
         }
     }
 
-    private fun selectBestFemaleVoice() {
-        cachedSelectedVoice?.let { locked ->
+    private fun selectBestFemaleVoice(preferEnglishIndia: Boolean = false) {
+        val targetLang = if (preferEnglishIndia) Locale("en", "IN") else Locale("hi", "IN")
+        try {
+            val langRes = tts?.setLanguage(targetLang)
+            if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(if (preferEnglishIndia) Locale("hi", "IN") else Locale("en", "IN"))
+            }
+        } catch (_: Exception) {}
+
+        val cached = if (preferEnglishIndia) cachedEnInFemaleVoice else cachedHindiFemaleVoice
+        cached?.let { locked ->
             if (!isMaleVoiceName(locked.name)) {
                 try { tts?.voice = locked } catch (_: Exception) {}
                 return
             }
-            cachedSelectedVoice = null
+            if (preferEnglishIndia) cachedEnInFemaleVoice = null else cachedHindiFemaleVoice = null
         }
         val voices = try { tts?.voices } catch (_: Exception) { null } ?: return
         val nonMale = voices.filterNot { isMaleVoiceName(it.name) }
@@ -279,15 +378,29 @@ class HinataVoiceHelper(
             var score = 0
             val name = v.name.lowercase(Locale.ROOT)
             val lang = v.locale.language.lowercase(Locale.ROOT)
-            if (lang == "hi") score += 250
-            if (v.locale.country.equals("IN", true)) score += 60
-            when {
-                name.contains("hi-in-x-hia") || name.contains("hia") -> score += 600
-                name.contains("hi-in-x-hie") || name.contains("hie") -> score += 560
-                name.contains("hi-in-x-cfn") || name.contains("cfn") -> score += 520
-                name.contains("en-in-x-ena") || name.contains("ena") -> score += 480
-                name.contains("en-in-x-enc") || name.contains("enc") -> score += 450
-                name.contains("en-in-x-ahp") || name.contains("ahp") -> score += 430
+            if (preferEnglishIndia) {
+                if (lang == "en" && v.locale.country.equals("IN", true)) score += 320
+                else if (lang == "en") score += 160
+                else if (lang == "hi") score += 120
+                when {
+                    name.contains("en-in-x-ena") || name.contains("ena") -> score += 600
+                    name.contains("en-in-x-enc") || name.contains("enc") -> score += 560
+                    name.contains("en-in-x-ahp") || name.contains("ahp") -> score += 520
+                    name.contains("hi-in-x-hia") || name.contains("hia") -> score += 440
+                    name.contains("hi-in-x-hie") || name.contains("hie") -> score += 410
+                    name.contains("hi-in-x-cfn") || name.contains("cfn") -> score += 380
+                }
+            } else {
+                if (lang == "hi") score += 280
+                if (v.locale.country.equals("IN", true)) score += 70
+                when {
+                    name.contains("hi-in-x-hia") || name.contains("hia") -> score += 600
+                    name.contains("hi-in-x-hie") || name.contains("hie") -> score += 560
+                    name.contains("hi-in-x-cfn") || name.contains("cfn") -> score += 520
+                    name.contains("en-in-x-ena") || name.contains("ena") -> score += 460
+                    name.contains("en-in-x-enc") || name.contains("enc") -> score += 430
+                    name.contains("en-in-x-ahp") || name.contains("ahp") -> score += 400
+                }
             }
             val hasFemaleCue = name.contains("female") || name.contains("woman") ||
                 name.contains("swara") || name.contains("heera") ||
@@ -299,7 +412,7 @@ class HinataVoiceHelper(
             score
         }
         ranked.firstOrNull()?.let { best ->
-            cachedSelectedVoice = best
+            if (preferEnglishIndia) cachedEnInFemaleVoice = best else cachedHindiFemaleVoice = best
             try { tts?.voice = best } catch (_: Exception) {}
         }
     }
@@ -365,20 +478,36 @@ class HinataVoiceHelper(
             .orEmpty().ifEmpty { "21m00Tcm4TlvDq8ikWAM" }
 
         val sid = sessionCounter.incrementAndGet()
+        activePlaybackSid.set(sid)
+        mainHandler.post { cancelWordGlowTimers() }
         // Supports long 8-10 minute explanations without cutting off!
         val fullText = clean.take(6500)
+        val totalAllWords = extractWordSpans(fullText).size.coerceAtLeast(1)
         if (voiceMode == "device") {
-            speakViaAndroidTts(fullText, sid)
+            speakViaAndroidTts(fullText, sid, 0, totalAllWords)
             return
         }
         if (elevenKey.isEmpty() && geminiKey.isNotEmpty() && isCloudTtsCoolingDown(context, geminiKey)) {
-            speakViaAndroidTts(fullText, sid)
+            speakViaAndroidTts(fullText, sid, 0, totalAllWords)
             return
         }
-        val chunks = splitIntoSpeechChunks(fullText, 420)
-        if (chunks.isEmpty()) return
+        val chunks = splitIntoSpeechChunks(fullText, 150)
+        if (chunks.isEmpty()) {
+            notifyPlaybackFinishedIfCurrent(sid)
+            return
+        }
+        val chunkWordOffsets = IntArray(chunks.size)
+        var runningWords = 0
+        for (i in chunks.indices) {
+            chunkWordOffsets[i] = runningWords
+            runningWords += extractWordSpans(chunks[i]).size
+        }
+        val computedTotalWords = runningWords.coerceAtLeast(totalAllWords)
 
-        val prefetched = ConcurrentHashMap<Int, File>()
+        val deferredChunks = ConcurrentHashMap<Int, CompletableDeferred<File?>>()
+        for (i in chunks.indices) {
+            deferredChunks[i] = CompletableDeferred()
+        }
 
         scope.launch {
             reportStatus(if (elevenKey.isNotEmpty()) "Loading Studio voice..." else "Loading Aoede voice...")
@@ -389,24 +518,30 @@ class HinataVoiceHelper(
                 elevenVoiceId = elevenVoiceId,
                 sid = sid
             )
-            if (sessionCounter.get() != sid) return@launch
+            deferredChunks[0]?.complete(firstFile)
+            if (sessionCounter.get() != sid) {
+                for (i in 1 until chunks.size) deferredChunks[i]?.complete(null)
+                return@launch
+            }
 
             if (firstFile != null) {
-                prefetched[0] = firstFile
-                // Pre-fetch remaining chunks sequentially in background while audio plays!
+                // Parallel pipeline prefetch (2 concurrent workers) for Sentence #2..#N while Sentence #1 plays immediately!
                 if (chunks.size > 1) {
-                    scope.launch {
-                        for (idx in 1 until chunks.size) {
-                            if (sessionCounter.get() != sid) break
-                            val f = synthesizeChunkToFile(
-                                chunkText = chunks[idx],
-                                geminiKey = geminiKey,
-                                elevenKey = elevenKey,
-                                elevenVoiceId = elevenVoiceId,
-                                sid = sid
-                            )
-                            if (f != null && sessionCounter.get() == sid) {
-                                prefetched[idx] = f
+                    val nextIdx = AtomicInteger(1)
+                    val workers = minOf(2, chunks.size - 1)
+                    repeat(workers) {
+                        scope.launch {
+                            while (sessionCounter.get() == sid) {
+                                val idx = nextIdx.getAndIncrement()
+                                if (idx >= chunks.size) break
+                                val f = synthesizeChunkToFile(
+                                    chunkText = chunks[idx],
+                                    geminiKey = geminiKey,
+                                    elevenKey = elevenKey,
+                                    elevenVoiceId = elevenVoiceId,
+                                    sid = sid
+                                )
+                                deferredChunks[idx]?.complete(if (sessionCounter.get() == sid) f else null)
                             }
                         }
                     }
@@ -414,15 +549,18 @@ class HinataVoiceHelper(
                 playChunkAt(
                     index = 0,
                     chunks = chunks,
-                    prefetched = prefetched,
+                    chunkWordOffsets = chunkWordOffsets,
+                    totalWords = computedTotalWords,
+                    prefetched = deferredChunks,
                     geminiKey = geminiKey,
                     elevenKey = elevenKey,
                     elevenVoiceId = elevenVoiceId,
                     sid = sid
                 )
             } else {
-                // Guaranteed on-device fallback so Hinata is never silent
-                speakViaAndroidTts(fullText, sid)
+                for (i in 1 until chunks.size) deferredChunks[i]?.complete(null)
+                // Guaranteed on-device script-aware female fallback so Hinata is never silent
+                speakViaAndroidTts(fullText, sid, 0, computedTotalWords)
             }
         }
     }
@@ -430,14 +568,25 @@ class HinataVoiceHelper(
     private fun playChunkAt(
         index: Int,
         chunks: List<String>,
-        prefetched: ConcurrentHashMap<Int, File>,
+        chunkWordOffsets: IntArray,
+        totalWords: Int,
+        prefetched: ConcurrentHashMap<Int, CompletableDeferred<File?>>,
         geminiKey: String,
         elevenKey: String,
         elevenVoiceId: String,
         sid: Int
     ) {
-        if (sessionCounter.get() != sid || index >= chunks.size) return
-        val ready = prefetched[index]
+        if (sessionCounter.get() != sid || index >= chunks.size) {
+            if (sessionCounter.get() == sid && index >= chunks.size) {
+                notifyPlaybackFinishedIfCurrent(sid)
+            }
+            return
+        }
+        val def = prefetched[index]
+        val ready = if (def != null && def.isCompleted) {
+            try { def.getCompleted() } catch (_: Exception) { null }
+        } else null
+        val curOffset = if (index in chunkWordOffsets.indices) chunkWordOffsets[index] else 0
         if (ready != null && ready.exists() && ready.length() > 100) {
             val label = if (chunks.size > 1) "Speaking (${index + 1}/${chunks.size})..." else "Speaking (Aoede)..."
             playAudioFile(
@@ -445,22 +594,26 @@ class HinataVoiceHelper(
                 sid = sid,
                 label = label,
                 fallbackText = chunks[index],
+                wordOffset = curOffset,
+                totalWords = totalWords,
                 onFinished = {
-                    if (sessionCounter.get() == sid && index + 1 < chunks.size) {
-                        playChunkAt(index + 1, chunks, prefetched, geminiKey, elevenKey, elevenVoiceId, sid)
+                    if (sessionCounter.get() == sid) {
+                        if (index + 1 < chunks.size) {
+                            playChunkAt(index + 1, chunks, chunkWordOffsets, totalWords, prefetched, geminiKey, elevenKey, elevenVoiceId, sid)
+                        } else {
+                            notifyPlaybackFinishedIfCurrent(sid)
+                        }
                     }
                 }
             )
         } else {
-            // Wait / synthesize on IO thread if background pre-fetch hasn't finished yet
+            // Await parallel prefetch cleanly on IO coroutine, with local synthesis safety net
             scope.launch {
-                var waited = 0
-                while (sessionCounter.get() == sid && prefetched[index] == null && waited < 40) {
-                    delay(150L)
-                    waited++
-                }
+                val waitedFile = if (def != null) {
+                    withTimeoutOrNull(7500L) { def.await() }
+                } else null
                 if (sessionCounter.get() != sid) return@launch
-                val f = prefetched[index] ?: synthesizeChunkToFile(
+                val f = waitedFile ?: synthesizeChunkToFile(
                     chunkText = chunks[index],
                     geminiKey = geminiKey,
                     elevenKey = elevenKey,
@@ -469,16 +622,33 @@ class HinataVoiceHelper(
                 )
                 if (sessionCounter.get() != sid) return@launch
                 if (f != null && f.exists() && f.length() > 100) {
-                    prefetched[index] = f
-                    playChunkAt(index, chunks, prefetched, geminiKey, elevenKey, elevenVoiceId, sid)
+                    prefetched[index]?.complete(f)
+                    val label = if (chunks.size > 1) "Speaking (${index + 1}/${chunks.size})..." else "Speaking (Aoede)..."
+                    playAudioFile(
+                        file = f,
+                        sid = sid,
+                        label = label,
+                        fallbackText = chunks[index],
+                        wordOffset = curOffset,
+                        totalWords = totalWords,
+                        onFinished = {
+                            if (sessionCounter.get() == sid) {
+                                if (index + 1 < chunks.size) {
+                                    playChunkAt(index + 1, chunks, chunkWordOffsets, totalWords, prefetched, geminiKey, elevenKey, elevenVoiceId, sid)
+                                } else {
+                                    notifyPlaybackFinishedIfCurrent(sid)
+                                }
+                            }
+                        }
+                    )
                 } else {
-                    speakViaAndroidTts(chunks.subList(index, chunks.size).joinToString(" "), sid)
+                    speakViaAndroidTts(chunks.subList(index, chunks.size).joinToString(" "), sid, curOffset, totalWords)
                 }
             }
         }
     }
 
-    private fun synthesizeChunkToFile(
+    private suspend fun synthesizeChunkToFile(
         chunkText: String,
         geminiKey: String,
         elevenKey: String,
@@ -582,32 +752,51 @@ class HinataVoiceHelper(
         }
     }
 
-    private fun speakViaAndroidTts(text: String, sid: Int) {
-        if (!ttsReady) return
+    private fun speakViaAndroidTts(text: String, sid: Int, baseWordOffset: Int = 0, totalWordsHint: Int = 0) {
+        if (!ttsReady) {
+            notifyPlaybackFinishedIfCurrent(sid)
+            return
+        }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(1.00f, 1.12f)
         val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.95f, 1.05f)
+        val spokenText = text.take(3500)
+        val useEnIn = !containsDevanagari(spokenText)
+        val spans = extractWordSpans(spokenText)
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
+                cancelWordGlowTimers()
                 mediaPlayer?.stop()
                 mediaPlayer?.release()
                 mediaPlayer = null
                 if (!requestSpeechAudioFocus()) {
                     reportStatus("AudioFocus blocked (active call)")
+                    notifyPlaybackFinishedIfCurrent(sid)
                     return@post
                 }
                 val curVoice = tts?.voice
                 if (curVoice == null || isMaleVoiceName(curVoice.name)) {
-                    cachedSelectedVoice = null
+                    cachedHindiFemaleVoice = null
+                    cachedEnInFemaleVoice = null
                 }
-                selectBestFemaleVoice()
+                selectBestFemaleVoice(preferEnglishIndia = useEnIn)
                 tts?.setSpeechRate(savedRate)
                 tts?.setPitch(savedPitch)
-                tts?.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
+                currentAndroidTtsText = spokenText
+                currentAndroidTtsSid = sid
+                currentAndroidTtsBaseWordOffset = baseWordOffset
+                currentAndroidTtsTotalWords = maxOf(totalWordsHint, baseWordOffset + spans.size).coerceAtLeast(1)
+                currentAndroidTtsWordStarts = spans.map { it.first }
+                currentAndroidTtsWordTokens = spans.map { it.third }
+                if (spans.isNotEmpty()) {
+                    emitWordProgress(baseWordOffset, currentAndroidTtsTotalWords, spans[0].third, false)
+                }
+                tts?.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
                 reportStatus("Speaking...")
             } catch (_: Exception) {
                 abandonSpeechAudioFocus()
+                notifyPlaybackFinishedIfCurrent(sid)
             }
         }
     }
@@ -678,7 +867,7 @@ class HinataVoiceHelper(
         }
     }
 
-    private fun fetchGeminiTtsFile(
+    private suspend fun fetchGeminiTtsFile(
         apiKey: String,
         voiceName: String,
         text: String,
@@ -701,111 +890,131 @@ class HinataVoiceHelper(
 
         for (modelId in ttsModels) {
             if (sessionCounter.get() != sid || isCloudTtsCoolingDown(context, apiKey)) return null
-            try {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$encodedKey"
-                val bodyJson = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray().put(JSONObject().apply {
-                            put("text", text)
-                        }))
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$encodedKey"
+            val bodyJson = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().apply {
+                        put("text", text)
                     }))
-                    put("generationConfig", JSONObject().apply {
-                        put("responseModalities", JSONArray().put("AUDIO"))
-                        put("speechConfig", JSONObject().apply {
-                            put("voiceConfig", JSONObject().apply {
-                                put("prebuiltVoiceConfig", JSONObject().apply {
-                                    put("voiceName", lockedFemaleVoice)
-                                })
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("responseModalities", JSONArray().put("AUDIO"))
+                    put("speechConfig", JSONObject().apply {
+                        put("voiceConfig", JSONObject().apply {
+                            put("prebuiltVoiceConfig", JSONObject().apply {
+                                put("voiceName", lockedFemaleVoice)
                             })
                         })
                     })
-                }.toString()
+                })
+            }.toString()
 
-                val request = Request.Builder()
-                    .url(url)
-                    .post(bodyJson.toRequestBody(jsonMedia))
-                    .build()
+            var attempt = 0
+            while (attempt < 2) {
+                if (sessionCounter.get() != sid || isCloudTtsCoolingDown(context, apiKey)) return null
+                var shouldRetryTransient = false
+                try {
+                    val request = Request.Builder()
+                        .url(url)
+                        .post(bodyJson.toRequestBody(jsonMedia))
+                        .build()
 
-                var code = 0
-                val respStr = httpClient.newCall(request).execute().use { resp ->
-                    code = resp.code
-                    if (!resp.isSuccessful) return@use null
-                    resp.body?.string()
-                }
-
-                if (respStr == null) {
-                    if (code == 429) {
-                        tripCloudTtsCooldown(context, apiKey, modelId, code)
-                        return null
+                    var code = 0
+                    val respStr = httpClient.newCall(request).execute().use { resp ->
+                        code = resp.code
+                        if (!resp.isSuccessful) return@use null
+                        resp.body?.string()
                     }
-                    if (code == 404 || code == 410) {
-                        unavailableTtsModels.add(modelId)
-                        continue
-                    }
-                    if (code == 401 || code == 403) {
-                        HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS auth failed")
-                        return null
-                    }
-                    if (code != 0) {
-                        HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS failed")
-                    }
-                    continue
-                }
 
-                    if (sessionCounter.get() != sid) return null
-
-                    val json = JSONObject(respStr)
-                    val candidates = json.optJSONArray("candidates") ?: continue
-                    if (candidates.length() == 0) continue
-                    val parts = candidates.getJSONObject(0)
-                        .optJSONObject("content")
-                        ?.optJSONArray("parts") ?: continue
-
-                    var inlineData: JSONObject? = null
-                    for (i in 0 until parts.length()) {
-                        val p = parts.getJSONObject(i)
-                        val idata = p.optJSONObject("inlineData")
-                        if (idata != null && idata.optString("data", "").isNotBlank()) {
-                            inlineData = idata
+                    if (respStr == null) {
+                        if (code == 429) {
+                            tripCloudTtsCooldown(context, apiKey, modelId, code)
+                            return null
+                        }
+                        if (code == 404 || code == 410) {
+                            unavailableTtsModels.add(modelId)
                             break
                         }
+                        if (code == 401 || code == 403) {
+                            HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS auth failed")
+                            return null
+                        }
+                        val isTransient = code == 408 || code in 500..504
+                        if (isTransient && attempt == 0) {
+                            shouldRetryTransient = true
+                        } else {
+                            if (code != 0) {
+                                HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS failed")
+                            }
+                            break
+                        }
+                    } else {
+                        if (sessionCounter.get() != sid) return null
+
+                        val json = JSONObject(respStr)
+                        val candidates = json.optJSONArray("candidates")
+                        if (candidates == null || candidates.length() == 0) break
+                        val parts = candidates.getJSONObject(0)
+                            .optJSONObject("content")
+                            ?.optJSONArray("parts") ?: break
+
+                        var inlineData: JSONObject? = null
+                        for (i in 0 until parts.length()) {
+                            val p = parts.getJSONObject(i)
+                            val idata = p.optJSONObject("inlineData")
+                            if (idata != null && idata.optString("data", "").isNotBlank()) {
+                                inlineData = idata
+                                break
+                            }
+                        }
+                        if (inlineData == null) break
+
+                        val b64 = inlineData.optString("data", "")
+                        val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
+                        val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                        if (rawBytes.isEmpty()) break
+
+                        trimCache()
+
+                        return when {
+                            mime.contains("mp3") || mime.contains("mpeg") -> {
+                                File(cacheDir, "$cacheKey.mp3").also { f ->
+                                    FileOutputStream(f).use { it.write(rawBytes) }
+                                }
+                            }
+                            mime.contains("ogg") || mime.contains("opus") -> {
+                                File(cacheDir, "$cacheKey.ogg").also { f ->
+                                    FileOutputStream(f).use { it.write(rawBytes) }
+                                }
+                            }
+                            mime.contains("wav") -> {
+                                File(cacheDir, "$cacheKey.wav").also { f ->
+                                    FileOutputStream(f).use { it.write(rawBytes) }
+                                }
+                            }
+                            else -> {
+                                val rateMatch = SAMPLE_RATE_RX.find(mime)
+                                val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
+                                File(cacheDir, "$cacheKey.wav").also { f ->
+                                    writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
+                                }
+                            }
+                        }
                     }
-                    if (inlineData == null) break
-
-                    val b64 = inlineData.optString("data", "")
-                    val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
-                    val rawBytes = Base64.decode(b64, Base64.DEFAULT)
-                    if (rawBytes.isEmpty()) break
-
-                    trimCache()
-
-                    return when {
-                        mime.contains("mp3") || mime.contains("mpeg") -> {
-                            File(cacheDir, "$cacheKey.mp3").also { f ->
-                                FileOutputStream(f).use { it.write(rawBytes) }
-                            }
-                        }
-                        mime.contains("ogg") || mime.contains("opus") -> {
-                            File(cacheDir, "$cacheKey.ogg").also { f ->
-                                FileOutputStream(f).use { it.write(rawBytes) }
-                            }
-                        }
-                        mime.contains("wav") -> {
-                            File(cacheDir, "$cacheKey.wav").also { f ->
-                                FileOutputStream(f).use { it.write(rawBytes) }
-                            }
-                        }
-                        else -> {
-                            val rateMatch = SAMPLE_RATE_RX.find(mime)
-                            val sampleRate = rateMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
-                            File(cacheDir, "$cacheKey.wav").also { f ->
-                                writeWavFile(f, rawBytes, sampleRate = sampleRate, channels = 1, bitsPerSample = 16)
-                            }
-                        }
+                } catch (_: Exception) {
+                    if (attempt == 0) {
+                        shouldRetryTransient = true
+                    } else {
+                        break
                     }
-            } catch (_: Exception) {
-                continue
+                }
+                if (shouldRetryTransient && attempt == 0) {
+                    attempt++
+                    delay(400L)
+                } else {
+                    break
+                }
             }
         }
         return null
@@ -907,11 +1116,14 @@ class HinataVoiceHelper(
         sid: Int,
         label: String,
         fallbackText: String = "",
+        wordOffset: Int = 0,
+        totalWords: Int = 0,
         onFinished: (() -> Unit)? = null
     ) {
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
             try {
+                cancelWordGlowTimers()
                 tts?.stop()
                 mediaPlayer?.release()
                 mediaPlayer = MediaPlayer().apply {
@@ -924,17 +1136,21 @@ class HinataVoiceHelper(
                     setDataSource(file.absolutePath)
                     setVolume(1.0f, 1.0f)
                     setOnCompletionListener { mp ->
+                        cancelWordGlowTimers()
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
                         abandonSpeechAudioFocus()
                         onFinished?.invoke()
                     }
                     setOnErrorListener { mp, _, _ ->
+                        cancelWordGlowTimers()
                         try { mp.release() } catch (_: Exception) {}
                         if (mediaPlayer === mp) mediaPlayer = null
                         abandonSpeechAudioFocus()
                         if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
-                            speakViaAndroidTts(fallbackText, sid)
+                            speakViaAndroidTts(fallbackText, sid, wordOffset, totalWords)
+                        } else {
+                            notifyPlaybackFinishedIfCurrent(sid)
                         }
                         true
                     }
@@ -949,6 +1165,7 @@ class HinataVoiceHelper(
                                 try { mp.release() } catch (_: Exception) {}
                                 if (mediaPlayer === mp) mediaPlayer = null
                                 reportStatus("AudioFocus blocked (active call)")
+                                notifyPlaybackFinishedIfCurrent(sid)
                                 return@setOnPreparedListener
                             }
                             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -957,24 +1174,65 @@ class HinataVoiceHelper(
                             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && kotlin.math.abs(relSpeed - 1.0f) >= 0.06f) {
                                 mp.playbackParams = mp.playbackParams.setSpeed(relSpeed)
                             }
+                            val rawDurMs = try { mp.duration.toLong().coerceAtLeast(360L) } catch (_: Exception) { 1200L }
+                            val effectiveDurMs = (rawDurMs / relSpeed).toLong().coerceAtLeast(300L)
                             mp.start()
+                            scheduleChunkWordTimers(fallbackText, wordOffset, totalWords, effectiveDurMs, sid)
                             reportStatus(label)
                         } catch (_: Exception) {
+                            cancelWordGlowTimers()
                             try { mp.release() } catch (_: Exception) {}
                             if (mediaPlayer === mp) mediaPlayer = null
                             abandonSpeechAudioFocus()
                             if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
-                                speakViaAndroidTts(fallbackText, sid)
+                                speakViaAndroidTts(fallbackText, sid, wordOffset, totalWords)
+                            } else {
+                                notifyPlaybackFinishedIfCurrent(sid)
                             }
                         }
                     }
                     prepareAsync()
                 }
             } catch (_: Exception) {
+                cancelWordGlowTimers()
                 if (fallbackText.isNotEmpty() && sessionCounter.get() == sid) {
-                    speakViaAndroidTts(fallbackText, sid)
+                    speakViaAndroidTts(fallbackText, sid, wordOffset, totalWords)
+                } else {
+                    notifyPlaybackFinishedIfCurrent(sid)
                 }
             }
+        }
+    }
+
+    private fun scheduleChunkWordTimers(chunkText: String, wordOffset: Int, totalWords: Int, durMs: Long, sid: Int) {
+        if (onWordProgress == null || chunkText.isBlank()) return
+        val spans = extractWordSpans(chunkText)
+        if (spans.isEmpty()) return
+        val effectiveTotal = maxOf(totalWords, wordOffset + spans.size).coerceAtLeast(1)
+        val weights = DoubleArray(spans.size)
+        var totalWeight = 0.0
+        for (i in spans.indices) {
+            val w = spans[i].third
+            var wt = w.length.coerceAtLeast(2).toDouble()
+            if (w.endsWith(",") || w.endsWith("-")) wt += 2.5
+            else if (w.endsWith(".") || w.endsWith("!") || w.endsWith("?") || w.endsWith("।")) wt += 4.5
+            weights[i] = wt
+            totalWeight += wt
+        }
+        val activeWindowMs = (durMs * 0.94).toLong().coerceAtLeast(240L)
+        var accum = 0.0
+        for (i in spans.indices) {
+            val delayMs = if (totalWeight > 0.0) ((accum / totalWeight) * activeWindowMs).toLong() else 0L
+            accum += weights[i]
+            val token = spans[i].third
+            val globalIdx = wordOffset + i
+            val r = Runnable {
+                if (activePlaybackSid.get() == sid && sessionCounter.get() == sid) {
+                    emitWordProgress(globalIdx, effectiveTotal, token, false)
+                }
+            }
+            activeWordRunnables.add(r)
+            mainHandler.postDelayed(r, delayMs)
         }
     }
 
@@ -1019,7 +1277,10 @@ class HinataVoiceHelper(
 
     fun stop() {
         sessionCounter.incrementAndGet()
+        activePlaybackSid.set(0)
         val stopWork = {
+            cancelWordGlowTimers()
+            emitWordProgress(-1, 0, "", true)
             try { tts?.stop() } catch (_: Exception) {}
             try {
                 mediaPlayer?.stop()

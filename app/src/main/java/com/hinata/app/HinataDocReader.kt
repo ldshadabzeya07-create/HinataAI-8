@@ -108,7 +108,7 @@ object HinataDocReader {
         }
     }
 
-    private fun queryDisplayName(context: Context, uri: Uri): String {
+    fun queryDisplayName(context: Context, uri: Uri): String {
         try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
@@ -130,7 +130,7 @@ object HinataDocReader {
         }
     }
 
-    private fun renderPdfPagesToBase64(context: Context, uri: Uri, maxPages: Int): List<String> {
+    fun renderPdfPagesToBase64(context: Context, uri: Uri, maxPages: Int): List<String> {
         val out = mutableListOf<String>()
         var pfd: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null

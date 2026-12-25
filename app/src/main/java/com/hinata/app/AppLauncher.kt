@@ -791,4 +791,148 @@ object AppLauncher {
             LaunchOutcome(ok = false, popupText = "Timer set nahi ho saka.")
         }
     }
+
+    /**
+     * Deep-Link Teleport: jumps directly to specific Android settings screens, WhatsApp contact chats,
+     * YouTube search, or Google Maps turn-by-turn navigation.
+     */
+    fun teleportTo(context: Context, target: String, arg: String = ""): LaunchOutcome {
+        val cleanArg = arg.trim()
+        return when (target.lowercase()) {
+            "battery" -> {
+                for (act in listOf("android.intent.action.POWER_USAGE_SUMMARY", Settings.ACTION_BATTERY_SAVER_SETTINGS, Settings.ACTION_SETTINGS)) {
+                    try {
+                        context.startActivity(Intent(act).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        return LaunchOutcome(ok = true, label = "Battery Settings", popupText = "Battery settings par teleport ho rahi hoon.", speakText = "Battery settings khol rahi hoon Boss.")
+                    } catch (_: Exception) {}
+                }
+                LaunchOutcome(ok = false, popupText = "Battery settings nahi khul saki.")
+            }
+            "storage" -> {
+                for (act in listOf(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, Settings.ACTION_MEMORY_CARD_SETTINGS, Settings.ACTION_SETTINGS)) {
+                    try {
+                        context.startActivity(Intent(act).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        return LaunchOutcome(ok = true, label = "Storage Settings", popupText = "Storage settings khol rahi hoon.", speakText = "Storage settings khol rahi hoon Boss.")
+                    } catch (_: Exception) {}
+                }
+                LaunchOutcome(ok = false, popupText = "Storage settings nahi khul saki.")
+            }
+            "app_info" -> {
+                val pkg = if (cleanArg.isNotEmpty() && !cleanArg.equals("hinata", ignoreCase = true) && !cleanArg.equals("current", ignoreCase = true)) {
+                    if (isPaymentOrBankingPackage(cleanArg)) {
+                        return LaunchOutcome(ok = false, popupTitle = "Hinata Safety", popupText = "Safety rule: Payment app settings khud kholein.", speakText = "Safety rule: Payment app settings aap khud kholein.")
+                    }
+                    findBestLaunchablePackage(context, cleanArg)?.first ?: context.packageName
+                } else {
+                    val fg = HinataAccessibilityService.getCurrentForegroundPackage()
+                    if (fg.isNotEmpty() && !isPaymentOrBankingPackage(fg)) fg else context.packageName
+                }
+                try {
+                    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(i)
+                    LaunchOutcome(ok = true, packageName = pkg, label = "App Info", popupText = "App Info par teleport ho rahi hoon ($pkg).", speakText = "App info settings khol di hain Boss.")
+                } catch (_: Exception) {
+                    LaunchOutcome(ok = false, popupText = "App Info nahi khul saka.")
+                }
+            }
+            "maps_nav" -> {
+                if (cleanArg.isEmpty()) {
+                    LaunchOutcome(ok = false, popupText = "Kahan navigate karna hai Boss?")
+                } else {
+                    try {
+                        val navUri = Uri.parse("google.navigation:q=" + Uri.encode(cleanArg))
+                        val i = Intent(Intent.ACTION_VIEW, navUri).apply {
+                            setPackage("com.google.android.apps.maps")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(i)
+                        LaunchOutcome(ok = true, packageName = "com.google.android.apps.maps", label = "Maps Navigation", popupText = "Maps navigation: $cleanArg", speakText = "$cleanArg ka Google Maps navigation shuru kar rahi hoon Boss.")
+                    } catch (_: Exception) {
+                        try {
+                            val webUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(cleanArg))
+                            context.startActivity(Intent(Intent.ACTION_VIEW, webUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            LaunchOutcome(ok = true, label = "Maps Navigation", popupText = "Maps route: $cleanArg", speakText = "$cleanArg ka route khol rahi hoon.")
+                        } catch (_: Exception) {
+                            LaunchOutcome(ok = false, popupText = "Google Maps navigation nahi khula.")
+                        }
+                    }
+                }
+            }
+            "whatsapp_chat" -> {
+                val digitsOnly = cleanArg.replace(Regex("[^0-9+]"), "")
+                val resolved = if (digitsOnly.length >= 7) {
+                    cleanArg to digitsOnly
+                } else {
+                    lookupContactPhone(context, cleanArg)
+                }
+                if (resolved == null) {
+                    val missingDetail = if (cleanArg.isEmpty()) "contact number nahi mila" else "$cleanArg contact nahi mila"
+                    tryLaunchFirstAvailable(context, listOf("com.whatsapp", "com.whatsapp.w4b"), "WhatsApp")?.let {
+                        return it.copy(
+                            popupText = "WhatsApp khol diya ($missingDetail).",
+                            speakText = "WhatsApp khol diya Sir, $missingDetail."
+                        )
+                    }
+                    LaunchOutcome(ok = false, popupText = "$cleanArg contact nahi mila.")
+                } else {
+                    val waDigits = normalizeWhatsappDigits(resolved.second)
+                    try {
+                        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).apply {
+                            setPackage("com.whatsapp")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(i)
+                        LaunchOutcome(ok = true, packageName = "com.whatsapp", label = "WhatsApp Chat", popupText = "WhatsApp chat: ${resolved.first}", speakText = "${resolved.first} ka WhatsApp chat khol rahi hoon Boss.")
+                    } catch (_: Exception) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            LaunchOutcome(ok = true, label = "WhatsApp Chat", popupText = "WhatsApp chat: ${resolved.first}", speakText = "${resolved.first} ka WhatsApp chat khol rahi hoon.")
+                        } catch (_: Exception) {
+                            LaunchOutcome(ok = false, popupText = "WhatsApp chat nahi khul saka.")
+                        }
+                    }
+                }
+            }
+            "yt_search" -> openYouTube(context, cleanArg)
+            else -> openSettings(context)
+        }
+    }
+
+    private fun normalizeWhatsappDigits(rawNum: String): String {
+        val digits = rawNum.filter { it.isDigit() }
+        return if (digits.length == 10 && digits[0] in '6'..'9') "91$digits" else digits
+    }
+
+    fun lookupContactPhone(context: Context, queryName: String): Pair<String, String>? {
+        val q = queryName.lowercase().trim()
+        if (q.isEmpty()) return null
+        return try {
+            val uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+            val proj = arrayOf(
+                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val cleanRx = Regex("[^0-9+]")
+            context.contentResolver.query(uri, proj, null, null, null)?.use { cursor ->
+                var bestName = ""
+                var bestNum = ""
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0)?.trim().orEmpty()
+                    val num = cursor.getString(1)?.replace(cleanRx, "")?.trim().orEmpty()
+                    if (name.isEmpty() || num.isEmpty()) continue
+                    val nl = name.lowercase()
+                    if (nl == q) return name to num
+                    if (bestNum.isEmpty() && nl.contains(q)) {
+                        bestName = name
+                        bestNum = num
+                    }
+                }
+                if (bestNum.isNotEmpty()) bestName to bestNum else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

@@ -36,6 +36,25 @@ sealed class ParsedCommand {
     object ToggleMediaPlayPause : ParsedCommand()
     object DailyFinanceBrief : ParsedCommand()
     object RunSelfAudit : ParsedCommand()
+    object GmailSmartTriage : ParsedCommand()
+    data class ReadNamedEmail(val query: String) : ParsedCommand()
+    data class ReadSocialOrWebArticle(val summarize: Boolean) : ParsedCommand()
+    data class CleanComposeReply(val rawMessage: String, val targetHint: String = "") : ParsedCommand()
+    data class SetCompanionMode(val enableWarmCompanion: Boolean) : ParsedCommand()
+    data class ClipboardVaultCommand(val action: String, val index: Int = 1) : ParsedCommand()
+    object UndoLastAction : ParsedCommand()
+    data class OfflineMathOrUnit(val expression: String) : ParsedCommand()
+    data class JarvisProtocol(val protocol: String) : ParsedCommand()
+    object JarvisStatusReport : ParsedCommand()
+    object JarvisScreenScan : ParsedCommand()
+    data class DeepLinkTeleport(val target: String, val arg: String = "") : ParsedCommand()
+    data class ExamCoachCommand(
+        val action: String,
+        val subject: String = "",
+        val detail: String = "",
+        val hour: Int = -1,
+        val minute: Int = -1
+    ) : ParsedCommand()
     data class RecallMemory(val query: String) : ParsedCommand()
     data class DeleteMemory(val keyword: String, val deleteAll: Boolean) : ParsedCommand()
     data class SaveMemory(val fact: String) : ParsedCommand()
@@ -69,6 +88,15 @@ sealed class ParsedCommand {
     data class OpenNamedApp(val displayName: String, val pkg: String) : ParsedCommand()
     object OpenSettings : ParsedCommand()
     data class OpenDynamicApp(val strippedName: String) : ParsedCommand()
+    object OpenNotifications : ParsedCommand()
+    object OpenQuickSettings : ParsedCommand()
+    data class YouTubeSeek(val forward: Boolean) : ParsedCommand()
+    data class YouTubeNextPrev(val next: Boolean) : ParsedCommand()
+    data class ClickByText(val label: String) : ParsedCommand()
+    data class AutoScrollReels(val enable: Boolean) : ParsedCommand()
+    data class FindAndReplaceText(val oldText: String, val newText: String) : ParsedCommand()
+    object DeleteLastWord : ParsedCommand()
+    data class CompoundCommands(val clauses: List<String>) : ParsedCommand()
     object NeedsAiRouter : ParsedCommand()
 }
 
@@ -171,6 +199,26 @@ object CommandParser {
     private val COMPOUND_NOTE_RX = Regex("(note|notes|notepad|journal|नोट|नोट्स|नोटपैड)", RegexOption.IGNORE_CASE)
     private val COMPOUND_MEM_RX = Regex("(yaad\\s+rakhna|memory|मेमोरी|याद\\s+रखना)", RegexOption.IGNORE_CASE)
     private val COMPOUND_WEATHER_RX = Regex("(mausam|weather|mood|मौसम|मूड)", RegexOption.IGNORE_CASE)
+    private val COMPOUND_SPLIT_RX = Regex("(?:\\s*,\\s*|\\s+(?:aur|phir|fir|uske\\s+baad|and|then|also|और|फिर|उसके\\s+बाद)\\s+)", RegexOption.IGNORE_CASE)
+    private val NO_SPLIT_DICTATION_RX = Regex("(?:\\b(?:type|likho|likh\\s+do|write|paste|reply|jawab)\\b|search\\s+box|chat\\s+box|message\\s+box|लिखो|लिख\\s+दो|रिप्लाई|जवाब)", RegexOption.IGNORE_CASE)
+    private val NO_SPLIT_MEMORY_RX = Regex("(?:yaad\\s+rakh(?:na|lo)|memory\\s+(?:mein|me)\\s+(?:save|daal)|save\\s+kar\\s*(?:lo|do)|note\\s+rakh|remember\\s+this|याद\\s+रख|मेमोरी\\s*(?:में|मे)\\s*सेव)", RegexOption.IGNORE_CASE)
+    private val NO_SPLIT_REMINDER_RX = Regex("(?:reminder|remind|yaad\\s*dila|रिमाइंडर|याद\\s*दिला)", RegexOption.IGNORE_CASE)
+    private val NO_SPLIT_FIND_REPLACE_RX = Regex("(?:ko\\s+hatak[ae]r|ki\\s+jagah|\\breplace\\b.*\\bwith\\b|हटाकर|की\\s+जगह)", RegexOption.IGNORE_CASE)
+    private val LEADING_WAKE_STRIP_RX = Regex("^(?:(?:hinata|heena|lucy|jarvis|mary|ld|hey|ok|please|plz|हिनाता|हीनता|लूसी|जार्विस)[\\s,:]+)+", RegexOption.IGNORE_CASE)
+
+    private val YT_SEEK_FWD_RX = Regex("(?:(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)\\s*(?:aage|forward|skip)|(?:aage|forward|fast\\s*forward)\\s*(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)?|aage\\s*badhao\\s*video|आगे\\s*(?:बढ़ाओ|स्किप))", RegexOption.IGNORE_CASE)
+    private val YT_SEEK_BWD_RX = Regex("(?:(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)\\s*(?:peeche|piche|back|rewind)|(?:peeche|piche|rewind|back)\\s*(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)|\\brewind\\b.*video|10\\s*सेकंड\\s*पीछे)", RegexOption.IGNORE_CASE)
+    private val YT_NEXT_VIDEO_RX = Regex("(?:next\\s+video|agla\\s+video|agli\\s+video|अगला\\s+वीडियो|नेक्स्ट\\s+वीडियो)", RegexOption.IGNORE_CASE)
+    private val YT_PREV_VIDEO_RX = Regex("(?:prev(?:ious)?\\s+video|pichh?la\\s+video|pichh?li\\s+video|पिछला\\s+वीडियो)", RegexOption.IGNORE_CASE)
+    private val AUTO_SCROLL_START_RX = Regex("(?:auto\\s*scroll\\s*(?:shuru|start|chalu|on)|ऑटो\\s*स्क्रॉल\\s*(?:शुरू|चालू|ऑन))", RegexOption.IGNORE_CASE)
+    private val AUTO_SCROLL_STOP_RX = Regex("(?:auto\\s*scroll\\s*(?:band|stop|off|roko)|ऑटो\\s*स्क्रॉल\\s*(?:बंद|रोको|ऑफ))", RegexOption.IGNORE_CASE)
+    private val OPEN_NOTIFS_RX = Regex("(?:notification(?:s|\\s*panel|\\s*shade)?\\s*(?:kholo|open|dikhao|neeche)|नोटिफिकेशन\\s*(?:पैनल\\s*)?(?:खोलो|दिखाओ))", RegexOption.IGNORE_CASE)
+    private val OPEN_QUICK_SETTINGS_RX = Regex("(?:quick\\s*settings?|control\\s*(?:panel|center)|क्विक\\s*सेटिंग्स?|कंट्रोल\\s*पैनल)\\s*(?:kholo|open|dikhao|खोलो)?", RegexOption.IGNORE_CASE)
+    private val CLICK_BY_TEXT_PAT_1 = Regex("^(?:(?:hinata|lucy|jarvis|ld|hey|please|जरा)\\s+)*(.+?)\\s+(?:pe|par|ko)\\s+(?:click|tap|dabao|प्रेस|क्लिक|टैप)(?:\\s+(?:karo|kar|do|करो|दो))?[.!?\\s]*$", RegexOption.IGNORE_CASE)
+    private val CLICK_BY_TEXT_PAT_2 = Regex("^(?:(?:hinata|lucy|jarvis|ld|hey|please|जरा)\\s+)*(?:click|tap|press|क्लिक|टैप)\\s+(?:on\\s+)?(.+?)(?:\\s+(?:pe|par|button|बटन|करो))?[.!?\\s]*$", RegexOption.IGNORE_CASE)
+    private val DELETE_LAST_WORD_RX = Regex("(?:pichh?la\\s+(?:shabd|word|lafz)\\s+(?:hatao|hatado|delete|mitao)|(?:last|aakhiri|akhiri)\\s+(?:word|shabd)\\s+(?:hatao|delete|remove)|delete\\s+last\\s+word|undo\\s+last\\s+word|पिछला\\s+शब्द\\s+(?:हटाओ|डिलीट)|आखिरी\\s+शब्द\\s+हटाओ)", RegexOption.IGNORE_CASE)
+    private val FIND_REPLACE_PAT_1 = Regex("^(?:(?:hinata|lucy|jarvis|ld|hey|please)\\s+)*(.+?)\\s+(?:ko\\s+hata\\s*k[ae]r|hata\\s*k[ae]r|ki\\s+jagah(?:\\s+par)?)\\s+(.+?)(?:\\s+(?:likho|likh\\s+do|type\\s+karo|kar\\s+do|daal\\s+do|रखो|लिखो))?[.!?\\s]*$", RegexOption.IGNORE_CASE)
+    private val FIND_REPLACE_PAT_2 = Regex("^(?:(?:hinata|lucy|jarvis|ld|hey|please)\\s+)*replace\\s+(.+?)\\s+with\\s+(.+?)[.!?\\s]*$", RegexOption.IGNORE_CASE)
 
     private val CAMERA_VISION_RX = Regex("(camera\\s*se\\s*dekho|camera\\s*open|camera\\s*on|smart\\s*lens|google\\s*lens|object\\s*scan|scan\\s*karo|ye\\s*kya\\s*hai|yeh\\s*kya\\s*hai|dekho\\s*ye\\s*kya\\s*hai|dekho\\s*yeh\\s*kya\\s*hai|samne\\s*kya\\s*hai|iska\\s*(color|colour|rang|brand|expiry)|expiry\\s*date|kaun\\s*sa\\s*(language|brand|bhasha)|ye\\s*kaun\\s*sa\\s*language|yeh\\s*kaun\\s*sa\\s*language|iske\\s*baare\\s*mein\\s*batao|read\\s*this|color\\s*batao|colour\\s*batao|qr\\s*check|कैमरा\\s*से\\s*देखो|कैमरा\\s*ओपन|कैमरा\\s*खोलो|ये\\s*क्या\\s*है|यह\\s*क्या\\s*है|देखो\\s*ये\\s*क्या\\s*है|देखो\\s*यह\\s*क्या\\s*है|सामने\\s*क्या\\s*है|इसका\\s*(कलर|ब्रांड|एक्सपायरी)|एक्सपायरी\\s*डेट|कौन\\s*सा\\s*(लैंग्वेज|ब्रांड|भाषा)|इसके\\s*बारे\\s*में\\s*बताओ|कलर\\s*बताओ|रंग\\s*बताओ|ऑब्जेक्ट\\s*बताओ)", RegexOption.IGNORE_CASE)
     private val CANCEL_SLEEP_TIMER_RX = Regex("((sleep|media|स्लीप|गाना)\\s*timer\\s*(cancel|band|stop|hat[ao]|remove|off|कैंसल|बंद|हटा)|(cancel|hat[ao]|remove)\\s*(sleep\\s*timer|timer|टाइमर)|timer\\s*(hat[ao]|cancel|कैंसल|हटा))", RegexOption.IGNORE_CASE)
@@ -225,14 +273,13 @@ object CommandParser {
     private val ALL_WORD_RX = Regex("(saari|saare|sab|sabhi|all|सारी|सारे|सभी|सब)", RegexOption.IGNORE_CASE)
     private val MEM_DEL_STRIP_EN_RX = Regex("(hinata|heena|meri|mere|mera|memory|memories|se|mein|me|wala|wali|hata\\s*do|hatao|delete|remove|clear|saaf\\s*karo|bhool\\s*jao|karo|do|please)", RegexOption.IGNORE_CASE)
     private val MEM_DEL_STRIP_HI_RX = Regex("(हीनता|हिनाता|मेरी|मेरे|मेरा|मेमोरी|से|में|वाला|वाली|हटा\\s*दो|डिलीट|साफ\\s*करो|भूल\\s*जाओ|करो|दो)")
-    private val MEM_RECALL_RX = Regex("(kya\\s+yaad\\s+hai|yaad\\s+hai\\s+kya|memories|मेरी\\s+मेमोरी|क्या\\s+याद\\s+है)", RegexOption.IGNORE_CASE)
+    private val MEM_RECALL_RX = Regex("(kya\\s+yaad\\s+hai|yaad\\s+hai\\s+(?:kya|tumhe|aapko)|tumhe\\s+mere\\s+baare\\s+(?:mein|me)\\s+kya\\s+yaad|mere\\s+baare\\s+(?:mein|me)\\s+kya\\s+yaad|tumko\\s+kya\\s+yaad|memories\\s*(?:dikhao|batao)|meri\\s+memory|mera\\s+(?:favorite|favourite|pasandida|naam|name|birthday|bday|janamdin|goal|dream|plan|city|color|colour|rang|food|khana|game|hobby|subject|school|college|best\\s*friend)\\s+(?:kya|kaun)\\s+hai|maine\\s+kya\\s+save\\s+kar|मेरी\\s+मेमोरी|क्या\\s+याद\\s+है|मेरे\\s+बारे\\s+में\\s+क्या\\s+याद|मेरा\\s+(?:फेवरेट|पसंदीदा|नाम|जन्मदिन|रंग)\\s+क्या\\s+है)", RegexOption.IGNORE_CASE)
     private val MEM_SEARCH_VERB_RX = Regex("(search|dhoondho|dhundho|batao|dikhao|check|सर्च|ढूंढो|बताओ|दिखाओ)", RegexOption.IGNORE_CASE)
-    private val MEM_RECALL_STRIP_EN_RX = Regex("(hinata|heena|mere\\s+baare\\s+mein|mere\\s+bare\\s+me|kya\\s+yaad\\s+hai|yaad\\s+hai\\s+kya|meri|mere|memory|memories|mein|me|se|ke\\s+baare|search|dhoondho|dhundho|batao|dikhao|check|please)", RegexOption.IGNORE_CASE)
-    private val MEM_RECALL_STRIP_HI_RX = Regex("(हीनता|हिनाता|मेरे\\s+बारे\\s+में|क्या\\s+याद\\s+है|मेरी|मेमोरी|में|से|सर्च|ढूंढो|बताओ|दिखाओ)")
-    private val MEM_SAVE_RX = Regex("(yaad\\s+rakhna|note\\s+rakhna|याद\\s+रखना)", RegexOption.IGNORE_CASE)
-    private val REMINDER_TIME_GUARD_RX = Regex("(reminder|baje|kal|parso|monday|tuesday|wednesday|thursday|friday|saturday|sunday|मिनट|घंटे|बजे)", RegexOption.IGNORE_CASE)
-    private val MEM_SAVE_STRIP_EN_RX = Regex("(hinata|heena|yaad\\s+rakhna|yaad\\s+rakh|ki|note\\s+rakhna)", RegexOption.IGNORE_CASE)
-    private val MEM_SAVE_STRIP_HI_RX = Regex("(हीनता|हिनाता|याद\\s+रखना|कि)")
+    private val MEM_RECALL_STRIP_EN_RX = Regex("(hinata|lucy|jarvis|heena|tumhe|tumko|aapko|mere\\s+baare\\s+mein|mere\\s+bare\\s+me|kya\\s+yaad\\s+hai|yaad\\s+hai\\s+kya|meri|mere|memory|memories|mein|me|se|ke\\s+baare|kya|kaun|hai|search|dhoondho|dhundho|batao|dikhao|check|please|mera)", RegexOption.IGNORE_CASE)
+    private val MEM_RECALL_STRIP_HI_RX = Regex("(हीनता|हिनाता|लूसी|तुम्हें|तुमको|आपको|मेरे\\s+बारे\\s+में|क्या\\s+याद\\s+है|मेरी|मेरा|मेमोरी|में|से|सर्च|ढूंढो|बताओ|दिखाओ|क्या|कौन|है)")
+    private val MEM_SAVE_RX = Regex("(memory\\s+(?:mein|me)\\s+(?:save|daal|rakh)|save\\s+kar\\s*(?:lo|do|lena)\\s*(?:ki)?|yaad\\s+rakh(?:na|lo|le)|note\\s+rakh(?:na|lo)|remember\\s+(?:this|that)|मेमोरी\\s*(?:में|मे)\\s*(?:सेव|डाल|रख)|सेव\\s*कर\\s*(?:लो|दो)|याद\\s*रख(?:ना|लो)?)", RegexOption.IGNORE_CASE)
+    private val REMINDER_TIME_GUARD_RX = Regex("(reminder|remind|yaad\\s*dila|baje|बजे|रिमाइंडर|याद\\s*दिला)", RegexOption.IGNORE_CASE)
+    private val MEM_SAVE_LEAD_STRIP_RX = Regex("^(?:(?:hinata|lucy|jarvis|ld|heena|hey|ok|please|tum|aap|apne|apni|meri|mere|is\\s+baat\\s+ko|yeh\\s+baat|ye\\s+baat|हिनाता|हीनता|लूसी|तुम|आप|अपने|अपनी)[\\s,:]+)*(?:memory\\s+(?:mein|me)\\s+)?(?:(?:save|daal|rakh)\\s*(?:kar\\s*(?:lo|do|lena|de)|lo|do)?|yaad\\s+rakh(?:na|lo|le)?|note\\s+rakh(?:na|lo)|remember(?:\\s+this|\\s+that)?|मेमोरी\\s*(?:में|मे)\\s*(?:सेव|डाल|रख)\\s*(?:कर\\s*(?:लो|दो))?|सेव\\s*कर\\s*(?:लो|दो)|याद\\s*रख(?:ना|लो)?)(?:\\s*(?:kar\\s*(?:lo|do)|ki|that|:|,|-|—|कि))?\\s*", RegexOption.IGNORE_CASE)
 
     private val NUM_WORD_RX = Regex("(number|no\\.?|नंबर|फ़ोन\\s*नंबर)", RegexOption.IGNORE_CASE)
     private val NUM_COPY_VERB_RX = Regex("(copy|batao|bata|nikalo|dikhao|कॉपी|बताओ|निकालो|दिखाओ)", RegexOption.IGNORE_CASE)
@@ -278,6 +325,33 @@ object CommandParser {
 
     private val WAKE_WORD_RX = Regex("(wake\\s*word|hands\\s*free|auto\\s*listen|बिना\\s*टैप|ऑटो\\s*सुन)", RegexOption.IGNORE_CASE)
     private val SELF_AUDIT_RX = Regex("(apna\\s*(?:system|khud)\\s*(?:scan|check|audit)|khud\\s*ko\\s*scan|\\b(?:self|system)\\s*audit\\b|full\\s*audit|apni\\s*khamiy?an?\\s*batao|diagnostic\\s*report|system\\s*khami|अपना\\s*सिस्टम\\s*(?:स्कैन|ऑडिट)|अपनी\\s*खामियां\\s*बताओ|सिस्टम\\s*ऑडिट)", RegexOption.IGNORE_CASE)
+    private val PROTOCOL_STUDY_RX = Regex("(?:\\bprotocol\\s+study\\b|\\bstudy\\s+protocol\\b|प्रोटोकॉल\\s*स्टडी|स्टडी\\s*प्रोटोकॉल)", RegexOption.IGNORE_CASE)
+    private val PROTOCOL_GAME_RX = Regex("(?:\\bprotocol\\s+gam(?:e|ing)\\b|\\bgam(?:e|ing)\\s+protocol\\b|प्रोटोकॉल\\s*गेम|गेम\\s*प्रोटोकॉल)", RegexOption.IGNORE_CASE)
+    private val PROTOCOL_SLEEP_RX = Regex("(?:\\bprotocol\\s+sleep\\b|\\bsleep\\s+protocol\\b|प्रोटोकॉल\\s*स्लीप|स्लीप\\s*प्रोटोकॉल)", RegexOption.IGNORE_CASE)
+    private val JARVIS_HUD_RX = Regex("(?:\\bstatus\\s+report\\b|\\btactical\\s+hud\\b|\\bjarvis\\s+(?:hud|status)\\b|system\\s+status\\s*(?:batao|dikhao|report)?|सिस्टम\\s*स्टेटस|स्टेटस\\s*रिपोर्ट)", RegexOption.IGNORE_CASE)
+    private val JARVIS_SCAN_RX = Regex("(?:(?:is\\s+)?screen\\s+(?:ko\\s+)?(?:scan|analyze)\\s*(?:karo|kijiye)?|\\bscan\\s+karo\\b|\\bjarvis\\s+scan\\b|स्क्रीन\\s*स्कैन\\s*करो|स्कैन\\s*करो)", RegexOption.IGNORE_CASE)
+    private val EXAM_MASTERED_RX = Regex("(?:100\\s*%\\s*(?:yaad|yad|master|complete)|mujhe\\s+(?:100\\s*%\\s*)?(?:yaad|yad)\\s+ho\\s+gaya|khud\\s+likh\\s+sakt[ae]|पक्का\\s+याद\\s+हो\\s+गया|खुद\\s+लिख\\s+सकता)", RegexOption.IGNORE_CASE)
+    private val EXAM_TODAY_REV_RX = Regex("(?:aaj\\s+ka\\s+(?:revision|study|exam)|revision\\s+shuru\\s+karo|आज\\s+का\\s+रिवीजन)", RegexOption.IGNORE_CASE)
+    private val EXAM_PROGRESS_RX = Regex("(?:exam\\s+(?:coach\\s+)?progress|revision\\s+progress|kitna\\s+(?:yaad|master)\\s+hua|एग्जाम\\s+प्रोग्रेस)", RegexOption.IGNORE_CASE)
+    private val EXAM_OPEN_RX = Regex("(?:exam\\s*coach\\s*(?:kholo|open|dikhao|chalu)?|pdf\\s*mastery\\s*coach|एग्जाम\\s*कोच)", RegexOption.IGNORE_CASE)
+    private val EXAM_ASK_NEXT_RX = Regex("(?:agla\\s+(?:question|sawal|sawāl)\\s*(?:pucho|batao|dikhao)?|next\\s+question\\s*(?:please|pucho)?|question\\s+pucho|अगला\\s*(?:सवाल|क्वेश्चन)\\s*पूछो)", RegexOption.IGNORE_CASE)
+    private val EXAM_SUBJ_HINT_RX = Regex("\\b(physics|chemistry|maths|mathematics|biology|english|hindi|science|history|geography|civics|economics|commerce|computer|फिजिक्स|केमिस्ट्री|मैथ्स|बायोलॉजी|इंग्लिश|हिंदी|साइंस)\\b", RegexOption.IGNORE_CASE)
+    private val EXAM_ROZ_SCHED_RX = Regex("\\b(?:roz|daily|har\\s+din|रोज|डेली)\\b.*\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:baje|am|pm|बजे)?", RegexOption.IGNORE_CASE)
+    private val TELEPORT_BAT_RX = Regex("(?:battery\\s+(?:usage\\s+|settings\\s+)?(?:kholo|open|pe\\s+jao|teleport)|बैटरी\\s*सेटिंग)", RegexOption.IGNORE_CASE)
+    private val TELEPORT_STR_RX = Regex("(?:(?:internal\\s+|phone\\s+)?storage\\s+(?:settings\\s+)?(?:kholo|open|pe\\s+jao|teleport)|स्टोरेज\\s*सेटिंग)", RegexOption.IGNORE_CASE)
+    private val TELEPORT_APPINFO_RX = Regex("(?:app\\s+info\\s*(?:kholo|open|pe\\s+jao)?|app\\s+details\\s*(?:kholo|open)?)", RegexOption.IGNORE_CASE)
+    private val TELEPORT_WA_CHAT_RX = Regex("(?:whatsapp\\s+(?:par|pe|mein)?\\s*(?:chat|msg)\\s*(?:kholo|open)?|(.+?)\\s+(?:ka|ki)\\s+whatsapp\\s+chat\\s*(?:kholo|open)?)", RegexOption.IGNORE_CASE)
+    private val TELEPORT_MAPS_NAV_RX = Regex("(?:(?:google\\s+maps\\s+)?navigation\\s+(?:to\\s+|for\\s+)?(.+)|(.+?)\\s+(?:ka|ke\\s+liye)\\s+(?:rasta|navigation)\\s*(?:chalu|shuru|lagao|dikhao|batao)|navigate\\s+to\\s+(.+))", RegexOption.IGNORE_CASE)
+    private val UNDO_LAST_RX = Regex("(?:pichh?la\\s+(?:kaam|action)\\s*(?:wapas|undo)\\s*(?:karo|kijiye)?|\\bundo\\s*(?:karo|kijiye|please)?\\b|\\blast\\s+action\\s*(?:wapas|undo)|पिछला\\s*(?:काम|एक्शन)\\s*वापस|अंडू\\s*करो)", RegexOption.IGNORE_CASE)
+    private val COMPANION_ON_RX = Regex("(?:(?:warm\\s+)?companion\\s*mode\\s*(?:on|chalu|start|activate)|girlfriend\\s*mode\\s*(?:on|chalu|start|activate)|कंपैनियन\\s*मोड\\s*(?:ऑन|चालू)|गर्लफ्रेंड\\s*मोड\\s*(?:ऑन|चालू))", RegexOption.IGNORE_CASE)
+    private val COMPANION_OFF_RX = Regex("(?:jarvis\\s*(?:pro)?\\s*mode\\s*(?:on|chalu|start|activate)|(?:warm\\s+)?companion\\s*mode\\s*(?:off|band)|girlfriend\\s*mode\\s*(?:off|band)|जार्विस\\s*प्रो\\s*मोड|कंपैनियन\\s*मोड\\s*(?:ऑफ|बंद))", RegexOption.IGNORE_CASE)
+    private val CLIPBOARD_SHOW_RX = Regex("(?:clipboard\\s*(?:dikhao|show|list|batao|vault)|क्लिपबोर्ड\\s*(?:दिखाओ|बताओ))", RegexOption.IGNORE_CASE)
+    private val CLIPBOARD_LAST_RX = Regex("(?:pichh?la\\s+copy\\s+(?:kya\\s+tha|batao|dikhao)|last\\s+copied\\s*(?:kya|text|batao)?|पिछला\\s*कॉपी\\s*क्या\\s*था)", RegexOption.IGNORE_CASE)
+    private val CLIPBOARD_PASTE_NUM_RX = Regex("(?:clipboard\\s*(?:se|mein\\s*se)?\\s*(?:number|item|#)?\\s*(\\d{1,2})\\s*(?:paste|likho|type)?|paste\\s+clipboard\\s*(\\d{1,2}))", RegexOption.IGNORE_CASE)
+    private val GMAIL_TRIAGE_RX = Regex("(?:(?:mera\\s+)?(?:e?mail|gmail)\\s*(?:kholo|open|check)\\s*(?:karo|karke)?.*?(?:important|naya|new|unread|batao|summary)|naya\\s+e?mail\\s+check|important\\s+e?mail\\s+batao|gmail\\s*(?:inbox\\s*)?(?:check|triage|scan)|ईमेल\\s*(?:खोलो|चेक)\\s*.*?(?:इंपॉर्टेंट|जरूरी|नया))", RegexOption.IGNORE_CASE)
+    private val NAMED_EMAIL_RX = Regex("(.+?)\\s+(?:wala|wali|ka|ki|ke)\\s+(?:e?mail|gmail|mail)\\s*(?:kholo|open|padho|read|batao).*$", RegexOption.IGNORE_CASE)
+    private val SOCIAL_READ_RX = Regex("^(?:(?:hinata|lucy|jarvis|hey)[\\s,]+)*(?:(?:is|yeh|ye)\\s+(?:post|article|email|mail|page|tweet|news)\\s+(?:ko\\s+)?)?(?:isko\\s+|iska\\s+)?(?:padho|padh\\s*ke\\s*sunao|summary\\s+batao|summarize\\s*(?:it|this)?|read\\s+(?:this|it)|इसको\\s*पढ़ो|इसका\\s*समरी\\s*बताओ)$", RegexOption.IGNORE_CASE)
+    private val CLEAN_COMPOSE_RX = Regex("(?:reply\\s+box\\s+(?:kholo|open)|(?:is\\s+)?(?:email|mail|post|tweet|page)\\s+(?:mein|me|par|pe)\\s+(?:reply|comment)|(?:isme|is\\s+mein|is\\s+me)\\s+comment\\s+(?:likho|likh\\s+do|type)|(?:reply|comment)\\s+(?:likho|likh\\s+do|type\\s+karo)(?:\\s+ki|\\s+ke)?\\s+.+)", RegexOption.IGNORE_CASE)
     private val FINANCE_BRIEF_RX = Regex("((aaj\\s*ki|aaj\\s*ka|today'?s?|daily|morning|latest)?\\s*(finance|market|stock\\s*market|share\\s*market|business|economy|nifty|sensex)\\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\\s*news\\s*(batao|sunao|padho|dikhao|do)|आज\\s*(?:की|का)?\\s*(?:फाइनेंस|मार्केट|शेयर\\s*बाजार|बिजनेस)\\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))", RegexOption.IGNORE_CASE)
     private val TURN_OFF_RX = Regex("(off|band|stop|disable|बंद|ऑफ)", RegexOption.IGNORE_CASE)
 
@@ -385,6 +459,55 @@ object CommandParser {
         return 0
     }
 
+    private fun normalizeSubjectName(raw: String): String {
+        return when (raw.lowercase()) {
+            "फिजिक्स", "physics" -> "Physics"
+            "केमिस्ट्री", "chemistry" -> "Chemistry"
+            "मैथ्स", "maths", "mathematics" -> "Maths"
+            "बायोलॉजी", "biology" -> "Biology"
+            "इंग्लिश", "english" -> "English"
+            "हिंदी", "hindi" -> "Hindi"
+            "साइंस", "science" -> "Science"
+            "history" -> "History"
+            "geography" -> "Geography"
+            "economics" -> "Economics"
+            "computer" -> "Computer"
+            else -> raw.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+    }
+
+    private fun hasNoSplitProtectedIntent(raw: String): Boolean {
+        return NO_SPLIT_DICTATION_RX.containsMatchIn(raw) ||
+            NO_SPLIT_MEMORY_RX.containsMatchIn(raw) ||
+            NO_SPLIT_REMINDER_RX.containsMatchIn(raw) ||
+            NO_SPLIT_FIND_REPLACE_RX.containsMatchIn(raw) ||
+            CLEAN_COMPOSE_RX.containsMatchIn(raw) ||
+            GMAIL_TRIAGE_RX.containsMatchIn(raw) ||
+            NAMED_EMAIL_RX.containsMatchIn(raw) ||
+            EXAM_MASTERED_RX.containsMatchIn(raw) ||
+            CAMERA_VISION_RX.containsMatchIn(raw) ||
+            (EXPLICIT_SLEEP_LOCK_RX.containsMatchIn(raw) && LOCAL_MUSIC_KEYWORD_RX.containsMatchIn(raw)) ||
+            (NOTE_WORD_RX.containsMatchIn(raw) && NOTE_WRITE_VERB_RX.containsMatchIn(raw))
+    }
+
+    private fun trySplitCompoundClauses(raw: String, inGame: Boolean): List<String>? {
+        if (hasNoSplitProtectedIntent(raw)) return null
+        if (!COMPOUND_SPLIT_RX.containsMatchIn(raw)) return null
+        val parts = raw.split(COMPOUND_SPLIT_RX)
+            .map { it.replace(LEADING_WAKE_STRIP_RX, "").trim(' ', ',', '.', '!', '?') }
+            .filter { it.isNotEmpty() }
+        if (parts.size !in 2..3) return null
+        var actionable = 0
+        for (p in parts) {
+            if (p.length < 3) return null
+            val single = parseSingleClause(p, hasApiKey = false, inGame = inGame)
+            if (single !is ParsedCommand.NeedsAiRouter) {
+                actionable++
+            }
+        }
+        return if (actionable >= 2) parts else null
+    }
+
     fun parse(raw: String, hasApiKey: Boolean = false, inGame: Boolean = false): ParsedCommand {
         val normalizedRaw = normalizeHindiDigits(raw)
         val l = normalizedRaw.lowercase().trim()
@@ -392,6 +515,153 @@ object CommandParser {
         // Hard Safety Rule FIRST
         if (isPaymentCommand(l)) {
             return ParsedCommand.SafetyPaymentRefusal
+        }
+
+        // Check Find-and-Replace / Delete Last Word BEFORE compound split or single parse
+        if (DELETE_LAST_WORD_RX.containsMatchIn(l)) {
+            return ParsedCommand.DeleteLastWord
+        }
+        val frMatch = FIND_REPLACE_PAT_1.find(normalizedRaw) ?: FIND_REPLACE_PAT_2.find(normalizedRaw)
+        if (frMatch != null) {
+            val oldT = frMatch.groupValues[1].trim('"', '\'', ' ', ',', ':')
+            val newT = frMatch.groupValues[2].trim('"', '\'', ' ', ',', ':')
+            if (oldT.isNotEmpty() && newT.isNotEmpty()) {
+                return ParsedCommand.FindAndReplaceText(oldT, newT)
+            }
+        }
+
+        // Multi-task compound commands (2-3 direct sequential actions, strictly guarded against dictation/memory/reminder)
+        trySplitCompoundClauses(normalizedRaw, inGame)?.let { clauses ->
+            return ParsedCommand.CompoundCommands(clauses)
+        }
+
+        return parseSingleClause(normalizedRaw, hasApiKey, inGame)
+    }
+
+    private fun parseSingleClause(raw: String, hasApiKey: Boolean = false, inGame: Boolean = false): ParsedCommand {
+        val normalizedRaw = normalizeHindiDigits(raw)
+        val l = normalizedRaw.lowercase().trim()
+
+        // Hard Safety Rule FIRST
+        if (isPaymentCommand(l)) {
+            return ParsedCommand.SafetyPaymentRefusal
+        }
+
+        // Instant Undo
+        if (UNDO_LAST_RX.containsMatchIn(l)) {
+            return ParsedCommand.UndoLastAction
+        }
+
+        // Warm Companion vs Jarvis Pro Mode toggle
+        if (COMPANION_ON_RX.containsMatchIn(l)) {
+            return ParsedCommand.SetCompanionMode(true)
+        }
+        if (COMPANION_OFF_RX.containsMatchIn(l)) {
+            return ParsedCommand.SetCompanionMode(false)
+        }
+
+        // Smart Clipboard Vault
+        val pasteNumM = CLIPBOARD_PASTE_NUM_RX.find(l)
+        if (pasteNumM != null) {
+            val idx = (pasteNumM.groupValues[1].ifEmpty { pasteNumM.groupValues[2] }).toIntOrNull() ?: 1
+            return ParsedCommand.ClipboardVaultCommand("paste", idx.coerceIn(1, 10))
+        }
+        if (CLIPBOARD_LAST_RX.containsMatchIn(l)) {
+            return ParsedCommand.ClipboardVaultCommand("last", 1)
+        }
+        if (CLIPBOARD_SHOW_RX.containsMatchIn(l)) {
+            return ParsedCommand.ClipboardVaultCommand("list", 1)
+        }
+
+        // Zero-Command Clean Reply Composer ("reply box kholo aur likho ki ...", "is email mein reply likho ki ...", "isme comment likho ki ...")
+        if (CLEAN_COMPOSE_RX.containsMatchIn(l)) {
+            val hint = when {
+                l.contains("comment") -> "comment"
+                l.contains("email") || l.contains("mail") -> "email"
+                else -> "reply"
+            }
+            return ParsedCommand.CleanComposeReply(normalizedRaw, hint)
+        }
+
+        // Smart Gmail Triage, Named Email Open/Read & Social Article Reader
+        if (GMAIL_TRIAGE_RX.containsMatchIn(l)) {
+            return ParsedCommand.GmailSmartTriage
+        }
+        val namedMailMatch = NAMED_EMAIL_RX.find(normalizedRaw)
+        if (namedMailMatch != null) {
+            val q = namedMailMatch.groupValues[1]
+                .replace(LEADING_WAKE_STRIP_RX, "")
+                .trim(' ', ',', '"', '\'')
+            if (q.length >= 2) return ParsedCommand.ReadNamedEmail(q)
+        }
+        if (SOCIAL_READ_RX.containsMatchIn(l)) {
+            val sum = l.contains("summary") || l.contains("summarize") || l.contains("समरी")
+            return ParsedCommand.ReadSocialOrWebArticle(summarize = sum)
+        }
+
+        // Jarvis House Party Protocols ("Protocol Study" / "Protocol Game" / "Protocol Sleep")
+        when {
+            PROTOCOL_STUDY_RX.containsMatchIn(l) -> return ParsedCommand.JarvisProtocol("study")
+            PROTOCOL_GAME_RX.containsMatchIn(l) -> return ParsedCommand.JarvisProtocol("game")
+            PROTOCOL_SLEEP_RX.containsMatchIn(l) -> return ParsedCommand.JarvisProtocol("sleep")
+        }
+
+        // Jarvis Tactical HUD & Screen Scan
+        if (JARVIS_HUD_RX.containsMatchIn(l)) {
+            return ParsedCommand.JarvisStatusReport
+        }
+        if (JARVIS_SCAN_RX.containsMatchIn(l)) {
+            return ParsedCommand.JarvisScreenScan
+        }
+
+        // Board Exam 2027 Subject-Wise PDF Mastery Coach
+        if (EXAM_MASTERED_RX.containsMatchIn(l)) {
+            return ParsedCommand.ExamCoachCommand(action = "confirm_mastered", detail = normalizedRaw)
+        }
+        val subjHit = EXAM_SUBJ_HINT_RX.find(normalizedRaw)?.groupValues?.get(1)?.let { normalizeSubjectName(it) }.orEmpty()
+        if (subjHit.isNotEmpty()) {
+            val rozM = EXAM_ROZ_SCHED_RX.find(l)
+            if (rozM != null) {
+                var h = rozM.groupValues[1].toIntOrNull() ?: 18
+                val m = rozM.groupValues[2].toIntOrNull() ?: 0
+                if ((PM_RX.containsMatchIn(l) || h in 4..11 && l.contains("shaam")) && h < 12) h += 12
+                if (AM_RX.containsMatchIn(l) && h == 12) h = 0
+                return ParsedCommand.ExamCoachCommand(action = "set_schedule", subject = subjHit, detail = normalizedRaw, hour = h.coerceIn(0, 23), minute = m.coerceIn(0, 59))
+            }
+        }
+        if (EXAM_TODAY_REV_RX.containsMatchIn(l)) {
+            return ParsedCommand.ExamCoachCommand(action = "today_revision", subject = subjHit, detail = normalizedRaw)
+        }
+        if (EXAM_PROGRESS_RX.containsMatchIn(l)) {
+            return ParsedCommand.ExamCoachCommand(action = "progress", subject = subjHit, detail = normalizedRaw)
+        }
+        if (EXAM_ASK_NEXT_RX.containsMatchIn(l)) {
+            return ParsedCommand.ExamCoachCommand(action = "ask_next", subject = subjHit, detail = normalizedRaw)
+        }
+        if (EXAM_OPEN_RX.containsMatchIn(l)) {
+            return ParsedCommand.ExamCoachCommand(action = "open_coach", subject = subjHit, detail = normalizedRaw)
+        }
+
+        // Deep-Link Teleport (Battery / Storage / App Info / Direct WhatsApp Chat / Maps Navigation)
+        if (TELEPORT_BAT_RX.containsMatchIn(l)) return ParsedCommand.DeepLinkTeleport("battery")
+        if (TELEPORT_STR_RX.containsMatchIn(l)) return ParsedCommand.DeepLinkTeleport("storage")
+        if (TELEPORT_APPINFO_RX.containsMatchIn(l)) {
+            val targetApp = l.replace(LEADING_WAKE_STRIP_RX, "")
+                .replace(Regex("(app\\s+info|app\\s+details|kholo|open|pe\\s+jao|ka|ki|ke)"), " ")
+                .replace(WHITESPACE_RX, " ").trim()
+            return ParsedCommand.DeepLinkTeleport("app_info", targetApp)
+        }
+        val mapsMatch = TELEPORT_MAPS_NAV_RX.find(normalizedRaw)
+        if (mapsMatch != null) {
+            val dest = (mapsMatch.groupValues[1].ifEmpty { mapsMatch.groupValues[2] }.ifEmpty { mapsMatch.groupValues[3] }).trim(' ', ',', '.')
+            if (dest.isNotEmpty()) return ParsedCommand.DeepLinkTeleport("maps_nav", dest)
+        }
+        val waChatMatch = TELEPORT_WA_CHAT_RX.find(normalizedRaw)
+        if (waChatMatch != null) {
+            val target = waChatMatch.groupValues[1].ifEmpty {
+                normalizedRaw.replace(Regex("(whatsapp|par|pe|mein|chat|msg|kholo|open|ka|ki|hinata|lucy|jarvis)", RegexOption.IGNORE_CASE), " ")
+            }.replace(WHITESPACE_RX, " ").trim()
+            if (target.length >= 2) return ParsedCommand.DeepLinkTeleport("whatsapp_chat", target)
         }
 
         // Fast Local Routine Engine (Good Night / Focus Mode / Default Morning Alarm — zero network latency)
@@ -498,6 +768,32 @@ object CommandParser {
             return ParsedCommand.DailyFinanceBrief
         }
 
+        // Hands-Free Reel / Shorts Auto-Scroll, YouTube Seek / Next / Prev, Notifications & Quick Settings
+        if (AUTO_SCROLL_START_RX.containsMatchIn(l)) {
+            return ParsedCommand.AutoScrollReels(enable = true)
+        }
+        if (AUTO_SCROLL_STOP_RX.containsMatchIn(l)) {
+            return ParsedCommand.AutoScrollReels(enable = false)
+        }
+        if (YT_SEEK_FWD_RX.containsMatchIn(l)) {
+            return ParsedCommand.YouTubeSeek(forward = true)
+        }
+        if (YT_SEEK_BWD_RX.containsMatchIn(l)) {
+            return ParsedCommand.YouTubeSeek(forward = false)
+        }
+        if (YT_NEXT_VIDEO_RX.containsMatchIn(l)) {
+            return ParsedCommand.YouTubeNextPrev(next = true)
+        }
+        if (YT_PREV_VIDEO_RX.containsMatchIn(l)) {
+            return ParsedCommand.YouTubeNextPrev(next = false)
+        }
+        if (OPEN_QUICK_SETTINGS_RX.containsMatchIn(l)) {
+            return ParsedCommand.OpenQuickSettings
+        }
+        if (OPEN_NOTIFS_RX.containsMatchIn(l)) {
+            return ParsedCommand.OpenNotifications
+        }
+
         // Hands-Free Reel / Shorts / App Gestures & Navigation (checked before generic Back/Home/Search)
         val isGentleSwipe = THODA_SWIPE_RX.containsMatchIn(l)
         if (SWIPE_DOWN_RX.containsMatchIn(l)) {
@@ -543,26 +839,26 @@ object CommandParser {
             return ParsedCommand.DeleteMemory(kw, all)
         }
 
+        // Save Memory (checked cleanly before generic recall/search; preserves dates/tasks too)
+        if (MEM_SAVE_RX.containsMatchIn(l) && !REMINDER_TIME_GUARD_RX.containsMatchIn(l)) {
+            val fact = normalizedRaw
+                .replace(MEM_SAVE_LEAD_STRIP_RX, "")
+                .replace(WHITESPACE_RX, " ")
+                .trim(' ', '"', '\'', '.', ',')
+            if (fact.length >= 3) {
+                return ParsedCommand.SaveMemory(fact)
+            }
+        }
+
         // Recall / Search Memory
         val wantsRecall = MEM_RECALL_RX.containsMatchIn(l) ||
             (MEM_WORD_RX.containsMatchIn(l) && MEM_SEARCH_VERB_RX.containsMatchIn(l))
         if (wantsRecall) {
-            val q = raw
+            val q = normalizedRaw
                 .replace(MEM_RECALL_STRIP_EN_RX, " ")
                 .replace(MEM_RECALL_STRIP_HI_RX, " ")
-                .replace(WHITESPACE_RX, " ").trim()
+                .replace(WHITESPACE_RX, " ").trim(' ', '?', '!')
             return ParsedCommand.RecallMemory(q)
-        }
-
-        // Save Memory
-        if (MEM_SAVE_RX.containsMatchIn(l) && !REMINDER_TIME_GUARD_RX.containsMatchIn(l)) {
-            val fact = raw
-                .replace(MEM_SAVE_STRIP_EN_RX, " ")
-                .replace(MEM_SAVE_STRIP_HI_RX, " ")
-                .replace(WHITESPACE_RX, " ").trim()
-            if (fact.length >= 4) {
-                return ParsedCommand.SaveMemory(fact)
-            }
         }
 
         // Phone Dialer: Copy Number & Call Contact
@@ -801,6 +1097,29 @@ object CommandParser {
                 }
                 return ParsedCommand.OpenDynamicApp(strippedName)
             }
+        }
+
+        // Generic Click / Tap by Visible Button Text ("<label> pe click karo", "tap Subscribe")
+        val clickMatch = CLICK_BY_TEXT_PAT_1.find(normalizedRaw) ?: CLICK_BY_TEXT_PAT_2.find(normalizedRaw)
+        if (clickMatch != null && !isPaymentCommand(l)) {
+            val label = clickMatch.groupValues[1].trim('"', '\'', ' ', ',', '.')
+            val lowLabel = label.lowercase()
+            if (label.length in 2..40 &&
+                !isPaymentCommand(lowLabel) &&
+                !lowLabel.contains("pay") &&
+                !lowLabel.contains("upi") &&
+                !lowLabel.contains("transfer") &&
+                !lowLabel.contains("pin") &&
+                !lowLabel.contains("scroll") &&
+                !lowLabel.contains("camera") &&
+                !lowLabel.contains("youtube")
+            ) {
+                return ParsedCommand.ClickByText(label)
+            }
+        }
+
+        if (OfflineBrain.isOfflineBrainQuery(normalizedRaw)) {
+            return ParsedCommand.OfflineMathOrUnit(normalizedRaw)
         }
 
         return ParsedCommand.NeedsAiRouter

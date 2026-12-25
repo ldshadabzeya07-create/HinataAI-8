@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0B0C0E" />
-  <title>Hinata AI</title>
+  <title>Hinata AI v60.0</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
@@ -232,6 +232,18 @@
     #sendOrStopBtn[data-mode="stop"] {
       background-color: #F1F3F5 !important;
       color: #0B0C0E !important;
+    }
+    .hinata-kw {
+      display: inline;
+      border-radius: 4px;
+      transition: color 70ms ease, text-shadow 70ms ease, background-color 70ms ease;
+    }
+    .hinata-kw.is-speaking-word {
+      color: #00E5FF !important;
+      text-shadow: 0 0 8px rgba(0, 229, 255, 0.92), 0 0 18px rgba(0, 229, 255, 0.48);
+      background-color: rgba(0, 229, 255, 0.11);
+      padding: 0 2px;
+      font-weight: 600;
     }
     #sendOrStopBtn #sendIconSvg { display: block; }
     #sendOrStopBtn #stopIconSvg { display: none; }
@@ -486,6 +498,13 @@
       <!-- TAB 1: CLEAN OLED CHAT (SURFACE A) -->
       <main id="tabHinata" class="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div id="voiceStatus" class="sr-only">Tap Hinata to talk</div>
+        <div id="accRebindBanner" class="hidden mx-4 mt-2.5 px-3 py-2 rounded-xl bg-[#FBBF24]/12 border border-[#FBBF24]/35 flex items-center justify-between gap-2 text-[11px] text-[#FDE68A]">
+          <span class="min-w-0 leading-snug">Accessibility disconnect hui — scroll/gestures ke liye OFF karke ON karein.</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="accRebindFixBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#F59E0B] text-[#0B0C0E] font-semibold cursor-pointer">Fix</button>
+            <button id="accRebindCloseBtn" type="button" class="px-1.5 py-1 text-[var(--text-secondary)] hover:text-white cursor-pointer" aria-label="Dismiss">✕</button>
+          </div>
+        </div>
         <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-2 space-y-3"></div>
       </main>
 
@@ -597,6 +616,16 @@
                   <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 </span>
               </button>
+              <button type="button" data-open-subpage="exam" class="oled-row">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-[18px] h-[18px] text-[#00E5FF] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                  <span class="text-[14px] font-medium truncate">Exam Coach 2027 (PDF Mastery)</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span id="settingsExamSummary" class="text-xs text-[#00E5FF]">0/0</span>
+                  <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </span>
+              </button>
             </div>
           </div>
 
@@ -664,6 +693,35 @@
                   <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 </span>
               </button>
+              <div class="oled-row">
+                <div class="min-w-0 pr-2">
+                  <div class="text-[14px] font-medium">Warm Companion Mode</div>
+                  <div id="companionModeSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Switch between Jarvis Pro &amp; Warm Companion</div>
+                </div>
+                <button id="companionModeSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Warm Companion Mode">
+                  <span class="hinata-switch-knob"></span>
+                </button>
+              </div>
+              <button type="button" data-open-subpage="vault" class="oled-row">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                  <span class="text-[14px] font-medium truncate">Clipboard Vault</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span id="settingsVaultSummary" class="text-xs text-[var(--text-secondary)]">0 saved</span>
+                  <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </span>
+              </button>
+              <button type="button" data-open-subpage="backup" class="oled-row">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                  <span class="text-[14px] font-medium truncate">1-Tap Backup &amp; Restore</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span class="text-xs text-[var(--text-secondary)]">JSON</span>
+                  <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -698,6 +756,15 @@
                 <div id="inAppWakeSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Home/Chat screen par wake name bolkar poochhein</div>
               </div>
               <button id="inAppWakeSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle In-App Hands-Free Wake">
+                <span class="hinata-switch-knob"></span>
+              </button>
+            </div>
+            <div class="oled-row border-t border-[var(--border-subtle)]">
+              <div class="min-w-0 pr-2">
+                <div class="text-[14px] font-medium">Air Wave Trigger (Proximity)</div>
+                <div id="airWaveSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Hand wave se bina touch kiye mic kholein (pocket-safe)</div>
+              </div>
+              <button id="airWaveSwitch" type="button" role="switch" aria-checked="true" class="hinata-switch on" aria-label="Toggle Air Wave Proximity Trigger">
                 <span class="hinata-switch-knob"></span>
               </button>
             </div>
@@ -1057,6 +1124,15 @@
               </div>
             </div>
             <div class="oled-row">
+              <div class="min-w-0 pr-2">
+                <div class="text-[14px] font-medium">YouTube Auto-Skip Ad</div>
+                <div id="ytAutoSkipSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Video ads aane par Skip Ad automatic click karein</div>
+              </div>
+              <button id="ytAutoSkipSwitch" type="button" role="switch" aria-checked="true" class="hinata-switch on" aria-label="Toggle YouTube Auto-Skip Ad">
+                <span class="hinata-switch-knob"></span>
+              </button>
+            </div>
+            <div class="oled-row">
               <div>
                 <div class="text-[14px] font-medium">Display Over Other Apps</div>
                 <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Floating bubble &amp; mini player</div>
@@ -1148,6 +1224,73 @@
               Get Live Finance Brief Now
             </button>
             <div id="financeBriefStatus" class="hidden text-xs text-[#6EE7B7] leading-relaxed"></div>
+          </div>
+        </section>
+
+        <!-- SUB-PAGE 9: Board Exam 2027 PDF Mastery Coach -->
+        <section id="subpage-exam" class="hidden settings-subpage space-y-4">
+          <div class="oled-card p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[14px] font-semibold">Board Exam 2027 Mastery Coach</div>
+                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Subject PDFs import karein • Daily schedule 100% opt-in</div>
+              </div>
+              <span id="examCoachOverallBadge" class="px-2.5 py-1 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] text-[10px] font-bold">0/0 Mastered</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="examSubjectInput" type="text" placeholder="Subject name (e.g. Physics, Maths)..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
+              <button id="examAddSubjectBtn" type="button" class="oled-btn-primary shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">+ Add</button>
+            </div>
+            <div id="examCoachStatusBanner" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#6EE7B7] leading-relaxed"></div>
+          </div>
+
+          <div id="examActiveQuizCard" class="hidden oled-card p-4 space-y-3 border border-[#00E5FF]/35">
+            <div class="flex items-center justify-between gap-2">
+              <span id="examQuizSubjTag" class="px-2 py-0.5 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] text-[10px] font-bold">Quiz</span>
+              <span id="examQuizTriesBadge" class="text-[10px] text-[var(--text-secondary)]">Attempt #1</span>
+            </div>
+            <div id="examQuizQuestionText" class="text-[13.5px] font-medium text-[#F1F3F5] leading-snug"></div>
+            <details class="rounded-xl bg-[#0B0C0E] border border-[#262932] p-2.5">
+              <summary class="text-xs font-semibold text-[#8AB4F8] cursor-pointer">Show Solution / Explanation</summary>
+              <div id="examQuizAnswerText" class="mt-2 text-xs text-[#CBD5E1] leading-relaxed whitespace-pre-line"></div>
+            </details>
+            <div class="flex flex-wrap gap-2">
+              <button id="examMasteredBtn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-[#34A853] hover:bg-[#2F974B] text-white text-xs font-semibold cursor-pointer">100% Yaad Ho Gaya ✓</button>
+              <button id="examReviseAgainBtn" type="button" class="oled-btn-muted py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer">Next / Revise</button>
+            </div>
+          </div>
+
+          <div id="examSubjectsList" class="space-y-3"></div>
+        </section>
+
+        <!-- SUB-PAGE 10: Smart Clipboard Vault -->
+        <section id="subpage-vault" class="hidden settings-subpage space-y-4">
+          <div class="oled-card p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[14px] font-semibold">Smart Clipboard Vault</div>
+                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Last 10 safe snippets • OTPs, UPI, cards &amp; banking auto-filtered</div>
+              </div>
+              <button id="clearVaultBtn" type="button" class="oled-btn-muted px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Clear</button>
+            </div>
+          </div>
+          <div id="clipboardVaultList" class="space-y-2.5"></div>
+        </section>
+
+        <!-- SUB-PAGE 11: 1-Tap JSON Backup & Restore -->
+        <section id="subpage-backup" class="hidden settings-subpage space-y-4">
+          <div class="oled-card p-4 space-y-3">
+            <div>
+              <div class="text-[14px] font-semibold">1-Tap JSON Backup &amp; Restore</div>
+              <div class="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                Exports Memories, Exam Coach 2027 PDF Q&amp;As, schedules, Boss Habit brain &amp; preferences into <code class="text-[#8AB4F8]">Hinata_Backup.json</code>. Raw API keys aur passcodes kabhi export nahi hote.
+              </div>
+            </div>
+            <div class="flex flex-col gap-2.5 pt-1">
+              <button id="safExportBackupBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Export Hinata_Backup.json (SAF)</button>
+              <button id="safImportBackupBtn" type="button" class="oled-btn-muted w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Restore from Backup JSON (SAF)</button>
+            </div>
+            <div id="safBackupStatus" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#6EE7B7] leading-relaxed"></div>
           </div>
         </section>
 
@@ -1309,11 +1452,13 @@
     moodBestFriendBtn.addEventListener('click', () => {
       hinataMood = 'bestfriend';
       try { localStorage.setItem(MOOD_KEY, hinataMood); } catch (e) {}
+      if (typeof setWarmCompanionUi === 'function') setWarmCompanionUi(false);
       updateMoodButtons();
     });
     moodGfBtn.addEventListener('click', () => {
       hinataMood = 'girlfriend';
       try { localStorage.setItem(MOOD_KEY, hinataMood); } catch (e) {}
+      if (typeof setWarmCompanionUi === 'function') setWarmCompanionUi(true);
       updateMoodButtons();
     });
 
@@ -1395,6 +1540,9 @@
     const SUBPAGE_TITLES = {
       api: 'API Key & AI Engine',
       memory: 'Memory & Moments',
+      exam: 'Exam Coach 2027',
+      vault: 'Clipboard Vault',
+      backup: 'Backup & Restore',
       bubble: 'Floating Bubble & Wake Word',
       voice: 'Voice & 3D Avatar',
       permissions: 'Permissions & Accessibility',
@@ -1504,6 +1652,8 @@
       if (subId === 'bubble' && typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
       if (subId === 'memory' && typeof refreshMemoryPage === 'function') refreshMemoryPage();
       if (subId === 'finance' && typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI();
+      if (subId === 'exam' && typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
+      if (subId === 'vault' && typeof refreshClipboardVaultUI === 'function') refreshClipboardVaultUI();
     }
 
     function closeSettingsSubpage() {
@@ -1530,6 +1680,8 @@
       if (settingsVoiceSummary) settingsVoiceSummary.textContent = voiceMode === 'device' ? 'Device Voice' : 'Aoede Studio';
       if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'Creator' : 'Optional';
       if (typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI();
+      if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
+      if (typeof refreshCompanionAndVaultSummaries === 'function') refreshCompanionAndVaultSummaries();
       try {
         if (settingsBubbleSummary) {
           if (window.AndroidBridge && typeof window.AndroidBridge.hasOverlayPermission === 'function') {
@@ -1699,6 +1851,330 @@
       if (typeof Hinata3DAnimator !== 'undefined') Hinata3DAnimator.refreshMount();
       if (typeof HinataButterflyCanvas !== 'undefined') HinataButterflyCanvas.refresh();
     }
+
+    const examSubjectInput = document.getElementById('examSubjectInput');
+    const examAddSubjectBtn = document.getElementById('examAddSubjectBtn');
+    const examSubjectsList = document.getElementById('examSubjectsList');
+    const examCoachOverallBadge = document.getElementById('examCoachOverallBadge');
+    const settingsExamSummary = document.getElementById('settingsExamSummary');
+    const examCoachStatusBanner = document.getElementById('examCoachStatusBanner');
+    const examActiveQuizCard = document.getElementById('examActiveQuizCard');
+    const examQuizSubjTag = document.getElementById('examQuizSubjTag');
+    const examQuizTriesBadge = document.getElementById('examQuizTriesBadge');
+    const examQuizQuestionText = document.getElementById('examQuizQuestionText');
+    const examQuizAnswerText = document.getElementById('examQuizAnswerText');
+    const examMasteredBtn = document.getElementById('examMasteredBtn');
+    const examReviseAgainBtn = document.getElementById('examReviseAgainBtn');
+
+    function setExamStatusBanner(msg, isOk = true) {
+      if (!examCoachStatusBanner) return;
+      if (!msg) { examCoachStatusBanner.classList.add('hidden'); return; }
+      examCoachStatusBanner.textContent = msg;
+      examCoachStatusBanner.style.color = isOk ? '#6EE7B7' : '#FCA5A5';
+      examCoachStatusBanner.classList.remove('hidden');
+    }
+
+    function renderActiveExamQuestion(qObj) {
+      if (!examActiveQuizCard) return;
+      if (!qObj || !qObj.question) {
+        examActiveQuizCard.classList.add('hidden');
+        return;
+      }
+      examActiveQuizCard.classList.remove('hidden');
+      if (examQuizSubjTag) examQuizSubjTag.textContent = qObj.subjectName || 'Revision';
+      if (examQuizTriesBadge) examQuizTriesBadge.textContent = `Rev #${qObj.reviewCount || 1}`;
+      if (examQuizQuestionText) examQuizQuestionText.textContent = qObj.question;
+      if (examQuizAnswerText) examQuizAnswerText.textContent = qObj.answer || 'Step-by-step revision.';
+    }
+
+    function refreshExamCoachUI() {
+      if (!window.AndroidBridge || typeof window.AndroidBridge.examCoachGetDashboard !== 'function') {
+        if (settingsExamSummary) settingsExamSummary.textContent = 'APK Only';
+        return;
+      }
+      try {
+        const dash = JSON.parse(window.AndroidBridge.examCoachGetDashboard() || '{}');
+        const tot = dash.totalCount || 0;
+        const mast = dash.masteredCount || 0;
+        if (settingsExamSummary) settingsExamSummary.textContent = `${mast}/${tot}`;
+        if (examCoachOverallBadge) examCoachOverallBadge.textContent = `${mast}/${tot} Mastered`;
+        renderActiveExamQuestion(dash.activeQuestion || null);
+        if (!examSubjectsList) return;
+        const subs = Array.isArray(dash.subjects) ? dash.subjects : [];
+        if (!subs.length) {
+          examSubjectsList.innerHTML = '<div class="oled-card p-4 text-xs text-[var(--text-secondary)] text-center">Abhi koi subject add nahi hua hai. Upar Subject name daalkar PDF import karein!</div>';
+          return;
+        }
+        examSubjectsList.innerHTML = subs.map((s) => {
+          const pct = s.totalCount > 0 ? Math.round((s.masteredCount * 100) / s.totalCount) : 0;
+          const timeVal = (s.scheduleHour >= 0) ? `${String(s.scheduleHour).padStart(2, '0')}:${String(s.scheduleMinute || 0).padStart(2, '0')}` : '18:00';
+          const safeName = escapeHtml(s.name);
+          const attrName = safeName.replace(/"/g, '&quot;');
+          return `<div class="oled-card p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[14px] font-semibold truncate">${safeName}</div>
+                <div class="text-[11px] text-[var(--text-secondary)]">${s.masteredCount}/${s.totalCount} mastered (${pct}%) • ${s.pendingCount + s.learningCount} left</div>
+              </div>
+              <button type="button" data-exam-del="${s.id}" class="text-xs text-[#9AA0A6] hover:text-[#FCA5A5] px-2 py-1 rounded-lg cursor-pointer" title="Delete subject">✕</button>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-[#0B0C0E] overflow-hidden">
+              <div class="h-full bg-[#00E5FF] transition-all" style="width:${pct}%"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+              <button type="button" data-exam-pdf="${attrName}" class="oled-btn-muted px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Import PDF</button>
+              <button type="button" data-exam-quiz="${attrName}" class="oled-btn-primary px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Quiz Me</button>
+              <div class="ml-auto flex items-center gap-1.5">
+                <input type="time" value="${timeVal}" data-exam-time="${attrName}" class="oled-input px-2 py-1 text-[11px]" />
+                <button type="button" data-exam-sched="${attrName}" data-sched-on="${s.scheduleEnabled ? '1' : '0'}" class="px-2.5 py-1.5 rounded-xl text-[10px] font-semibold cursor-pointer ${s.scheduleEnabled ? 'bg-[#34A853] text-white' : 'bg-[#1C1F26] text-[var(--text-secondary)]'}">${s.scheduleEnabled ? 'Daily ON' : 'Set Daily'}</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+        examSubjectsList.querySelectorAll('[data-exam-del]').forEach((b) => {
+          b.addEventListener('click', () => {
+            window.AndroidBridge.examCoachDeleteSubject(Number(b.getAttribute('data-exam-del')));
+            refreshExamCoachUI();
+          });
+        });
+        examSubjectsList.querySelectorAll('[data-exam-pdf]').forEach((b) => {
+          b.addEventListener('click', () => {
+            window.AndroidBridge.examCoachPickPdfForSubject(b.getAttribute('data-exam-pdf') || 'General');
+          });
+        });
+        examSubjectsList.querySelectorAll('[data-exam-quiz]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const subj = b.getAttribute('data-exam-quiz') || '';
+            const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subj) || '{}');
+            if (!res.ok) {
+              setExamStatusBanner(res.message || 'Pehle is subject ka PDF import karein.', false);
+            } else {
+              setExamStatusBanner('');
+              renderActiveExamQuestion(res);
+              refreshExamCoachUI();
+              const speakTxt = `${res.subjectName} question: ${res.question}. Answer hint: ${String(res.answer || '').slice(0, 180)}. Pakka yaad ho jaye toh Haan mujhe 100% yaad ho gaya tap karein.`;
+              if (typeof speak === 'function') speak(speakTxt);
+            }
+          });
+        });
+        examSubjectsList.querySelectorAll('[data-exam-sched]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const subj = b.getAttribute('data-exam-sched') || '';
+            const card = b.closest('.oled-card');
+            const timeInp = card ? card.querySelector('[data-exam-time]') : null;
+            const parts = String((timeInp && timeInp.value) || '18:00').split(':');
+            const hr = parseInt(parts[0], 10);
+            const mn = parseInt(parts[1], 10);
+            const currentlyOn = b.getAttribute('data-sched-on') === '1';
+            const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subj, Number.isFinite(hr) ? hr : 18, Number.isFinite(mn) ? mn : 0, !currentlyOn) || '{}');
+            if (out.message) setExamStatusBanner(out.message, !!out.ok);
+            refreshExamCoachUI();
+          });
+        });
+      } catch (e) {}
+    }
+
+    if (examAddSubjectBtn && examSubjectInput) {
+      examAddSubjectBtn.addEventListener('click', () => {
+        const name = examSubjectInput.value.trim();
+        if (!name || !window.AndroidBridge?.examCoachCreateSubject) return;
+        const out = JSON.parse(window.AndroidBridge.examCoachCreateSubject(name) || '{}');
+        if (out.ok) {
+          examSubjectInput.value = '';
+          setExamStatusBanner(`${out.subjectName} subject ready — ab Import PDF dabayein!`, true);
+          refreshExamCoachUI();
+        }
+      });
+    }
+    if (examMasteredBtn) {
+      examMasteredBtn.addEventListener('click', () => {
+        if (!window.AndroidBridge?.examCoachConfirmMastered) return;
+        const res = JSON.parse(window.AndroidBridge.examCoachConfirmMastered() || '{}');
+        if (res.ok) {
+          setExamStatusBanner(`Shabash! ${res.subjectName}: ${res.masteredCount}/${res.totalCount} mastered!`, true);
+          refreshExamCoachUI();
+          if (typeof speak === 'function') speak('Shabash Boss! Question 100% mastered mark ho gaya!');
+        }
+      });
+    }
+    if (examReviseAgainBtn) {
+      examReviseAgainBtn.addEventListener('click', () => {
+        if (!window.AndroidBridge?.examCoachAskNextQuestion) return;
+        const curSubj = (examQuizSubjTag && examQuizSubjTag.textContent) || '';
+        const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(curSubj === 'Revision' ? '' : curSubj) || '{}');
+        if (res.ok) {
+          renderActiveExamQuestion(res);
+          refreshExamCoachUI();
+          if (typeof speak === 'function') speak(`${res.subjectName}: ${res.question}`);
+        } else if (res.message) {
+          setExamStatusBanner(res.message, false);
+        }
+      });
+    }
+    window.onExamCoachImportStatus = function(ok, msg) {
+      setExamStatusBanner(msg, !!ok);
+    };
+    window.onExamCoachUpdated = function() {
+      refreshExamCoachUI();
+    };
+    window.onHinataOpenExamCoach = function(subjName) {
+      if (typeof closeDrawer === 'function') closeDrawer();
+      openTab('Settings');
+      openSettingsSubpage('exam');
+      refreshExamCoachUI();
+      if (subjName && subjName !== '__OPEN__' && window.AndroidBridge?.examCoachAskNextQuestion) {
+        const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
+        if (res.ok) {
+          renderActiveExamQuestion(res);
+          if (typeof speak === 'function') speak(`${res.subjectName} revision time! Question: ${res.question}`);
+        }
+      }
+    };
+
+    const companionModeSwitch = document.getElementById('companionModeSwitch');
+    const companionModeSubtitle = document.getElementById('companionModeSubtitle');
+    const settingsVaultSummary = document.getElementById('settingsVaultSummary');
+    const clipboardVaultList = document.getElementById('clipboardVaultList');
+    const clearVaultBtn = document.getElementById('clearVaultBtn');
+    const safExportBackupBtn = document.getElementById('safExportBackupBtn');
+    const safImportBackupBtn = document.getElementById('safImportBackupBtn');
+    const safBackupStatus = document.getElementById('safBackupStatus');
+
+    const COMPANION_MODE_KEY = 'hinata_warm_companion_v1';
+    let warmCompanionMode = false;
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.isWarmCompanionMode === 'function') {
+        warmCompanionMode = !!window.AndroidBridge.isWarmCompanionMode();
+      } else {
+        warmCompanionMode = localStorage.getItem(COMPANION_MODE_KEY) === '1';
+      }
+    } catch (e) {}
+
+    function setWarmCompanionUi(enabled) {
+      warmCompanionMode = !!enabled;
+      try { localStorage.setItem(COMPANION_MODE_KEY, warmCompanionMode ? '1' : '0'); } catch (e) {}
+      try { window.AndroidBridge?.setWarmCompanionMode?.(warmCompanionMode); } catch (e) {}
+      hinataMood = warmCompanionMode ? 'girlfriend' : 'bestfriend';
+      try { localStorage.setItem(MOOD_KEY, hinataMood); } catch (e) {}
+      if (typeof updateMoodButtons === 'function') updateMoodButtons();
+      if (companionModeSwitch) {
+        companionModeSwitch.classList.toggle('on', warmCompanionMode);
+        companionModeSwitch.setAttribute('aria-checked', warmCompanionMode ? 'true' : 'false');
+      }
+      if (companionModeSubtitle) {
+        companionModeSubtitle.textContent = warmCompanionMode
+          ? 'Warm Companion ON — cheerful late-night study partner'
+          : 'Jarvis Pro ON — crisp executive assistant';
+      }
+    }
+    setWarmCompanionUi(warmCompanionMode);
+
+    if (companionModeSwitch) {
+      companionModeSwitch.addEventListener('click', () => {
+        setWarmCompanionUi(!warmCompanionMode);
+      });
+    }
+
+    function refreshClipboardVaultUI() {
+      let items = [];
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getClipboardVaultJson === 'function') {
+          items = JSON.parse(window.AndroidBridge.getClipboardVaultJson() || '[]');
+        }
+      } catch (e) {}
+      if (settingsVaultSummary) settingsVaultSummary.textContent = `${items.length} saved`;
+      if (!clipboardVaultList) return;
+      if (!items.length) {
+        clipboardVaultList.innerHTML = '<div class="oled-card p-4 text-xs text-[var(--text-secondary)] text-center">Clipboard Vault khali hai. Safe snippets copy karte hi yahan aayenge (OTP/UPI blocked).</div>';
+        return;
+      }
+      clipboardVaultList.innerHTML = items.map((it, idx) => {
+        const preview = escapeHtml(String(it.text || ''));
+        return `<div class="oled-card p-3 flex items-start justify-between gap-2.5">
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] font-semibold text-[#8AB4F8]">#${idx + 1} • ${it.ts ? new Date(it.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'}</div>
+            <div class="text-xs text-[var(--text-primary)] mt-1 break-words line-clamp-3">${preview}</div>
+          </div>
+          <button type="button" data-vault-copy="${idx}" class="oled-btn-primary shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer">Copy</button>
+        </div>`;
+      }).join('');
+      clipboardVaultList.querySelectorAll('[data-vault-copy]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.getAttribute('data-vault-copy'));
+          const item = items[i];
+          if (!item || !item.text) return;
+          try {
+            if (window.AndroidBridge?.copyVaultItemToClipboard) window.AndroidBridge.copyVaultItemToClipboard(item.text);
+            else if (navigator.clipboard?.writeText) navigator.clipboard.writeText(item.text);
+          } catch (e) {}
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+        });
+      });
+    }
+
+    function refreshCompanionAndVaultSummaries() {
+      setWarmCompanionUi(warmCompanionMode);
+      refreshClipboardVaultUI();
+    }
+
+    if (clearVaultBtn) {
+      clearVaultBtn.addEventListener('click', () => {
+        try { window.AndroidBridge?.clearClipboardVault?.(); } catch (e) {}
+        refreshClipboardVaultUI();
+      });
+    }
+
+    function showSafBackupMsg(txt, ok = true) {
+      if (!safBackupStatus) return;
+      safBackupStatus.textContent = txt;
+      safBackupStatus.style.color = ok ? '#6EE7B7' : '#FCA5A5';
+      safBackupStatus.classList.remove('hidden');
+    }
+
+    if (safExportBackupBtn) {
+      safExportBackupBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.exportBackupViaSaf) {
+          window.AndroidBridge.exportBackupViaSaf();
+        } else {
+          const json = HinataMemoryClient.exportJson();
+          const blob = new Blob([json], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'Hinata_Backup.json';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showSafBackupMsg('Hinata_Backup.json downloaded.');
+        }
+      });
+    }
+    if (safImportBackupBtn) {
+      safImportBackupBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.importBackupViaSaf) {
+          window.AndroidBridge.importBackupViaSaf();
+        } else if (importMemoriesFile) {
+          importMemoriesFile.click();
+        }
+      });
+    }
+    window.onHinataBackupResult = function(mode, jsonStr) {
+      try {
+        const res = JSON.parse(jsonStr || '{}');
+        if (res.ok) {
+          const msg = mode === 'export'
+            ? (res.message || 'Hinata_Backup.json saved!')
+            : `Restored: ${res.memoriesImported || 0} memories, ${res.subjectsRestored || 0} subjects, ${res.questionsRestored || 0} Q&As!`;
+          showSafBackupMsg(msg, true);
+          if (typeof renderMemoryUI === 'function') renderMemoryUI();
+          if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
+          if (typeof refreshSettingsSummaries === 'function') refreshSettingsSummaries();
+        } else {
+          showSafBackupMsg(res.error || 'Backup operation failed.', false);
+        }
+      } catch (e) {}
+    };
 
     settingsIconBtn.addEventListener('click', () => {
       if (typeof closeDrawer === 'function') closeDrawer();
@@ -3526,6 +4002,7 @@
       try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
       if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
       if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
+      if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
       HinataLipSyncEngine.stop();
       removeTypingBubble();
       setAvatarState('idle');
@@ -3640,6 +4117,113 @@
       if (voiceStatus && msg) voiceStatus.textContent = msg;
     };
 
+    window.onHinataVoicePlaybackDone = function() {
+      if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
+      if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
+      try { HinataLipSyncEngine.stop(); } catch (e) {}
+      setAvatarState('idle');
+    };
+
+    let activeKaraokeSpans = [];
+    let activeKaraokeCurrentEl = null;
+    let activeKaraokeCursor = 0;
+
+    function clearKaraokeWordHighlight() {
+      if (activeKaraokeCurrentEl) {
+        activeKaraokeCurrentEl.classList.remove('is-speaking-word');
+        activeKaraokeCurrentEl = null;
+      }
+      activeKaraokeSpans.forEach((s) => s.classList.remove('is-speaking-word'));
+      activeKaraokeCursor = 0;
+    }
+
+    function normalizeKaraokeToken(raw) {
+      return String(raw || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, '');
+    }
+
+    function wrapKaraokeWordsInBubble(containerEl) {
+      activeKaraokeCurrentEl = null;
+      activeKaraokeCursor = 0;
+      if (!containerEl) { activeKaraokeSpans = []; return; }
+      const existing = containerEl.querySelectorAll('.hinata-kw');
+      if (existing.length > 0) {
+        activeKaraokeSpans = Array.from(existing);
+        clearKaraokeWordHighlight();
+        return;
+      }
+      activeKaraokeSpans = [];
+      const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, null);
+      const textNodes = [];
+      let n;
+      while ((n = walker.nextNode())) {
+        const p = n.parentElement;
+        if (!p || p.closest('pre, code, script, style, .hinata-carousel, button')) continue;
+        if (n.nodeValue && n.nodeValue.trim().length > 0) textNodes.push(n);
+      }
+      textNodes.forEach((tn) => {
+        const val = tn.nodeValue || '';
+        const parts = val.split(/(\s+)/);
+        if (parts.length <= 1 && !val.trim()) return;
+        const frag = document.createDocumentFragment();
+        parts.forEach((part) => {
+          if (!part) return;
+          if (/^\s+$/.test(part)) {
+            frag.appendChild(document.createTextNode(part));
+          } else {
+            const sp = document.createElement('span');
+            sp.className = 'hinata-kw';
+            sp.textContent = part;
+            frag.appendChild(sp);
+            activeKaraokeSpans.push(sp);
+          }
+        });
+        tn.parentNode.replaceChild(frag, tn);
+      });
+    }
+
+    window.onHinataWordHighlight = function(wordIdx, totalWords, wordText, isDone) {
+      if (isDone || wordIdx < 0 || !activeKaraokeSpans.length) {
+        if (isDone) clearKaraokeWordHighlight();
+        return;
+      }
+      const nSpans = activeKaraokeSpans.length;
+      const normNeedle = normalizeKaraokeToken(wordText);
+      const ratioIdx = Math.min(nSpans - 1, Math.max(0, Math.round((wordIdx / Math.max(1, totalWords)) * nSpans)));
+      let pickedIdx = -1;
+      const winStart = Math.max(activeKaraokeCursor, ratioIdx - 4);
+      const winEnd = Math.min(nSpans - 1, Math.max(activeKaraokeCursor + 6, ratioIdx + 5));
+      if (normNeedle.length >= 2) {
+        for (let i = winStart; i <= winEnd; i++) {
+          const cand = normalizeKaraokeToken(activeKaraokeSpans[i].textContent);
+          if (cand && (cand === normNeedle || cand.startsWith(normNeedle) || normNeedle.startsWith(cand))) {
+            pickedIdx = i;
+            break;
+          }
+        }
+      }
+      if (pickedIdx < 0) {
+        pickedIdx = Math.min(nSpans - 1, Math.max(activeKaraokeCursor, ratioIdx));
+      }
+      activeKaraokeCursor = Math.min(nSpans - 1, pickedIdx);
+      const targetEl = activeKaraokeSpans[activeKaraokeCursor];
+      if (!targetEl) return;
+      if (activeKaraokeCurrentEl && activeKaraokeCurrentEl !== targetEl) {
+        activeKaraokeCurrentEl.classList.remove('is-speaking-word');
+      }
+      targetEl.classList.add('is-speaking-word');
+      activeKaraokeCurrentEl = targetEl;
+      try { HinataLipSyncEngine.pulseWord((wordText || '').length || 4); } catch (e) {}
+      try {
+        if (chatFeed && activeSettingsSubpage == null && tabSettings && tabSettings.classList.contains('hidden')) {
+          const feedRect = chatFeed.getBoundingClientRect();
+          const elRect = targetEl.getBoundingClientRect();
+          if (elRect.top < feedRect.top + 36 || elRect.bottom > feedRect.bottom - 36) {
+            targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+        }
+      } catch (e) {}
+    };
+
     function speakText(text) { return speak(text); }
 
     function cleanMusicTitleDisplay(raw) {
@@ -3668,6 +4252,7 @@
       try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
       if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
       if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
+      if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
       try { HinataLipSyncEngine.stop(); } catch (e) {}
       if (isAiSpeaking) {
         isAiSpeaking = false;
@@ -3723,9 +4308,16 @@
     function speak(text, btnEl) {
       if (isHinataAppHidden()) return;
       if (stageCaption && text && hinataStage3D && hinataStage3D.classList.contains('stage-open')) streamJarvisHudText(text);
-      if (!soundOn) return;
+      if (!soundOn) {
+        try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
+        return;
+      }
       const clean = cleanForSpeech(text);
-      if (!clean) return;
+      if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
+      if (!clean) {
+        try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
+        return;
+      }
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.speakText === 'function') {
           if (savedApiKey && typeof window.AndroidBridge.saveApiKey === 'function') {
@@ -3740,13 +4332,14 @@
       } catch (e) {}
       if (!('speechSynthesis' in window)) {
         if (btnEl) btnEl.innerHTML = '<span>🔇</span>';
+        try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
         return;
       }
       try {
         window.speechSynthesis.cancel();
         window.speechSynthesis.resume();
         const u = new SpeechSynthesisUtterance(clean);
-        u.lang = 'hi-IN';
+        u.lang = /[\u0900-\u097F]/.test(clean) ? 'hi-IN' : 'en-IN';
         const femaleVoice = pickStrictFemaleWebVoice();
         if (femaleVoice) u.voice = femaleVoice;
         u.pitch = Math.min(1.12, Math.max(1.00, ttsPitch || 1.05));
@@ -3759,16 +4352,26 @@
           if (btnEl) btnEl.innerHTML = '<span>⏸</span><span>Speaking...</span>';
         };
         u.onboundary = (ev) => {
-          const slice = clean.slice(ev.charIndex || 0, (ev.charIndex || 0) + 12).split(/\s+/)[0] || '';
-          HinataLipSyncEngine.pulseWord(slice.length || 5);
+          const idx = ev.charIndex || 0;
+          const slice = clean.slice(idx, idx + 14).split(/\s+/)[0] || '';
+          const preWords = clean.slice(0, idx).trim().split(/\s+/).filter(Boolean).length;
+          const totWords = clean.trim().split(/\s+/).filter(Boolean).length || 1;
+          if (typeof window.onHinataWordHighlight === 'function') {
+            window.onHinataWordHighlight(preWords, totWords, slice, false);
+          } else {
+            HinataLipSyncEngine.pulseWord(slice.length || 5);
+          }
         };
         u.onend = () => {
+          if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
           setAvatarState('idle');
           if (btnEl) btnEl.innerHTML = '<span>🔊</span><span>Listen</span>';
+          try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
         };
         u.onerror = () => {
           setAvatarState('idle');
           if (btnEl) btnEl.innerHTML = '<span>🔇</span><span>Preview blocks sound</span>';
+          try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
         };
         window.speechSynthesis.speak(u);
         if (btnEl) {
@@ -3934,9 +4537,21 @@
           : 'group relative bg-[#16181D] border border-[#262932] rounded-2xl rounded-tl-sm px-4 py-3.5 text-[15px] mr-4 leading-relaxed text-[#F1F3F5] break-words [overflow-wrap:anywhere] max-w-full overflow-hidden';
 
         const content = document.createElement('div');
-        content.innerHTML = m.sender === 'Boss'
-          ? m.html
-          : `<span class="text-[#8AB4F8] font-semibold">Hinata:</span> ${m.html}`;
+        if (m.sender === 'Boss') {
+          content.innerHTML = m.html;
+        } else {
+          const prefixSpan = document.createElement('span');
+          prefixSpan.className = 'text-[#8AB4F8] font-semibold';
+          prefixSpan.textContent = 'Hinata: ';
+          const bodySpan = document.createElement('span');
+          bodySpan.className = 'hinata-reply-body';
+          bodySpan.innerHTML = m.html;
+          content.appendChild(prefixSpan);
+          content.appendChild(bodySpan);
+          if (idx === active.messages.length - 1 && typeof wrapKaraokeWordsInBubble === 'function') {
+            wrapKaraokeWordsInBubble(bodySpan);
+          }
+        }
         wrapper.appendChild(content);
 
         const tsLabel = formatBubbleTime(m.ts);
@@ -4040,6 +4655,10 @@
             if (window.speechSynthesis && window.speechSynthesis.speaking) {
               window.speechSynthesis.cancel();
               return;
+            }
+            const targetBody = wrapper.querySelector('.hinata-reply-body');
+            if (targetBody && typeof wrapKaraokeWordsInBubble === 'function') {
+              wrapKaraokeWordsInBubble(targetBody);
             }
             speak(m.html, listenBtn);
           });
@@ -5588,18 +6207,36 @@
           html: `${prefix}Abhi <strong>${clk.timeShort}</strong> ho rahe hain — aaj <strong>${clk.weekday}, ${clk.date}</strong> (${clk.bucket}) hai.${durTxt}`
         };
       }
-      if (/(yaad rakh|remember|happy moment|aaj main|birthday)/i.test(q)) {
+      const memSaveRxJs = /(yaad\s*rakh(?:na|lo|le)?|memory\s*(?:mein|me)\s*(?:save|daal|rakh)|save\s*kar\s*(?:lo|do|lena)|remember|happy\s*moment|aaj\s*main|birthday|मेमोरी\s*(?:में|मे)\s*सेव|सेव\s*कर\s*(?:लो|दो)|याद\s*रख)/i;
+      const memRecallRxJs = /(kya\s+yaad\s+hai|yaad\s+hai\s+(?:kya|tumhe)|mere\s+baare\s+(?:mein|me)\s+kya\s+yaad|mera\s+(?:favorite|favourite|pasandida|naam|birthday|color|colour|rang)\s+kya\s+hai|मेरे\s+बारे\s+में\s+क्या\s+याद|मेरा\s+(?:फेवरेट|पसंदीदा|रंग)\s+क्या\s+है)/i;
+      if (memRecallRxJs.test(q)) {
+        const res = HinataMemoryClient.query('ALL', '');
+        const items = res.items || [];
+        const matched = items.filter((it) => {
+          const hay = `${it.title || ''} ${it.content || ''} ${it.keywords || ''}`.toLowerCase();
+          return q.split(/\s+/).some((w) => w.length >= 3 && hay.includes(w));
+        });
+        const chosen = matched.length ? matched : items.slice(0, 3);
+        return {
+          html: chosen.length
+            ? `${prefix}Mujhe yaad hai:<br>• ${chosen.map(it => escapeHtml(it.content)).join('<br>• ')}`
+            : `${prefix}Abhi is baare mein koi saved memory nahi mili.`
+        };
+      }
+      if (memSaveRxJs.test(q)) {
+        const cleanedFact = stripMemorySaveWrapperJs(query);
+        const normFact = typeof devanagariToHinglish === 'function' ? devanagariToHinglish(cleanedFact) : cleanedFact;
         HinataMemoryClient.save({
-          category: /birthday/i.test(q) ? 'IMPORTANT_DATE' : 'HAPPY_MOMENT',
-          title: query.slice(0, 48),
-          content: query,
-          keywords: 'offline auto save',
-          importance: /birthday/i.test(q) ? 5 : 3,
+          category: /birthday|janamdin/i.test(q) ? 'IMPORTANT_DATE' : (/happy\s*moment/i.test(q) ? 'HAPPY_MOMENT' : 'PERSONAL_FACT'),
+          title: (normFact || cleanedFact).slice(0, 48),
+          content: normFact || cleanedFact || query,
+          keywords: `${cleanedFact} ${normFact} auto save`,
+          importance: /birthday/i.test(q) ? 5 : 4,
           isPrivate: false
         });
         renderMemoryUI();
         return {
-          html: `${prefix}Maine yeh baat apni memory me save kar li hai!`
+          html: `${prefix}Maine yeh baat apni permanent memory me save kar li hai: <strong>${escapeHtml(normFact || cleanedFact)}</strong>`
         };
       }
       if (ownerUnlocked && (q.includes('margin') || q.includes('20') || q.includes('40') || q.includes('profit'))) {
@@ -5635,6 +6272,14 @@
         (l.includes('screen') && /(padh|read|samjh|bata|kya|news|paper|text|explain)/i.test(l)) ||
         /(screen padho|read screen|ye kya likha|isko samjhao|ise samjhao|news samjhao|sirf .*padho|sirf .*batao|itna padho|upar wala padho|neeche wala padho)/i.test(l)
       );
+    }
+
+    function stripMemorySaveWrapperJs(raw) {
+      const s = String(raw || '')
+        .replace(/^(?:(?:hinata|lucy|jarvis|ld|heena|hey|ok|please|tum|aap|apne|apni|meri|mere|is\s+baat\s+ko|हिनाता|लूसी|तुम|आप|अपने|अपनी)[\s,:]+)*(?:memory\s+(?:mein|me)\s+)?(?:(?:save|daal|rakh)\s*(?:kar\s*(?:lo|do|lena|de)|lo|do)?|yaad\s+rakh(?:na|lo|le)?|note\s+rakh(?:na|lo)|remember(?:\s+this|\s+that)?|मेमोरी\s*(?:में|मे)\s*(?:सेव|डाल|रख)\s*(?:कर\s*(?:लो|दो))?|सेव\s*कर\s*(?:लो|दो)|याद\s*रख(?:ना|लो)?)(?:\s*(?:kar\s*(?:lo|do)|ki|that|:|,|-|—|कि))?\s*/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return s || String(raw || '').trim();
     }
 
     function escapeHtml(s) {
@@ -6245,9 +6890,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
+        /(?:notification(?:s|\s*panel|\s*shade)?\s*(?:kholo|open|dikhao)|quick\s*settings?\s*(?:kholo|open)|control\s*(?:panel|center)\s*(?:kholo|open)|auto\s*scroll\s*(?:shuru|start|chalu|on|band|stop|off|roko)|(?:10|das)\s*(?:sec|second|seconds)\s*(?:aage|peeche|forward|back)|नोटिफिकेशन\s*खोलो|क्विक\s*सेटिंग्स?\s*खोलो|ऑटो\s*स्क्रॉल)/i.test(l) ||
         /(?:^|\b)(morning\s*brief(?:ing)?|subah\s*k[aei]\s*brief(?:ing)?|good\s*morning\s*brief(?:ing)?|मॉर्निंग\s*ब्रीफ|सुबह\s*क[ाेी]\s*ब्रीफ)(?:\b|$)/i.test(l) ||
         /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू)|default\s*(morning\s*)?alarm)/i.test(l) ||
         /(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l) ||
+        /(?:\bprotocol\s+(?:study|game|gaming|sleep)\b|\b(?:study|game|gaming|sleep)\s+protocol\b|\bstatus\s+report\b|\btactical\s+hud\b|\bjarvis\s+(?:hud|status|scan)\b|system\s+status|(?:is\s+)?screen\s+(?:ko\s+)?(?:scan|analyze)|battery\s+(?:usage|settings)|storage\s+settings|app\s+info|whatsapp\s+chat|maps?\s+navigat|exam\s*coach|agla\s+question|aaj\s+ka\s+revision|100\s*%\s*yaad\s+ho\s+gaya|khud\s+likh\s+sakt|exam\s+progress|roz\s+\d{1,2})/i.test(l) ||
+        /(?:(?:warm\s+)?companion\s*mode|girlfriend\s*mode|jarvis\s*(?:pro)?\s*mode|clipboard\s*(?:dikhao|show|vault|se)|pichh?la\s+copy|guna|bhag|square\s*root|\bpercent\b|\b(?:km|kg|celsius|fahrenheit|gb|miles)\b|aaj\s+(?:kya|kaun\s*sa|ki)\s*(?:din|date|tarikh)|mera\s+e?mail|naya\s+e?mail|wala\s+e?mail|reply\s+box|comment\s+likho|\bundo\b|pichh?la\s+(?:kaam|action))/i.test(l) ||
         /(?:(?:download|downloading)\s*link|direct\s*(?:download|link)|(?:pdf|vrm|zip|epub|apk)\s*(?:download|link|chahiye|bhejo|do|de\s*do|nikalo|dhundho|find|search)|\.(?:pdf|vrm|zip|epub|apk)\b|पीडीएफ\s*(?:डाउनलोड|लिंक|चाहिए|भेजो|दो)|डाउनलोड\s*लिंक)/i.test(l) ||
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
         /(sleep\s*timer|स्लीप\s*टाइमर|timer\s*(cancel|hatao|band|off|stop|रद्द|हटाओ|बंद)|cancel\s*(sleep\s*)?timer|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक|is\s*platform|इस\s*प्लेटफॉर्म)/i.test(l) ||
@@ -6303,6 +6951,140 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         }
       }
 
+      // 0a-Pro: Companion Mode Toggle, Clipboard Vault & 100% Offline Brain (Calculator/Units/Date)
+      if (/((?:warm\s+)?companion\s*mode\s*(?:on|chalu)|girlfriend\s*mode\s*(?:on|chalu)|कंपैनियन\s*मोड\s*ऑन)/i.test(l)) {
+        setWarmCompanionUi(true);
+        addBubble('Hinata', `${prefix}<strong>Warm Companion Mode</strong> ON ho gaya! Ab bilkul relaxed aur friendly mood mein baat karte hain.`);
+        return true;
+      }
+      if (/(jarvis\s*(?:pro)?\s*mode\s*(?:on|chalu)|(?:warm\s+)?companion\s*mode\s*(?:off|band)|girlfriend\s*mode\s*(?:off|band))/i.test(l)) {
+        setWarmCompanionUi(false);
+        addBubble('Hinata', `${prefix}<strong>Jarvis Pro Mode</strong> active hai — crisp aur focused.`);
+        return true;
+      }
+      if (/(clipboard\s*(?:dikhao|show|vault|batao)|pichh?la\s+copy\s*(?:kya\s+tha|batao|dikhao))/i.test(l)) {
+        if (window.AndroidBridge?.getClipboardVaultJson) {
+          const items = JSON.parse(window.AndroidBridge.getClipboardVaultJson() || '[]');
+          if (!items.length) {
+            addBubble('Hinata', `${prefix}Clipboard Vault abhi khali hai.`);
+          } else if (/pichh?la\s+copy/i.test(l)) {
+            addBubble('Hinata', `<strong>📋 Last Copied:</strong><br>${escapeHtml(items[0].text || '')}`);
+          } else {
+            const listHtml = items.slice(0, 5).map((x, idx) => `${idx + 1}. ${escapeHtml(String(x.text || '').slice(0, 90))}`).join('<br>');
+            addBubble('Hinata', `<strong>📋 Clipboard Vault (${items.length})</strong><br>${listHtml}`);
+          }
+          return true;
+        }
+      }
+      if (window.AndroidBridge?.evaluateOfflineBrain) {
+        try {
+          const off = JSON.parse(window.AndroidBridge.evaluateOfflineBrain(normRaw) || '{}');
+          if (off.ok && off.display) {
+            addBubble('Hinata', `<strong>${escapeHtml(off.title || 'Offline Brain')}</strong><br>${escapeHtml(off.display)}`);
+            if (off.speak) { window.__skipImmediateRoutineSpeak = true; speak(off.speak); }
+            return true;
+          }
+        } catch (e) {}
+      }
+
+      // 0a-Jarvis: House Party Protocols, Tactical HUD, Screen Scan, Deep-Link Teleport & Exam Coach 2027
+      if (/(\bprotocol\s+study\b|\bstudy\s+protocol\b|\bprotocol\s+gam(?:e|ing)\b|\bgam(?:e|ing)\s+protocol\b|\bprotocol\s+sleep\b|\bsleep\s+protocol\b)/i.test(l)) {
+        const pName = /gam/i.test(l) ? 'game' : (/sleep/i.test(l) ? 'sleep' : 'study');
+        if (window.AndroidBridge?.runJarvisProtocol) {
+          const out = JSON.parse(window.AndroidBridge.runJarvisProtocol(pName) || '{}');
+          addBubble('Hinata', `<strong>${escapeHtml(out.title || 'Jarvis Protocol')}</strong><br>${escapeHtml(out.popup || '')}`);
+          if (out.speak) { window.__skipImmediateRoutineSpeak = true; speak(out.speak); }
+          return true;
+        }
+      }
+      if (/(\bstatus\s+report\b|\btactical\s+hud\b|\bjarvis\s+(?:hud|status)\b|system\s+status\s*(?:batao|dikhao|report)?)/i.test(l)) {
+        if (window.AndroidBridge?.getJarvisTacticalHud) {
+          const hud = JSON.parse(window.AndroidBridge.getJarvisTacticalHud() || '{}');
+          addBubble('Hinata', `${escapeHtml(hud.popup || 'HUD ready').replace(/\n/g, '<br>')}`);
+          if (hud.speak) { window.__skipImmediateRoutineSpeak = true; speak(hud.speak); }
+          return true;
+        }
+      }
+      if (/((?:is\s+)?screen\s+(?:ko\s+)?(?:scan|analyze)\s*(?:karo|kijiye)?|\bscan\s+karo\b|\bjarvis\s+scan\b)/i.test(l)) {
+        if (window.AndroidBridge?.scanExternalScreenWithJarvis) {
+          const res = window.AndroidBridge.scanExternalScreenWithJarvis();
+          if (res === '__ASYNC__') {
+            window.__skipImmediateRoutineSpeak = true;
+            voiceStatus.textContent = 'Jarvis screen scan...';
+            return true;
+          }
+          addBubble('Hinata', `${prefix}${escapeHtml(res)}`);
+          return true;
+        }
+      }
+      if (window.AndroidBridge?.teleportDeepLink) {
+        let teleTarget = '';
+        let teleArg = '';
+        if (/(battery\s+(?:usage|settings))/i.test(l)) teleTarget = 'battery';
+        else if (/(storage\s+settings)/i.test(l)) teleTarget = 'storage';
+        else if (/(app\s+info|app\s+details)/i.test(l)) {
+          teleTarget = 'app_info';
+          teleArg = l.replace(/(app\s+info|app\s+details|kholo|open|pe\s+jao|ka|ki|ke)/gi, ' ').trim();
+        } else {
+          const mm = normRaw.match(/(?:(?:google\s+maps\s+)?navigation\s+(?:to\s+|for\s+)?(.+)|(.+?)\s+(?:ka|ke\s+liye)\s+(?:rasta|navigation)\s*(?:chalu|shuru|lagao|dikhao|batao)?|navigate\s+to\s+(.+))/i);
+          const wm = normRaw.match(/(?:whatsapp\s+(?:par|pe|mein)?\s*(?:chat|msg)\s*(?:kholo|open)?\s*(.+)|(.+?)\s+(?:ka|ki)\s+whatsapp\s+chat)/i);
+          if (mm) {
+            teleTarget = 'maps_nav';
+            teleArg = (mm[1] || mm[2] || mm[3] || '').trim();
+          } else if (wm) {
+            teleTarget = 'whatsapp_chat';
+            teleArg = (wm[1] || wm[2] || '').trim();
+          }
+        }
+        if (teleTarget) {
+          const out = JSON.parse(window.AndroidBridge.teleportDeepLink(teleTarget, teleArg) || '{}');
+          addBubble('Hinata', `${prefix}${escapeHtml(out.popup || 'Teleported!')}`);
+          if (out.speak) { window.__skipImmediateRoutineSpeak = true; speak(out.speak); }
+          return true;
+        }
+      }
+      if (window.AndroidBridge?.examCoachGetDashboard) {
+        const subjHitMatch = normRaw.match(/\b(physics|chemistry|maths|mathematics|biology|english|hindi|science|history|geography|economics|computer)\b/i);
+        const subjName = subjHitMatch ? (subjHitMatch[1].charAt(0).toUpperCase() + subjHitMatch[1].slice(1).toLowerCase()) : '';
+        if (/(100\s*%\s*(?:yaad|yad|master|complete)|mujhe\s+(?:100\s*%\s*)?(?:yaad|yad)\s+ho\s+gaya|khud\s+likh\s+sakt)/i.test(l)) {
+          const res = JSON.parse(window.AndroidBridge.examCoachConfirmMastered() || '{}');
+          const msg = res.ok
+            ? `Shabash Boss! ${res.subjectName} ka question 100% MASTERED ho gaya (${res.masteredCount}/${res.totalCount}). ${res.hasNext ? 'Agla question ke liye bolein "agla question pucho"!' : 'Saare questions complete!'}`
+            : 'Abhi koi active Exam Coach question nahi chal raha. Pehle bolein "agla question pucho".';
+          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
+          return true;
+        }
+        if (subjName && /\b(roz|daily|har\s+din)\b.*\b(\d{1,2})(?:[:.](\d{2}))?/i.test(l)) {
+          const tm = l.match(/\b(\d{1,2})(?:[:.](\d{2}))?/);
+          let hr = tm ? parseInt(tm[1], 10) : 18;
+          const mn = tm && tm[2] ? parseInt(tm[2], 10) : 0;
+          if ((/pm|shaam|sham|raat|dopahar/i.test(l) || (hr >= 4 && hr <= 11 && /shaam/i.test(l))) && hr < 12) hr += 12;
+          if (/am|subah/i.test(l) && hr === 12) hr = 0;
+          const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subjName, hr, mn, true) || '{}');
+          addBubble('Hinata', `${prefix}${escapeHtml(out.message || 'Schedule saved.')}`);
+          return true;
+        }
+        if (/(exam\s+(?:coach\s+)?progress|revision\s+progress|kitna\s+(?:yaad|master)\s+hua)/i.test(l)) {
+          const prog = window.AndroidBridge.getExamCoachProgressSummary(subjName);
+          addBubble('Hinata', `<strong>📊 Exam Coach Progress</strong><br>${escapeHtml(prog)}`);
+          return true;
+        }
+        if (/(agla\s+(?:question|sawal)|next\s+question|aaj\s+ka\s+revision|revision\s+shuru\s+karo|question\s+pucho)/i.test(l)) {
+          const qObj = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
+          if (!qObj.ok) {
+            addBubble('Hinata', `${prefix}${escapeHtml(qObj.message || 'Exam Coach mein PDF import karein.')}`);
+          } else {
+            addBubble('Hinata', `<strong>📚 ${escapeHtml(qObj.subjectName)} (Rev #${qObj.reviewCount})</strong><br>${escapeHtml(qObj.question)}<br><br><span class="text-[#8AB4F8] text-xs">Key Solution:</span> ${escapeHtml(qObj.answer)}<br><span class="text-[#00E5FF] text-xs">100% pakka ho jaye toh bolein: "Haan mujhe 100% yaad ho gaya!"</span>`);
+          }
+          return true;
+        }
+        if (/exam\s*coach/i.test(l)) {
+          window.onHinataOpenExamCoach('__OPEN__');
+          addBubble('Hinata', `${prefix}Exam Coach 2027 khol diya hai — yahan se Subject aur PDF import kar sakte hain!`);
+          return true;
+        }
+      }
+
       // 0c. Read-Only Self-Audit Scanner Trigger
       if (/(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l)) {
         window.__skipImmediateRoutineSpeak = true;
@@ -6328,6 +7110,22 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.__skipImmediateRoutineSpeak = true;
         await handleDirectLinkFinderInChat(raw, prefix, myCmdId);
         return true;
+      }
+
+      // 0e. Home Page Accessibility Shortcuts (Notification shade, Quick Settings, Auto-Scroll, Seek)
+      if (window.AndroidBridge && typeof window.AndroidBridge.executeAccessibilityCommand === 'function') {
+        let accAction = '';
+        if (/(quick\s*settings?|control\s*(?:panel|center)|क्विक\s*सेटिंग्स?)\s*(?:kholo|open|dikhao)?/i.test(l)) accAction = 'open_quick_settings';
+        else if (/(notification(?:s|\s*panel|\s*shade)?\s*(?:kholo|open|dikhao)|नोटिफिकेशन\s*खोलो)/i.test(l)) accAction = 'open_notifications';
+        else if (/(auto\s*scroll\s*(?:shuru|start|chalu|on)|ऑटो\s*स्क्रॉल\s*(?:शुरू|चालू))/i.test(l)) accAction = 'auto_scroll_on';
+        else if (/(auto\s*scroll\s*(?:band|stop|off|roko)|ऑटो\s*स्क्रॉल\s*(?:बंद|रोको))/i.test(l)) accAction = 'auto_scroll_off';
+        else if (/((?:10|das)\s*(?:sec|second|seconds)\s*(?:aage|forward))/i.test(l)) accAction = 'yt_seek_fwd';
+        else if (/((?:10|das)\s*(?:sec|second|seconds)\s*(?:peeche|piche|back))/i.test(l)) accAction = 'yt_seek_bwd';
+        if (accAction) {
+          const outMsg = window.AndroidBridge.executeAccessibilityCommand(accAction, normRaw);
+          addBubble('Hinata', `${prefix}${escapeHtml(outMsg || 'Ho gaya!')}`);
+          return true;
+        }
       }
 
       // 0b. Wake-Word Voice Toggle
@@ -7049,34 +7847,37 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           if (/(^(hi|hello|hey|namaste|good morning|good night|good evening)\b|cute|pyari|sweet|beautiful|awesome|amazing|shukriya|thanks|thank you|love you|best friend)/i.test(clean)) {
             Hinata3DAnimator.triggerGesture('shy');
           }
-        if (/(yaad rakh|remember|happy moment|mera birthday)/i.test(clean) && !isScreenReadCommand(clean)) {
+        if (/(yaad\s*rakh|memory\s*(?:mein|me)\s*(?:save|daal|rakh)|save\s*kar\s*(?:lo|do|lena)|remember|happy\s*moment|mera\s*birthday|मेमोरी\s*(?:में|मे)\s*सेव|सेव\s*कर\s*(?:लो|दो)|याद\s*रख)/i.test(clean) && !isScreenReadCommand(clean)) {
+          const cleanedFact = stripMemorySaveWrapperJs(clean);
+          const normFact = typeof devanagariToHinglish === 'function' ? devanagariToHinglish(cleanedFact) : cleanedFact;
           HinataMemoryClient.save({
-            category: /birthday/i.test(clean) ? 'IMPORTANT_DATE' : 'HAPPY_MOMENT',
-            title: clean.slice(0, 48),
-            content: clean,
-            keywords: 'explicit remember',
-            importance: /birthday/i.test(clean) ? 5 : 3,
+            category: /birthday|janamdin/i.test(clean) ? 'IMPORTANT_DATE' : (/happy\s*moment/i.test(clean) ? 'HAPPY_MOMENT' : 'PERSONAL_FACT'),
+            title: (normFact || cleanedFact).slice(0, 48),
+            content: normFact || cleanedFact || clean,
+            keywords: `${cleanedFact} ${normFact} explicit remember`,
+            importance: /birthday/i.test(clean) ? 5 : 4,
             isPrivate: false
           });
           renderMemoryUI();
-        } else if (ownerUnlocked && !isScreenReadCommand(clean) && clean.length >= 10 && clean.length <= 220) {
+        } else if (!isScreenReadCommand(clean) && clean.length >= 10 && clean.length <= 220) {
           try {
             let autoCat = null;
             let autoImp = 3;
-            if (/(?:mujhe|muje|i)\s+(?:bahut\s+)?(?:pasand\s+hai|love|like|fav(?:ou?rite)?|nafrat|nahi\s*pasand|dislike)|mera\s+fav(?:ou?rite)?\s+.+/i.test(clean)) {
+            if (/(?:mujhe|muje|i)\s+(?:bahut\s+)?(?:pasand\s+hai|love|like|fav(?:ou?rite)?|nafrat|nahi\s*pasand|dislike)|mera\s+(?:fav(?:ou?rite)?|pasandida)\s+.+/i.test(clean)) {
               autoCat = 'PEOPLE_PREF';
             } else if (/(?:mera|meri|mere|my)\s+(?:board\s*)?(?:exam|paper|pariksha|birthday|bday|janamdin|deadline|interview|test)\b.*(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|kal|parso|next)/i.test(clean)) {
               autoCat = 'IMPORTANT_DATE';
               autoImp = 5;
-            } else if (/(?:mera\s+(?:naam|goal|target|dream|plan|business|kaam)\s+.+\bhai|main\s+[a-z\u0900-\u097F\s]{2,25}\s+me[in]*\s+rehta|i\s+(?:live\s+in|am\s+from|want\s+to\s+become)\s+.+)/i.test(clean)) {
+            } else if (/(?:mera\s+(?:naam|goal|target|dream|plan|business|kaam|favorite|color|colour)\s+.+\bhai|main\s+[a-z\u0900-\u097F\s]{2,25}\s+me[in]*\s+rehta|i\s+(?:live\s+in|am\s+from|want\s+to\s+become)\s+.+)/i.test(clean)) {
               autoCat = 'PERSONAL_FACT';
             }
             if (autoCat) {
+              const normFact = typeof devanagariToHinglish === 'function' ? devanagariToHinglish(clean) : clean;
               HinataMemoryClient.save({
                 category: autoCat,
-                title: clean.slice(0, 48),
-                content: clean,
-                keywords: 'creator auto memory',
+                title: (normFact || clean).slice(0, 48),
+                content: normFact || clean,
+                keywords: `${clean} ${normFact} auto memory`,
                 importance: autoImp,
                 isPrivate: false
               });
@@ -7098,13 +7899,30 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               : (activeVibe === 'focused'
                   ? 'CREATOR VIBE SYNC (Calm Pro Collaborator): Crisp, warm, supportive collaborator style — zero nagging, zero pressure, clear next steps.'
                   : 'CREATOR VIBE SYNC (Stress-Free Best-Friend Companion): Default to a warm, relaxed, supportive, playful best-friend vibe with LD Sir — natural Hindi/Hinglish banter, caring check-ins about mood/day/chai/music/chill vibe rather than lecturing or adding study/work pressure.'));
-        const personaStyle = !ownerUnlocked
-          ? vibeInstructions
-          : (isEmotionalTopic
-              ? (hinataMood === 'girlfriend'
-                  ? `${vibeInstructions} Personal/emotional moment: respond with genuine warmth, care, and gentle affection.`
-                  : `${vibeInstructions} Personal/emotional moment: respond like a warm, supportive close companion.`)
-              : `${vibeInstructions} Keep everyday chats relaxed, warm, and natural.`);
+        let examCoachCtx = '';
+        try {
+          if (warmCompanionMode && window.AndroidBridge?.examCoachGetDashboard) {
+            const ed = JSON.parse(window.AndroidBridge.examCoachGetDashboard() || '{}');
+            if ((ed.totalCount || 0) > 0) {
+              examCoachCtx = ` [EXAM PROGRESS SNAPSHOT: ${ed.masteredCount || 0}/${ed.totalCount} mastered (${ed.todayMasteredCount || 0} today) — celebrate ONLY when user mentions study/progress, never nag unasked.]`;
+            }
+          }
+        } catch (e) {}
+        const lateNightCareHint = (warmCompanionMode && clkNow && (Number(clkNow.hour24 || 0) >= 22 || Number(clkNow.hour24 || 0) <= 4))
+          ? ' Late-night study companion warmth: gently remind once in conversation to sip water or rest eyes during breaks—never nag.'
+          : '';
+        const warmCompanionGuide = warmCompanionMode
+          ? `WARM COMPANION MODE ON: Act as a warm, cheerful, caring late-night study companion in natural conversational Hinglish — light friendly banter, celebrating completed Exam Coach milestones enthusiastically, naturally weaving saved memories without robotic dryness, maintaining respectful healthy boundaries.${lateNightCareHint}${examCoachCtx}`
+          : '';
+        const personaStyle = warmCompanionMode
+          ? warmCompanionGuide
+          : (!ownerUnlocked
+              ? vibeInstructions
+              : (isEmotionalTopic
+                  ? (hinataMood === 'girlfriend'
+                      ? `${vibeInstructions} Personal/emotional moment: respond with genuine warmth, care, and gentle affection.`
+                      : `${vibeInstructions} Personal/emotional moment: respond like a warm, supportive close companion.`)
+                  : `${vibeInstructions} Keep everyday chats relaxed, warm, and natural.`));
         const paBehavior = `HUMAN CONVERSATION & COMPANION RULES:
 - ZERO UNSOLICITED STUDY/EXAM NAGGING: NEVER bring up studying, exams, quizzes, syllabus, homework, or ask "aaj kaunsa topic padhna hai?" during greetings ("Hi", "Good morning", "Namaste") or casual chat. Enter study/tutor mode ONLY if the user explicitly asks to study or asks an academic question.
 - Speak naturally like two real humans talking in clear, relaxed Hindi/Hinglish (2-4 natural spoken sentences — zero robotic filler, zero unsolicited giant bullet dumps).
@@ -7118,9 +7936,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         try { learnHabitFromMessage(clean); } catch (e) {}
         const _moodInfo = (() => { try { return detectUserMoodAndTone(clean); } catch (e) { return { mood: 'normal', guide: '' }; } })();
         const _habitCtx = (() => { try { return buildHabitContext(); } catch (e) { return ''; } })();
+        const _nativeHabitCtx = (() => {
+          try {
+            return (window.AndroidBridge && typeof window.AndroidBridge.getBossHabitAdaptiveContext === 'function')
+              ? String(window.AndroidBridge.getBossHabitAdaptiveContext(clean) || '').trim()
+              : '';
+          } catch (e) { return ''; }
+        })();
         try { updateQuizModeFromMessage(clean); } catch (e) {}
         const _quizCtx = (() => { try { return getQuizModePrompt(); } catch (e) { return ''; } })();
-        const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_quizCtx}`;
+        const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}`;
         const isFinanceExpertQuery = /(finance|market|nifty|sensex|mutual\s*fund|sip|compounding|inflation|mahangai|rbi|repo\s*rate|gold|silver|fd|fixed\s*deposit|debt|equity|stock|share\s*market|tax|itr|gst|crypto|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|फाइनेंस|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
         const isPublicNewsQuery = /(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\s+.{3,}\s+ho\s+raha)/i.test(clean);
         const wantsDownloadOrShopping = /(pdf|link|download|product|recommend|shoes|phone|earbuds|watch|laptop|budget|under\s*\d)/i.test(clean);
@@ -7606,9 +8431,37 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const readScreenBtn = document.getElementById('readScreenBtn');
     const enableAccBtn = document.getElementById('enableAccBtn');
     const accBadge = document.getElementById('accBadge');
+    const ytAutoSkipSwitch = document.getElementById('ytAutoSkipSwitch');
+    const accRebindBanner = document.getElementById('accRebindBanner');
+    const accRebindFixBtn = document.getElementById('accRebindFixBtn');
+    const accRebindCloseBtn = document.getElementById('accRebindCloseBtn');
+
+    function setSwitchUiState(el, on) {
+      if (!el) return;
+      el.classList.toggle('on', !!on);
+      el.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+
+    window.onHinataAccDisconnected = function() {
+      if (accRebindBanner) accRebindBanner.classList.remove('hidden');
+      if (typeof refreshAccessibilityStatus === 'function') refreshAccessibilityStatus();
+    };
+    if (accRebindFixBtn) {
+      accRebindFixBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.openAccessibilitySettings) window.AndroidBridge.openAccessibilitySettings();
+      });
+    }
+    if (accRebindCloseBtn && accRebindBanner) {
+      accRebindCloseBtn.addEventListener('click', () => accRebindBanner.classList.add('hidden'));
+    }
 
     function refreshAccessibilityStatus() {
       try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.isYtAutoSkipAdEnabled === 'function') {
+          setSwitchUiState(ytAutoSkipSwitch, !!window.AndroidBridge.isYtAutoSkipAdEnabled());
+        } else {
+          setSwitchUiState(ytAutoSkipSwitch, localStorage.getItem('hinata_yt_skip_ad_v1') !== '0');
+        }
         if (window.AndroidBridge && typeof window.AndroidBridge.isAccessibilityEnabled === 'function') {
           const on = !!window.AndroidBridge.isAccessibilityEnabled();
           const settingsOn = !on && typeof window.AndroidBridge.isAccessibilitySettingsEnabled === 'function'
@@ -7617,9 +8470,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           if (on) {
             accBadge.textContent = 'ON ✓';
             accBadge.className = 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold';
+            if (accRebindBanner) accRebindBanner.classList.add('hidden');
           } else if (settingsOn) {
             accBadge.textContent = 'Rebinding ⚠';
             accBadge.className = 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FCD34D] text-[10px] font-semibold';
+            if (accRebindBanner) accRebindBanner.classList.remove('hidden');
           } else {
             accBadge.textContent = 'OFF';
             accBadge.className = 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[#9AA0A6] text-[10px] font-semibold';
@@ -7631,6 +8486,17 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         accBadge.textContent = 'APK Only';
       }
       if (typeof refreshSettingsSummaries === 'function') refreshSettingsSummaries();
+    }
+    if (ytAutoSkipSwitch) {
+      ytAutoSkipSwitch.addEventListener('click', () => {
+        const cur = ytAutoSkipSwitch.getAttribute('aria-checked') === 'true';
+        const next = !cur;
+        try { localStorage.setItem('hinata_yt_skip_ad_v1', next ? '1' : '0'); } catch (e) {}
+        if (window.AndroidBridge && typeof window.AndroidBridge.setYtAutoSkipAdEnabled === 'function') {
+          window.AndroidBridge.setYtAutoSkipAdEnabled(next);
+        }
+        setSwitchUiState(ytAutoSkipSwitch, next);
+      });
     }
     const callGuardBadge = document.getElementById('callGuardBadge');
     const toggleCallAlertBtn = document.getElementById('toggleCallAlertBtn');
@@ -7745,6 +8611,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const wakeWordSubtitle = document.getElementById('wakeWordSubtitle');
     const inAppWakeSwitch = document.getElementById('inAppWakeSwitch');
     const inAppWakeSubtitle = document.getElementById('inAppWakeSubtitle');
+    const airWaveSwitch = document.getElementById('airWaveSwitch');
+    const airWaveSubtitle = document.getElementById('airWaveSubtitle');
     const wakeNameInput = document.getElementById('wakeNameInput');
     const saveWakeNameBtn = document.getElementById('saveWakeNameBtn');
     const wakeNameSavedMsg = document.getElementById('wakeNameSavedMsg');
@@ -8005,8 +8873,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (inAppWakeSwitch) inAppWakeSwitch.setAttribute('aria-checked', inAppWw ? 'true' : 'false');
         if (inAppWakeSubtitle) {
           inAppWakeSubtitle.textContent = inAppWw
-            ? `ON — Home/Chat par "${savedWakeName}" bolkar hands-free poochhein`
+            ? `ON — Unified Sherpa KWS "${savedWakeName}" active (Zero flicker)`
             : 'OFF by default — Home/Chat par bhi wake name listening chalu karein';
+        }
+        const airOn = (window.AndroidBridge && typeof window.AndroidBridge.isAirWaveEnabled === 'function')
+          ? !!window.AndroidBridge.isAirWaveEnabled()
+          : (localStorage.getItem('hinata_air_wave_v1') !== '0');
+        if (airWaveSwitch) {
+          airWaveSwitch.classList.toggle('on', airOn);
+          airWaveSwitch.setAttribute('aria-checked', airOn ? 'true' : 'false');
+        }
+        if (airWaveSubtitle) {
+          airWaveSubtitle.textContent = airOn
+            ? 'ON — Haath paas laakar bina touch kiye mic kholein'
+            : 'OFF — Sensor wave trigger band hai';
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.getWakeEngineStatus === 'function') {
           syncVoiceMatchUI(JSON.parse(window.AndroidBridge.getWakeEngineStatus() || '{}'));
@@ -8067,6 +8947,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           if (applied || cur) {
             addBubble('Hinata', `In-App Hands-Free Wake ("${escapeHtml(savedWakeName)}") ab <strong>${applied ? 'ON' : 'OFF'}</strong> hai!`);
           }
+        } catch (e) {}
+      });
+    }
+    if (airWaveSwitch) {
+      airWaveSwitch.addEventListener('click', () => {
+        try {
+          const cur = airWaveSwitch.getAttribute('aria-checked') === 'true';
+          const next = !cur;
+          try { localStorage.setItem('hinata_air_wave_v1', next ? '1' : '0'); } catch (e) {}
+          if (window.AndroidBridge && typeof window.AndroidBridge.setAirWaveEnabled === 'function') {
+            window.AndroidBridge.setAirWaveEnabled(next);
+          }
+          refreshBubbleStatus();
+          addBubble('Hinata', `Air Wave Proximity Trigger ab <strong>${next ? 'ON' : 'OFF'}</strong> hai!`);
         } catch (e) {}
       });
     }
