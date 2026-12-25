@@ -1152,12 +1152,13 @@ class HinataAccessibilityService : AccessibilityService() {
         fun readVisibleInboxOrArticleText(maxChars: Int = 4600): String {
             if (hasSensitivePasswordOrPaymentUi()) return ""
             val svc = instance ?: return ""
-            return runOnMainSync(450L) {
-                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync ""
+            var resultText = ""
+            runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
                 val rootPkg = try { root.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
                 if (rootPkg == svc.packageName || svc.isIgnoredPackage(rootPkg) || isPaymentOrBankingPackage(rootPkg) || CommandParser.isGamePackage(rootPkg)) {
                     try { root.recycle() } catch (_: Exception) {}
-                    return@runOnMainSync ""
+                    return@runOnMainSync false
                 }
                 val items = mutableListOf<Pair<Int, String>>()
                 val seen = LinkedHashSet<String>()
@@ -1196,8 +1197,10 @@ class HinataAccessibilityService : AccessibilityService() {
                     if (sb.length + line.length + 1 > maxChars) break
                     sb.append(line).append('\n')
                 }
-                sb.toString().trim()
+                resultText = sb.toString().trim()
+                resultText.isNotEmpty()
             }
+            return resultText
         }
 
         /**

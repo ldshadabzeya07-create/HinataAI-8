@@ -3654,8 +3654,7 @@ class BubbleService : Service() {
             }
             is ParsedCommand.SaveMemory -> {
                 val cleanFact = devanagariToHinglish(cmd.fact)
-                val keywords = if (cleanFact != cmd.fact) "${cmd.fact}, $cleanFact" else ""
-                memoryDb?.rememberWithStatusAsync("PERSONAL_FACT", cleanFact.ifBlank { cmd.fact }, keywords) { res ->
+                memoryDb?.rememberWithStatusAsync("PERSONAL_FACT", cleanFact.ifBlank { cmd.fact }) { res ->
                     if (isServiceDestroyed) return@rememberWithStatusAsync
                     val isNew = res.second
                     val displayFact = cleanFact.ifBlank { cmd.fact }

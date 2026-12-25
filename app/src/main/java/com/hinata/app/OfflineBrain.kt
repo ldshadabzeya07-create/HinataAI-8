@@ -131,7 +131,7 @@ object OfflineBrain {
         }
         if (toU.isEmpty() || fromU == toU) return null
 
-        val converted: Double? = when {
+        val converted: Double = when {
             fromU == "km" && toU == "m" -> valNum * 1000.0
             fromU == "m" && toU == "km" -> valNum / 1000.0
             fromU == "km" && toU == "mile" -> valNum * 0.621371
