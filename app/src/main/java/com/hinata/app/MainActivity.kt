@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         var isMainActivityForeground: Boolean = false
 
+        val isInForeground: Boolean
+            get() = isMainActivityForeground
+
         @Volatile
         var lastInAppAudioSessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
 
@@ -1144,6 +1147,7 @@ class MainActivity : AppCompatActivity() {
                         startService(i)
                     }
                 } catch (_: Exception) {}
+                runOnUiThread { scheduleUnifiedHomeWakeSync(350L) }
             } else if (BubbleService.isServiceRunning) {
                 try {
                     val i = Intent(this@MainActivity, BubbleService::class.java).apply {
@@ -1163,7 +1167,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setWakeWordName(name: String): String {
-            val clean = name.trim().ifEmpty { "Hinata" }.take(28)
+            val clean = name.trim().ifEmpty { "Lucy" }.take(28)
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .edit().putString("wake_word_name", clean).apply()
             if (BubbleService.isServiceRunning) {
@@ -1240,7 +1244,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getWakeWordName(): String {
             return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+                .getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
         }
 
         @JavascriptInterface
@@ -1339,7 +1343,12 @@ class MainActivity : AppCompatActivity() {
         fun speakText(text: String) {
             isHomeVoiceSpeaking = true
             pauseUnifiedWakeServiceForAudio()
-            voiceHelper?.speak(CommandParser.normalizeDigitsToEnglish(text))
+            try {
+                voiceHelper?.speak(CommandParser.normalizeDigitsToEnglish(text))
+            } catch (_: Exception) {
+                isHomeVoiceSpeaking = false
+                scheduleUnifiedHomeWakeSync(420L)
+            }
         }
 
         @JavascriptInterface
@@ -2729,7 +2738,7 @@ class MainActivity : AppCompatActivity() {
                     } else true
                 } catch (_: Exception) { false }
 
-                val wakeName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+                val wakeName = prefs.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
                 val bubbleEnabled = prefs.getBoolean("floating_bubble_enabled", false)
                 val bubbleWakeEnabled = prefs.getBoolean("wake_word_enabled", false)
                 val inAppWakeEnabled = prefs.getBoolean("in_app_wake_enabled", false)
@@ -3569,7 +3578,7 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed || !isMainActivityForeground) return
         if (isManualNativeMicActive || isHomeVoiceSpeaking || isBubbleManualCaptureActive) return
         val safeWake = JSONObject.quote(wakeUsed.ifBlank { "Lucy" })
-        if (::webView.isInitialized && isTrustedWebOrigin) {
+        if (::webView.isInitialized && (isTrustedWebOrigin || isUrlTrustedForBridge(webView.url))) {
             webView.evaluateJavascript("window.onInAppWakeActivated && window.onInAppWakeActivated($safeWake);", null)
         }
         startNativeMicInternal(requireTrusted = false, continuous = false)
@@ -3763,6 +3772,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         isMainActivityForeground = true
         isAppInForeground = true
+        if (voiceHelper?.isSpeaking() != true) {
+            isHomeVoiceSpeaking = false
+        }
         activeMainRef = java.lang.ref.WeakReference(this)
         HinataTaskNotifier.clearQuietReplyNotification(this)
         if (!isResumedForNotifier) {
@@ -3777,6 +3789,20 @@ class MainActivity : AppCompatActivity() {
                     action = BubbleService.ACTION_SYNC_HOME_WAKE
                 })
             } catch (_: Exception) {}
+        } else {
+            val prefsResume = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+            if (prefsResume.getBoolean("floating_bubble_enabled", false) && Settings.canDrawOverlays(this)) {
+                try {
+                    val bi = Intent(this@MainActivity, BubbleService::class.java).apply {
+                        action = BubbleService.ACTION_SYNC_HOME_WAKE
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(bi)
+                    } else {
+                        startService(bi)
+                    }
+                } catch (_: Exception) {}
+            }
         }
         HinataFinanceScheduler.ensureScheduled(this)
         if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
@@ -3971,6 +3997,18 @@ class MainActivity : AppCompatActivity() {
         isMainActivityForeground = false
         isAppInForeground = false
         stopInAppTtsImmediately()
+        val prefsStop = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        if (BubbleService.isServiceRunning) {
+            try {
+                startService(Intent(this@MainActivity, BubbleService::class.java).apply {
+                    action = if (prefsStop.getBoolean("wake_word_enabled", false)) {
+                        BubbleService.ACTION_RESUME_WAKE_AFTER_APP
+                    } else {
+                        BubbleService.ACTION_PAUSE_WAKE_FOR_APP
+                    }
+                })
+            } catch (_: Exception) {}
+        }
         super.onStop()
     }
 

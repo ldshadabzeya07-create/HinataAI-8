@@ -468,7 +468,10 @@ class HinataVoiceHelper(
 
     fun speak(rawText: String) {
         val clean = sanitizeForSpeech(CommandParser.normalizeDigitsToEnglish(rawText))
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) {
+            mainHandler.post { onSpeakingFinished?.invoke() }
+            return
+        }
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val voiceMode = prefs.getString(KEY_VOICE_MODE, "aoede")?.trim()?.lowercase().orEmpty()

@@ -1432,6 +1432,7 @@
     let recognition = null;
     const modeSubtitle = document.getElementById('modeSubtitle');
     let savedApiKey = '';
+    let __uiDomReady = false;
 
     const OWNER_KEY = 'hinata_owner_unlocked_v1';
     const SECRET_BIZ_B64 = 'VXNlciBpcyBMRCBTaXIuIEJ1c2luZXNzOiBMRCBQcmltZSBOdXRzIChQcmVtaXVtIERyeSBGcnVpdHMpIGluIERoYWthLCBNb3RpaGFyaSwgQmloYXIuIEJ1ZGdldDogUnMgNTAsMDAwIChScyAzMGsgd29ya2luZywgUnMgMjBrIGJhY2t1cCkuIEJhdGNoIDEgKDI2a2cpOiA4a2cgVzQwMCBDYXNoZXcgKH5ScyA2ODAva2cpLCA4a2cgQWxtb25kICh+UnMgNjgwL2tnKSwgMTBrZyBSYWlzaW5zICh+UnMgMjUwL2tnKS4gUG91Y2hlczogNHg2IHN0YW5kLXVwIHppcHBlciB3aXRoIHRyYW5zcGFyZW50IHdpbmRvdyBhdCBCT1RUT007IDMuNXg0IG1pbmltYWxpc3Qgc3RpY2tlciArIEJhc2ljIEZTU0FJLiBQcmljaW5nOiBScyAyMCAoMTVnLCBjb3N0IFJzIDEzLjcwLCB3aG9sZXNhbGUgUnMgMTcsIHJldGFpbGVyIHByb2ZpdCBScyAzLCBuZXQgcHJvZml0IFJzIDMuMzApICYgUnMgNDAgKDMyZywgY29zdCBScyAyNS4zMCwgd2hvbGVzYWxlIFJzIDMzLCByZXRhaWxlciBwcm9maXQgUnMgNywgbmV0IHByb2ZpdCBScyA3LjcwKS4gR1RNOiAya20gcmFkaXVzIGtpcmFuYSBzdG9yZXMsIDEwKzEgZnJlZSBzY2hlbWUu';
@@ -1450,22 +1451,22 @@
 
     function updateMoodButtons() {
       const isGf = hinataMood === 'girlfriend';
-      moodBestFriendBtn.className = !isGf
+      if (moodBestFriendBtn) moodBestFriendBtn.className = !isGf
         ? 'px-3 py-1 rounded-lg bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer'
         : 'px-3 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer';
-      moodGfBtn.className = isGf
+      if (moodGfBtn) moodGfBtn.className = isGf
         ? 'px-3 py-1 rounded-lg bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer'
         : 'px-3 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer';
     }
-    updateMoodButtons();
+    try { updateMoodButtons(); } catch (e) {}
 
-    moodBestFriendBtn.addEventListener('click', () => {
+    if (moodBestFriendBtn) moodBestFriendBtn.addEventListener('click', () => {
       hinataMood = 'bestfriend';
       try { localStorage.setItem(MOOD_KEY, hinataMood); } catch (e) {}
       if (typeof setWarmCompanionUi === 'function') setWarmCompanionUi(false);
       updateMoodButtons();
     });
-    moodGfBtn.addEventListener('click', () => {
+    if (moodGfBtn) moodGfBtn.addEventListener('click', () => {
       hinataMood = 'girlfriend';
       try { localStorage.setItem(MOOD_KEY, hinataMood); } catch (e) {}
       if (typeof setWarmCompanionUi === 'function') setWarmCompanionUi(true);
@@ -1616,7 +1617,7 @@
             : 'Daily morning finance notifications paused.';
           financeBriefStatus.classList.remove('hidden');
         }
-        refreshFinanceSettingsUI();
+        try { refreshFinanceSettingsUI(); } catch (e) {}
       } catch (e) {}
     }
 
@@ -1644,7 +1645,7 @@
         askHinata('Aaj ki finance news batao');
       });
     }
-    refreshFinanceSettingsUI();
+    try { refreshFinanceSettingsUI(); } catch (e) {}
 
     function openSettingsSubpage(subId) {
       if (!subId || !SUBPAGE_TITLES[subId]) return;
@@ -1686,12 +1687,15 @@
     });
 
     function refreshSettingsSummaries() {
-      if (settingsApiStatus) settingsApiStatus.textContent = savedApiKey ? 'Connected' : 'Setup';
-      if (settingsVoiceSummary) settingsVoiceSummary.textContent = voiceMode === 'device' ? 'Device Voice' : 'Aoede Studio';
-      if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'Creator' : 'Optional';
-      if (typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI();
-      if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
-      if (typeof refreshCompanionAndVaultSummaries === 'function') refreshCompanionAndVaultSummaries();
+      try {
+        if (settingsApiStatus) settingsApiStatus.textContent = savedApiKey ? 'Connected' : 'Setup';
+        if (settingsVoiceSummary) settingsVoiceSummary.textContent = voiceMode === 'device' ? 'Device Voice' : 'Aoede Studio';
+        if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'Creator' : 'Optional';
+      } catch (e) {}
+      if (!__uiDomReady) return;
+      try { if (typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI(); } catch (e) {}
+      try { if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI(); } catch (e) {}
+      try { if (typeof refreshCompanionAndVaultSummaries === 'function') refreshCompanionAndVaultSummaries(); } catch (e) {}
       try {
         if (settingsBubbleSummary) {
           if (window.AndroidBridge && typeof window.AndroidBridge.hasOverlayPermission === 'function') {
@@ -1782,9 +1786,9 @@
       if (voicePitchVal) voicePitchVal.textContent = ttsPitch.toFixed(2);
       if (voiceSpeedVal) voiceSpeedVal.textContent = ttsRate.toFixed(2);
       syncVoiceConfigToNative();
-      refreshSettingsSummaries();
+      if (__uiDomReady) refreshSettingsSummaries();
     }
-    syncVoiceSettingsUI();
+    try { syncVoiceSettingsUI(); } catch (e) {}
 
     document.querySelectorAll('.voice-mode-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2070,7 +2074,7 @@
       }
       if (typeof updateModeLabel === 'function') updateModeLabel();
     }
-    setDeepBrainUi(deepBrainMode);
+    try { setDeepBrainUi(deepBrainMode); } catch (e) {}
 
     if (deepBrainSwitch) {
       deepBrainSwitch.addEventListener('click', () => {
@@ -2105,7 +2109,7 @@
           : 'Jarvis Pro ON — crisp executive assistant';
       }
     }
-    setWarmCompanionUi(warmCompanionMode);
+    try { setWarmCompanionUi(warmCompanionMode); } catch (e) {}
 
     if (companionModeSwitch) {
       companionModeSwitch.addEventListener('click', () => {
@@ -2214,7 +2218,7 @@
       } catch (e) {}
     };
 
-    settingsIconBtn.addEventListener('click', () => {
+    if (settingsIconBtn) settingsIconBtn.addEventListener('click', () => {
       if (typeof closeDrawer === 'function') closeDrawer();
       openTab('Settings');
     });
@@ -2492,9 +2496,11 @@
         try { if (window.AndroidBridge && window.AndroidBridge.saveApiKey) window.AndroidBridge.saveApiKey(savedApiKey); } catch (e) {}
       }
     } catch (e) {}
-    updateModeLabel();
+    try {
+      if (typeof updateModeLabel === 'function') updateModeLabel();
+    } catch (e) {}
 
-    saveKeyBtn.addEventListener('click', () => {
+    if (saveKeyBtn) saveKeyBtn.addEventListener('click', () => {
       savedApiKey = apiKeyInput.value.trim();
       try {
         if (savedApiKey) localStorage.setItem('hinata_gemini_key', savedApiKey);
@@ -3931,10 +3937,12 @@
       if (pHair) pHair.addEventListener('click', () => runPreviewGesture('hairTuck', 'Sun rahi hoon...'));
     })();
 
-    HinataLipSyncEngine.mountArc('stageVoiceArc');
-    HinataLipSyncEngine.mountArc('liveCallVoiceArc');
-    HinataButterflyCanvas.register('stageButterflyCanvas');
-    HinataButterflyCanvas.register('liveCallButterflyCanvas');
+    try {
+      HinataLipSyncEngine.mountArc('stageVoiceArc');
+      HinataLipSyncEngine.mountArc('liveCallVoiceArc');
+      HinataButterflyCanvas.register('stageButterflyCanvas');
+      HinataButterflyCanvas.register('liveCallButterflyCanvas');
+    } catch (e) {}
 
     function openHinataStage3D(captionText) {
       if (!hinataStage3D) return;
@@ -4021,7 +4029,7 @@
       chatInput.addEventListener('focus', () => syncInAppWakePauseState());
       chatInput.addEventListener('blur', () => setTimeout(syncInAppWakePauseState, 180));
     }
-    syncSendStopButton();
+    try { syncSendStopButton(); } catch (e) {}
 
     function stopAllAiActivity(silent, abortReason = 'user_stop') {
       const wasGenerating = isAiGenerating;
@@ -4993,7 +5001,7 @@
         createSession(true);
       }
     }
-    renderChat();
+    try { renderChat(); } catch (e) {}
 
     if (menuBtn) menuBtn.addEventListener('click', () => {
       if (drawerOpen) closeDrawer();
@@ -9355,6 +9363,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       awake = true;
       const wLabel = String(wakeUsed || savedWakeName || 'Lucy').trim();
       openHinataStage3D(`Haan • "${wLabel}" Sun rahi hoon...`);
+      if (micBtn) micBtn.classList.add('mic-listening');
+      if (stageMicBtn) stageMicBtn.textContent = 'Listening...';
       if (voiceStatus) voiceStatus.textContent = `Haan • "${wLabel}" Sun rahi hoon...`;
       setAvatarState('listening');
     };
@@ -9515,7 +9525,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     }
     if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
     if (micBtn) micBtn.addEventListener('click', () => triggerVoiceListening(true));
-    try { applyOwnerUI(); } catch (e) {}
+    try {
+      __uiDomReady = true;
+      applyOwnerUI();
+      if (typeof refreshSettingsSummaries === 'function') refreshSettingsSummaries();
+    } catch (e) {}
 
     const liveCallModal = document.getElementById('liveCallModal');
     const liveCallStatus = document.getElementById('liveCallStatus');

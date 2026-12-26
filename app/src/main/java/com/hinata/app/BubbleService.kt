@@ -144,13 +144,13 @@ class BubbleService : Service() {
             ACTION_UPDATE_WAKE_NAME -> {
                 val rawName = intent.getStringExtra("wake_name")?.trim().orEmpty()
                 mainHandler.post {
-                    wakeWordName = rawName.ifEmpty { "Hinata" }
+                    wakeWordName = rawName.ifEmpty { "Lucy" }
                     sherpaWakeEngine?.updateWakeWordName(wakeWordName)
                     updateBubbleVisualState(activeListening = isCaptureActive())
                     if (isServiceRunning) {
                         startForegroundNotification()
                     }
-                    if (wakeWordEnabled && state == BubbleVoiceState.IDLE) {
+                    if ((wakeWordEnabled || (MainActivity.isMainActivityForeground && isUnifiedInAppWakeWanted(getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)))) && state == BubbleVoiceState.IDLE) {
                         scheduleOfflineWakeResume(280L)
                     }
                 }
@@ -159,10 +159,10 @@ class BubbleService : Service() {
                 mainHandler.post {
                     val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                     wakeWordEnabled = prefs.getBoolean("wake_word_enabled", false)
-                    wakeWordName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+                    wakeWordName = prefs.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
                     sherpaWakeEngine?.updateWakeWordName(wakeWordName)
                     updateBubbleVisualState(activeListening = isCaptureActive())
-                    if (wakeWordEnabled) {
+                    if (wakeWordEnabled || (MainActivity.isMainActivityForeground && isUnifiedInAppWakeWanted(prefs))) {
                         scheduleOfflineWakeResume(350L)
                     } else {
                         stopOfflineWakeStandby(releaseEngine = true)
@@ -172,6 +172,7 @@ class BubbleService : Service() {
             }
             ACTION_PAUSE_WAKE_FOR_APP -> {
                 mainHandler.post {
+                    syncFloatingBubbleOverlayVisibility()
                     wakeHandler.removeCallbacksAndMessages(null)
                     stopOfflineWakeStandby(releaseEngine = false)
                     if (!hasPromotedMicFgs) ensureMicrophoneForegroundService()
@@ -189,10 +190,11 @@ class BubbleService : Service() {
             }
             ACTION_RESUME_WAKE_AFTER_APP, ACTION_SYNC_HOME_WAKE -> {
                 mainHandler.post {
+                    syncFloatingBubbleOverlayVisibility()
                     val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                     wakeWordEnabled = prefsNow.getBoolean("wake_word_enabled", wakeWordEnabled)
                     airWaveEnabled = prefsNow.getBoolean("air_wave_wake_enabled", true)
-                    wakeWordName = prefsNow.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+                    wakeWordName = prefsNow.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
                     sherpaWakeEngine?.updateWakeWordName(wakeWordName)
                     if (airWaveEnabled && isScreenInteractive()) {
                         registerAirWaveSensor()
@@ -329,7 +331,7 @@ class BubbleService : Service() {
     @Volatile
     private var state: BubbleVoiceState = BubbleVoiceState.IDLE
     private var wakeWordEnabled: Boolean = false
-    private var wakeWordName: String = "Hinata"
+    private var wakeWordName: String = "Lucy"
     @Volatile
     private var lastRecognizerDestroyedAtMs: Long = 0L
     @Volatile
@@ -499,10 +501,11 @@ class BubbleService : Service() {
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         wakeWordEnabled = prefs.getBoolean("wake_word_enabled", false)
         airWaveEnabled = prefs.getBoolean("air_wave_wake_enabled", true)
-        wakeWordName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+        wakeWordName = prefs.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
         HinataAccessibilityService.onForegroundPackageChanged = { pkg ->
             mainHandler.post {
                 if (!isServiceDestroyed) {
+                    syncFloatingBubbleOverlayVisibility()
                     if (CommandParser.isGamePackage(pkg)) {
                         HinataAccessibilityService.stopAutoScrollReels()
                         scheduleGameBubbleDim()
@@ -533,7 +536,7 @@ class BubbleService : Service() {
                                 state = BubbleVoiceState.IDLE
                             }
                             HinataVoicePrintEngine.setWakeEngineStatus(
-                                if (MainActivity.isMainActivityForeground) "Paused (In Hinata App)" else "Paused (Game/Protected)",
+                                if (MainActivity.isMainActivityForeground) "Paused (In Lucy App)" else "Paused (Game/Protected)",
                                 ""
                             )
                         } else if (!isCaptureOrExecuting() && isScreenInteractive() && sherpaWakeEngine?.isActivelyListening() != true) {
@@ -949,7 +952,7 @@ class BubbleService : Service() {
     private fun setWakeWordMode(enable: Boolean, announce: Boolean = true) {
         wakeWordEnabled = enable
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-        wakeWordName = prefs.getString("wake_word_name", "Hinata")?.trim()?.ifEmpty { "Hinata" } ?: "Hinata"
+        wakeWordName = prefs.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
         prefs.edit().putBoolean("wake_word_enabled", enable).apply()
         updateBubbleVisualState(activeListening = isCaptureActive())
         if (enable) {
@@ -1532,6 +1535,18 @@ class BubbleService : Service() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun syncFloatingBubbleOverlayVisibility() {
+        val bv = bubbleView ?: return
+        val hideForHome = MainActivity.isMainActivityForeground || HinataTaskNotifier.isCameraVisionForeground
+        if (hideForHome) {
+            if (bv.visibility != View.GONE) bv.visibility = View.GONE
+            removePopup(stopAudio = false)
+        } else {
+            if (bv.visibility != View.VISIBLE) bv.visibility = View.VISIBLE
+            restoreBubbleFullOpacity()
+        }
+    }
+
     private fun hideFloatingBubble() {
         bubbleView?.let {
             try { it.setOnTouchListener(null) } catch (_: Exception) {}
@@ -1721,6 +1736,7 @@ class BubbleService : Service() {
         wrapper.scaleY = 0.75f
         bubbleView = wrapper
         windowManager.addView(wrapper, params)
+        syncFloatingBubbleOverlayVisibility()
         wrapper.animate()
             .alpha(1f).scaleX(1f).scaleY(1f)
             .setDuration(220L)
