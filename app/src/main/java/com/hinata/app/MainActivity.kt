@@ -1,11 +1,13 @@
 package com.hinata.app
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.app.SearchManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,6 +50,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -688,10 +691,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun isBubbleUserEnabled(): Boolean {
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getBoolean("bubble_user_enabled", false)
+        }
+
+        @JavascriptInterface
         fun startBubbleService() {
             if (!requireTrusted()) return
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .edit().putBoolean("floating_bubble_enabled", true).apply()
+                .edit()
+                .putBoolean("bubble_user_enabled", true)
+                .putBoolean("floating_bubble_enabled", true)
+                .apply()
             runOnUiThread {
                 val intent = Intent(this@MainActivity, BubbleService::class.java).apply {
                     action = BubbleService.ACTION_SET_BUBBLE_VISIBLE
@@ -709,6 +721,7 @@ class MainActivity : AppCompatActivity() {
         fun stopBubbleService() {
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .edit()
+                .putBoolean("bubble_user_enabled", false)
                 .putBoolean("floating_bubble_enabled", false)
                 .putBoolean("wake_word_enabled", false)
                 .apply()
@@ -1133,20 +1146,20 @@ class MainActivity : AppCompatActivity() {
                         ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
                     }
                 }
-                if (!prefs.contains("floating_bubble_enabled")) {
-                    prefs.edit().putBoolean("floating_bubble_enabled", false).apply()
+                val bubbleUserOn = prefs.getBoolean("bubble_user_enabled", false)
+                if (bubbleUserOn && BubbleService.isServiceRunning) {
+                    try {
+                        val i = Intent(this@MainActivity, BubbleService::class.java).apply {
+                            action = BubbleService.ACTION_TOGGLE_WAKE_WORD
+                            putExtra("enabled", true)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(i)
+                        } else {
+                            startService(i)
+                        }
+                    } catch (_: Exception) {}
                 }
-                try {
-                    val i = Intent(this@MainActivity, BubbleService::class.java).apply {
-                        action = BubbleService.ACTION_TOGGLE_WAKE_WORD
-                        putExtra("enabled", true)
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(i)
-                    } else {
-                        startService(i)
-                    }
-                } catch (_: Exception) {}
                 runOnUiThread { scheduleUnifiedHomeWakeSync(350L) }
             } else if (BubbleService.isServiceRunning) {
                 try {
@@ -2585,6 +2598,34 @@ class MainActivity : AppCompatActivity() {
         fun isAppInForeground(): Boolean = isMainActivityForeground && MainActivity.isAppInForeground
 
         @JavascriptInterface
+        fun fetchLiveWeatherAsync(reqId: Int): Boolean {
+            if (!requireTrusted()) return false
+            HinataDeviceControls.fetchOpenMeteoWeatherAsync(this@MainActivity) { report ->
+                val obj = JSONObject().apply {
+                    put("ok", report.ok)
+                    put("city", report.city)
+                    put("tempC", report.tempC)
+                    put("condition", report.condition)
+                    put("humidityPct", report.humidityPct)
+                    put("highC", report.highC)
+                    put("lowC", report.lowC)
+                    put("summary", HinataVoiceHelper.normalizeDigitsToEnglish(report.summary))
+                    put("error", report.error)
+                }
+                val safeJson = JSONObject.quote(obj.toString())
+                runOnUiThread {
+                    if (::webView.isInitialized && !isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                        webView.evaluateJavascript(
+                            "window.onLucyWeatherReady && window.onLucyWeatherReady($reqId, $safeJson);",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
         fun notifyAiReplyReady(preview: String) {
             if (!requireTrusted()) return
             HinataTaskNotifier.notifyQuietReplyReady(this@MainActivity, preview)
@@ -2739,7 +2780,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) { false }
 
                 val wakeName = prefs.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
-                val bubbleEnabled = prefs.getBoolean("floating_bubble_enabled", false)
+                val bubbleEnabled = prefs.getBoolean("bubble_user_enabled", false)
                 val bubbleWakeEnabled = prefs.getBoolean("wake_word_enabled", false)
                 val inAppWakeEnabled = prefs.getBoolean("in_app_wake_enabled", false)
                 val speechAvail = SpeechRecognizer.isRecognitionAvailable(this@MainActivity)
@@ -2853,6 +2894,7 @@ class MainActivity : AppCompatActivity() {
                     suggestions.put("Display Over Other Apps is OFF (needed only if you use Floating Bubble).")
                 }
                 workingOk.put("Wake Engine: Sherpa-ONNX KWS (Silent Offline) | KWS Active: ${if (kwsActiveNow) "YES" else "NO"} (frames: $kwsFramesNow) | Assets: ${if (kwsAssetsOk) "Bundled ✓" else "Missing ✗"} | Wake name: \"$wakeName\" (Bubble Wake: ${if (bubbleWakeEnabled) "ON" else "OFF"}, In-App Wake: ${if (inAppWakeEnabled) "ON" else "OFF"})")
+                workingOk.put("Air Wave Dual-Sensor: ${BubbleService.getAirWaveDiagnosticSnapshot()}")
                 if (!kwsAssetsOk) {
                     issues.put("Sherpa-ONNX KWS model files are not bundled in assets/kws/")
                     suggestions.put("Rebuild APK via GitHub Actions so Sherpa-ONNX KWS model files and AAR are bundled cleanly.")
@@ -3791,7 +3833,7 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         } else {
             val prefsResume = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-            if (prefsResume.getBoolean("floating_bubble_enabled", false) && Settings.canDrawOverlays(this)) {
+            if (prefsResume.getBoolean("bubble_user_enabled", false) && Settings.canDrawOverlays(this)) {
                 try {
                     val bi = Intent(this@MainActivity, BubbleService::class.java).apply {
                         action = BubbleService.ACTION_SYNC_HOME_WAKE
@@ -3865,12 +3907,23 @@ class MainActivity : AppCompatActivity() {
         }
         scheduleUnifiedHomeWakeSync(420L)
         if (::webView.isInitialized && isUrlTrustedForBridge(webView.url)) {
-            val rebindNeeded = HinataAccessibilityService.isAccessibilitySettingsEnabled(this) &&
-                !HinataAccessibilityService.isServiceBound()
-            if (rebindNeeded) {
-                webView.post {
-                    if (!isFinishing && !isDestroyed) {
+            val expectedComp = ComponentName(this, HinataAccessibilityService::class.java)
+            val boundByManager = try {
+                val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+                am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)?.any { info ->
+                    val svc = info.resolveInfo?.serviceInfo
+                    svc != null && ComponentName(svc.packageName, svc.name) == expectedComp
+                } == true
+            } catch (_: Exception) { false }
+            val instanceAlive = HinataAccessibilityService.instance != null && HinataAccessibilityService.isServiceBound()
+            val settingsEnabled = boundByManager || HinataAccessibilityService.isAccessibilitySettingsEnabled(this)
+            val rebindNeeded = settingsEnabled && !instanceAlive
+            webView.post {
+                if (!isFinishing && !isDestroyed) {
+                    if (rebindNeeded) {
                         webView.evaluateJavascript("window.onHinataAccDisconnected && window.onHinataAccDisconnected();", null)
+                    } else if (instanceAlive) {
+                        webView.evaluateJavascript("window.onHinataAccConnected && window.onHinataAccConnected();", null)
                     }
                 }
             }
@@ -3970,10 +4023,11 @@ class MainActivity : AppCompatActivity() {
         HinataVoicePrintEngine.onWakeTestListener = null
         HinataVoicePrintEngine.onLiveMicListener = null
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val bubbleUserOn = prefs.getBoolean("bubble_user_enabled", false)
         if (BubbleService.isServiceRunning) {
             try {
                 startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                    action = if (prefs.getBoolean("wake_word_enabled", false)) {
+                    action = if (bubbleUserOn && prefs.getBoolean("wake_word_enabled", false)) {
                         BubbleService.ACTION_RESUME_WAKE_AFTER_APP
                     } else {
                         BubbleService.ACTION_PAUSE_WAKE_FOR_APP
@@ -3998,10 +4052,11 @@ class MainActivity : AppCompatActivity() {
         isAppInForeground = false
         stopInAppTtsImmediately()
         val prefsStop = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val bubbleUserStopOn = prefsStop.getBoolean("bubble_user_enabled", false)
         if (BubbleService.isServiceRunning) {
             try {
                 startService(Intent(this@MainActivity, BubbleService::class.java).apply {
-                    action = if (prefsStop.getBoolean("wake_word_enabled", false)) {
+                    action = if (bubbleUserStopOn && prefsStop.getBoolean("wake_word_enabled", false)) {
                         BubbleService.ACTION_RESUME_WAKE_AFTER_APP
                     } else {
                         BubbleService.ACTION_PAUSE_WAKE_FOR_APP

@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
@@ -73,8 +75,12 @@ class HinataVoiceHelper(
                 low.contains("cfd") ||
                 MALE_VOICE_WORD_RX.containsMatchIn(low)
         }
-        private const val CLOUD_TTS_COOLDOWN_MS = 15L * 60_000L
+        private const val CLOUD_TTS_COOLDOWN_MS = 60_000L
         private const val TTS_DISCOVERY_CACHE_MS = 24L * 3600L * 1000L
+        private val ROMAN_HINGLISH_RX = Regex(
+            "\\b(kya|hai|hain|karo|kar|batao|waise|paani|pi|theek|thik|acha|achha|nahi|haan|hoon|ho|mera|meri|mere|aaj|abhi|aur|bahut|thoda|kaam|bhai|yaar|samjho|chalo|sunao|padho|rupaye|baje|kaisa|kaise|raha|rahi|rahe|tum|aap|main|mein|bilkul|zaroor|phir|fir|wala|wali|wale|samne|saamne|mausam|garmi|thandi|barish)\\b",
+            RegexOption.IGNORE_CASE
+        )
         private const val KEY_TTS_COOLDOWN_UNTIL_MS = "tts_cloud_cooldown_until_ms"
         private const val KEY_TTS_COOLDOWN_LOG_UNTIL_MS = "tts_cloud_cooldown_log_until_ms"
         private const val KEY_TTS_COOLDOWN_KEY_SIG = "tts_cloud_cooldown_key_sig"
@@ -143,7 +149,7 @@ class HinataVoiceHelper(
                     context,
                     "TTS_VOICE",
                     "HTTP_$httpCode",
-                    "$modelId TTS rate-limited; 15m cooldown (Android Neural TTS active)"
+                    "$modelId TTS rate-limited; 60s cooldown (Android Neural TTS active)"
                 )
             }
         }
@@ -184,11 +190,14 @@ class HinataVoiceHelper(
     @Volatile
     private var ttsReady = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ttsRequestMutex = Mutex()
 
     @Volatile
     private var currentAndroidTtsText: String = ""
     @Volatile
     private var currentAndroidTtsSid: Int = 0
+    @Volatile
+    private var currentAndroidTtsRangeSeenSid: Int = 0
     @Volatile
     private var currentAndroidTtsBaseWordOffset: Int = 0
     @Volatile
@@ -198,8 +207,11 @@ class HinataVoiceHelper(
     @Volatile
     private var currentAndroidTtsWordTokens: List<String> = emptyList()
     private val activeWordRunnables = mutableListOf<Runnable>()
+    private var activeMediaSyncRunnable: Runnable? = null
 
     private fun cancelWordGlowTimers() {
+        activeMediaSyncRunnable?.let { mainHandler.removeCallbacks(it) }
+        activeMediaSyncRunnable = null
         for (r in activeWordRunnables) {
             mainHandler.removeCallbacks(r)
         }
@@ -240,6 +252,10 @@ class HinataVoiceHelper(
 
     private fun containsDevanagari(text: String): Boolean = text.any { it in '\u0900'..'\u097F' }
 
+    private fun shouldUseHindiTtsVoice(text: String): Boolean {
+        return containsDevanagari(text) || ROMAN_HINGLISH_RX.containsMatchIn(text)
+    }
+
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -279,10 +295,29 @@ class HinataVoiceHelper(
                     .build()
             )
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
+                override fun onStart(utteranceId: String?) {
+                    val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
+                    if (uid <= 0 || uid != activePlaybackSid.get() || uid != currentAndroidTtsSid) return
+                    val tokens = currentAndroidTtsWordTokens
+                    val total = currentAndroidTtsTotalWords.coerceAtLeast(tokens.size)
+                    if (tokens.isNotEmpty()) {
+                        emitWordProgress(currentAndroidTtsBaseWordOffset, total, tokens[0], false)
+                    }
+                    // Fallback word progression ONLY if this device TTS engine omits onRangeStart after 550ms
+                    val fallbackStarter = Runnable {
+                        if (activePlaybackSid.get() == uid && currentAndroidTtsSid == uid && currentAndroidTtsRangeSeenSid != uid) {
+                            val estDurMs = (tokens.sumOf { it.length.coerceAtLeast(3) } * 58L + tokens.size * 90L).coerceAtLeast(600L)
+                            scheduleChunkWordTimers(currentAndroidTtsText, currentAndroidTtsBaseWordOffset, total, estDurMs, uid)
+                        }
+                    }
+                    activeWordRunnables.add(fallbackStarter)
+                    mainHandler.postDelayed(fallbackStarter, 550L)
+                }
                 override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                     val uid = utteranceId?.removePrefix("hinata_")?.toIntOrNull() ?: 0
                     if (uid <= 0 || uid != activePlaybackSid.get() || uid != currentAndroidTtsSid) return
+                    currentAndroidTtsRangeSeenSid = uid
+                    cancelWordGlowTimers()
                     val starts = currentAndroidTtsWordStarts
                     val tokens = currentAndroidTtsWordTokens
                     if (starts.isEmpty() || tokens.isEmpty()) return
@@ -494,7 +529,7 @@ class HinataVoiceHelper(
             speakViaAndroidTts(fullText, sid, 0, totalAllWords)
             return
         }
-        val chunks = splitIntoSpeechChunks(fullText, 150)
+        val chunks = splitIntoSpeechChunks(fullText, 240)
         if (chunks.isEmpty()) {
             notifyPlaybackFinishedIfCurrent(sid)
             return
@@ -514,13 +549,15 @@ class HinataVoiceHelper(
 
         scope.launch {
             reportStatus(if (elevenKey.isNotEmpty()) "Loading Studio voice..." else "Loading Aoede voice...")
-            val firstFile = synthesizeChunkToFile(
-                chunkText = chunks[0],
-                geminiKey = geminiKey,
-                elevenKey = elevenKey,
-                elevenVoiceId = elevenVoiceId,
-                sid = sid
-            )
+            val firstFile = ttsRequestMutex.withLock {
+                synthesizeChunkToFile(
+                    chunkText = chunks[0],
+                    geminiKey = geminiKey,
+                    elevenKey = elevenKey,
+                    elevenVoiceId = elevenVoiceId,
+                    sid = sid
+                )
+            }
             deferredChunks[0]?.complete(firstFile)
             if (sessionCounter.get() != sid) {
                 for (i in 1 until chunks.size) deferredChunks[i]?.complete(null)
@@ -528,24 +565,24 @@ class HinataVoiceHelper(
             }
 
             if (firstFile != null) {
-                // Parallel pipeline prefetch (2 concurrent workers) for Sentence #2..#N while Sentence #1 plays immediately!
+                // Strict sequential synthesis queue (max 1 in-flight Cloud TTS request at a time to prevent HTTP 429)
                 if (chunks.size > 1) {
-                    val nextIdx = AtomicInteger(1)
-                    val workers = minOf(2, chunks.size - 1)
-                    repeat(workers) {
-                        scope.launch {
-                            while (sessionCounter.get() == sid) {
-                                val idx = nextIdx.getAndIncrement()
-                                if (idx >= chunks.size) break
-                                val f = synthesizeChunkToFile(
+                    scope.launch {
+                        for (idx in 1 until chunks.size) {
+                            if (sessionCounter.get() != sid) {
+                                deferredChunks[idx]?.complete(null)
+                                continue
+                            }
+                            val f = ttsRequestMutex.withLock {
+                                synthesizeChunkToFile(
                                     chunkText = chunks[idx],
                                     geminiKey = geminiKey,
                                     elevenKey = elevenKey,
                                     elevenVoiceId = elevenVoiceId,
                                     sid = sid
                                 )
-                                deferredChunks[idx]?.complete(if (sessionCounter.get() == sid) f else null)
                             }
+                            deferredChunks[idx]?.complete(if (sessionCounter.get() == sid) f else null)
                         }
                     }
                 }
@@ -616,13 +653,15 @@ class HinataVoiceHelper(
                     withTimeoutOrNull(7500L) { def.await() }
                 } else null
                 if (sessionCounter.get() != sid) return@launch
-                val f = waitedFile ?: synthesizeChunkToFile(
-                    chunkText = chunks[index],
-                    geminiKey = geminiKey,
-                    elevenKey = elevenKey,
-                    elevenVoiceId = elevenVoiceId,
-                    sid = sid
-                )
+                val f = waitedFile ?: ttsRequestMutex.withLock {
+                    synthesizeChunkToFile(
+                        chunkText = chunks[index],
+                        geminiKey = geminiKey,
+                        elevenKey = elevenKey,
+                        elevenVoiceId = elevenVoiceId,
+                        sid = sid
+                    )
+                }
                 if (sessionCounter.get() != sid) return@launch
                 if (f != null && f.exists() && f.length() > 100) {
                     prefetched[index]?.complete(f)
@@ -764,7 +803,7 @@ class HinataVoiceHelper(
         val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(1.00f, 1.12f)
         val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.95f, 1.05f)
         val spokenText = text.take(3500)
-        val useEnIn = !containsDevanagari(spokenText)
+        val useEnIn = !shouldUseHindiTtsVoice(spokenText)
         val spans = extractWordSpans(spokenText)
         mainHandler.post {
             if (sessionCounter.get() != sid) return@post
@@ -788,13 +827,12 @@ class HinataVoiceHelper(
                 tts?.setPitch(savedPitch)
                 currentAndroidTtsText = spokenText
                 currentAndroidTtsSid = sid
+                currentAndroidTtsRangeSeenSid = 0
                 currentAndroidTtsBaseWordOffset = baseWordOffset
                 currentAndroidTtsTotalWords = maxOf(totalWordsHint, baseWordOffset + spans.size).coerceAtLeast(1)
                 currentAndroidTtsWordStarts = spans.map { it.first }
                 currentAndroidTtsWordTokens = spans.map { it.third }
-                if (spans.isNotEmpty()) {
-                    emitWordProgress(baseWordOffset, currentAndroidTtsTotalWords, spans[0].third, false)
-                }
+                // Word 0 highlights strictly inside UtteranceProgressListener.onStart() when audio actually begins!
                 tts?.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, "hinata_$sid")
                 reportStatus("Speaking...")
             } catch (_: Exception) {
@@ -1178,9 +1216,8 @@ class HinataVoiceHelper(
                                 mp.playbackParams = mp.playbackParams.setSpeed(relSpeed)
                             }
                             val rawDurMs = try { mp.duration.toLong().coerceAtLeast(360L) } catch (_: Exception) { 1200L }
-                            val effectiveDurMs = (rawDurMs / relSpeed).toLong().coerceAtLeast(300L)
                             mp.start()
-                            scheduleChunkWordTimers(fallbackText, wordOffset, totalWords, effectiveDurMs, sid)
+                            startAudioPlaybackWordSync(mp, fallbackText, wordOffset, totalWords, rawDurMs, relSpeed, sid)
                             reportStatus(label)
                         } catch (_: Exception) {
                             cancelWordGlowTimers()
@@ -1207,26 +1244,98 @@ class HinataVoiceHelper(
         }
     }
 
+    private fun buildWordTimestampsMs(spans: List<Triple<Int, Int, String>>, rawDurMs: Long): LongArray {
+        val n = spans.size
+        val starts = LongArray(n)
+        if (n <= 1 || rawDurMs <= 0L) return starts
+        val charWeights = DoubleArray(n)
+        val pauseAfterMs = LongArray(n)
+        var totalPauseMs = 0L
+        var sumChars = 0.0
+        for (i in spans.indices) {
+            val w = spans[i].third
+            val cw = w.length.coerceAtLeast(2).toDouble()
+            charWeights[i] = cw
+            sumChars += cw
+            val p = when {
+                i == n - 1 -> 0L
+                w.endsWith(",") || w.endsWith("-") -> 180L
+                w.endsWith(".") || w.endsWith("!") || w.endsWith("?") || w.endsWith("।") -> 320L
+                else -> 0L
+            }
+            pauseAfterMs[i] = p
+            totalPauseMs += p
+        }
+        val activeVoiceMs = (rawDurMs - totalPauseMs).coerceAtLeast((rawDurMs * 0.65).toLong()).coerceAtLeast(180L).toDouble()
+        val pauseScale = if (totalPauseMs > 0L && totalPauseMs > (rawDurMs * 0.35)) {
+            (rawDurMs * 0.35) / totalPauseMs.toDouble()
+        } else 1.0
+
+        var cursorMs = 0.0
+        for (i in spans.indices) {
+            starts[i] = cursorMs.toLong()
+            val speakMs = if (sumChars > 0.0) (charWeights[i] / sumChars) * activeVoiceMs else (activeVoiceMs / n)
+            cursorMs += speakMs + (pauseAfterMs[i] * pauseScale)
+        }
+        return starts
+    }
+
+    private fun startAudioPlaybackWordSync(
+        mp: MediaPlayer,
+        chunkText: String,
+        wordOffset: Int,
+        totalWords: Int,
+        rawDurMs: Long,
+        playbackSpeed: Float,
+        sid: Int
+    ) {
+        if (onWordProgress == null || chunkText.isBlank()) return
+        val spans = extractWordSpans(chunkText)
+        if (spans.isEmpty()) return
+        val effectiveTotal = maxOf(totalWords, wordOffset + spans.size).coerceAtLeast(1)
+        val timestamps = buildWordTimestampsMs(spans, rawDurMs)
+        var lastEmitted = -1
+        var playbackActuallyStarted = false
+        val syncPoll = object : Runnable {
+            override fun run() {
+                if (activePlaybackSid.get() != sid || sessionCounter.get() != sid || mediaPlayer !== mp) {
+                    activeMediaSyncRunnable = null
+                    return
+                }
+                val playing = try { mp.isPlaying } catch (_: Exception) { false }
+                val posMs = try { mp.currentPosition.toLong() } catch (_: Exception) { -1L }
+                if (playing && posMs >= 0L) {
+                    // Track strictly against actual audio playback position (never pre-highlight before audio starts)
+                    val adjPos = if (posMs > 0L) {
+                        playbackActuallyStarted = true
+                        (posMs * playbackSpeed).toLong()
+                    } else if (playbackActuallyStarted) 0L else -1L
+                    if (adjPos >= 0L) {
+                        var target = lastEmitted.coerceAtLeast(0)
+                        while (target + 1 < spans.size && adjPos >= timestamps[target + 1]) {
+                            target++
+                        }
+                        if (target != lastEmitted) {
+                            lastEmitted = target
+                            emitWordProgress(wordOffset + target, effectiveTotal, spans[target].third, false)
+                        }
+                    }
+                }
+                mainHandler.postDelayed(this, 16L)
+            }
+        }
+        activeMediaSyncRunnable = syncPoll
+        mainHandler.post(syncPoll)
+    }
+
     private fun scheduleChunkWordTimers(chunkText: String, wordOffset: Int, totalWords: Int, durMs: Long, sid: Int) {
         if (onWordProgress == null || chunkText.isBlank()) return
         val spans = extractWordSpans(chunkText)
         if (spans.isEmpty()) return
         val effectiveTotal = maxOf(totalWords, wordOffset + spans.size).coerceAtLeast(1)
-        val weights = DoubleArray(spans.size)
-        var totalWeight = 0.0
+        val timestamps = buildWordTimestampsMs(spans, durMs)
         for (i in spans.indices) {
-            val w = spans[i].third
-            var wt = w.length.coerceAtLeast(2).toDouble()
-            if (w.endsWith(",") || w.endsWith("-")) wt += 2.5
-            else if (w.endsWith(".") || w.endsWith("!") || w.endsWith("?") || w.endsWith("।")) wt += 4.5
-            weights[i] = wt
-            totalWeight += wt
-        }
-        val activeWindowMs = (durMs * 0.94).toLong().coerceAtLeast(240L)
-        var accum = 0.0
-        for (i in spans.indices) {
-            val delayMs = if (totalWeight > 0.0) ((accum / totalWeight) * activeWindowMs).toLong() else 0L
-            accum += weights[i]
+            val delayMs = timestamps[i].coerceAtLeast(0L)
             val token = spans[i].third
             val globalIdx = wordOffset + i
             val r = Runnable {

@@ -72,14 +72,17 @@ class HinataAccessibilityService : AccessibilityService() {
         fun isServiceBound(): Boolean = instance != null
 
         fun isAccessibilitySettingsEnabled(context: Context): Boolean {
+            val expectedCn = ComponentName(context, HinataAccessibilityService::class.java)
             try {
                 val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
                 val enabledList = am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                 if (enabledList != null) {
                     for (info in enabledList) {
-                        val svcPkg = info.resolveInfo?.serviceInfo?.packageName
-                        val svcName = info.resolveInfo?.serviceInfo?.name.orEmpty()
-                        if (svcPkg == context.packageName && svcName.contains("HinataAccessibilityService")) {
+                        val si = info.resolveInfo?.serviceInfo ?: continue
+                        val itemCn = ComponentName(si.packageName, si.name)
+                        if (itemCn == expectedCn ||
+                            (si.packageName == context.packageName && si.name.contains("HinataAccessibilityService"))
+                        ) {
                             return true
                         }
                     }
@@ -90,13 +93,13 @@ class HinataAccessibilityService : AccessibilityService() {
                     context.contentResolver,
                     Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
                 ).orEmpty()
-                val flat = ComponentName(context, HinataAccessibilityService::class.java).flattenToString()
+                val flat = expectedCn.flattenToString()
                 val shortFlat = "${context.packageName}/.${HinataAccessibilityService::class.java.simpleName}"
                 enabledServices.split(':').any { entry ->
-                    entry.equals(flat, ignoreCase = true) ||
-                        entry.equals(shortFlat, ignoreCase = true) ||
-                        (entry.contains(context.packageName, ignoreCase = true) &&
-                            entry.contains("HinataAccessibilityService", ignoreCase = true))
+                    val trimmed = entry.trim()
+                    ComponentName.unflattenFromString(trimmed) == expectedCn ||
+                        trimmed.equals(flat, ignoreCase = true) ||
+                        trimmed.equals(shortFlat, ignoreCase = true)
                 }
             } catch (_: Exception) {
                 false
@@ -1927,13 +1930,30 @@ class HinataAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastYtAdClickedMs: Long = 0L
 
+    override fun onCreate() {
+        try {
+            super.onCreate()
+        } catch (ex: Exception) {
+            try {
+                HinataBlackBoxLogger.record(applicationContext, "ACCESSIBILITY", "ON_CREATE_ERR", ex.message ?: "onCreate failure")
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onServiceConnected() {
-        super.onServiceConnected()
-        instance = this
-        val current = resolveLiveApplicationPackage(this)
-        if (current.isNotEmpty()) {
-            lastLiveForegroundPackage = current
-            onForegroundPackageChanged?.invoke(current)
+        try {
+            super.onServiceConnected()
+            instance = this
+            val current = resolveLiveApplicationPackage(this)
+            if (current.isNotEmpty()) {
+                lastLiveForegroundPackage = current
+                onForegroundPackageChanged?.invoke(current)
+            }
+        } catch (ex: Exception) {
+            instance = this
+            try {
+                HinataBlackBoxLogger.record(applicationContext, "ACCESSIBILITY", "ON_CONN_ERR", ex.message ?: "onServiceConnected failure")
+            } catch (_: Exception) {}
         }
     }
 

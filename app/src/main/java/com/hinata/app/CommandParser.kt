@@ -72,6 +72,8 @@ sealed class ParsedCommand {
     object PrevLocalMusic : ParsedCommand()
     object CheckLiveTime : ParsedCommand()
     object ReturnToHinataApp : ParsedCommand()
+    data class ToggleFloatingBubble(val enable: Boolean) : ParsedCommand()
+    data class ClickVisibleScreenVideo(val raw: String) : ParsedCommand()
     data class ToggleWakeWord(val enable: Boolean) : ParsedCommand()
     data class CameraVisionScan(val question: String) : ParsedCommand()
     data class CopyNumber(val nameQuery: String) : ParsedCommand()
@@ -250,7 +252,8 @@ object CommandParser {
     private val DND_RX = Regex("(dnd|do\\s*not\\s*disturb|silent\\s*mode|डीएनडी|साइलेंट\\s*मोड)", RegexOption.IGNORE_CASE)
     private val WIFI_PANEL_RX = Regex("(wifi|wi-fi|internet|वाईफाई|वाई-फाई|इंटरनेट)\\s*(panel|settings?|kholo|open|खोलो)", RegexOption.IGNORE_CASE)
     private val BT_SETTINGS_RX = Regex("(bluetooth|ब्लूटूथ)\\s+(settings?|panel|kholo|open|chalu|on|off|खोलो|चालू|ऑन|ऑफ)", RegexOption.IGNORE_CASE)
-    private val BATTERY_STATUS_RX = Regex("(battery\\s*(kitni|status|percentage|check|batao)|phone\\s*status|device\\s*status|storage\\s*(kitna|bacha|batao|check)|बैटरी\\s*(कितनी|बताओ|स्टेटस)|फोन\\s*स्टेटस|स्टोरेज\\s*(कितना|बचा|बताओ))", RegexOption.IGNORE_CASE)
+    private val BATTERY_STATUS_RX = Regex("(battery\\s*(kitni|kitna|status|percent|percentage|check|batao)|charge\\s*(kitna|kitni|percentage|percent|batao)|charging\\s*(kitni|kitna|status)|phone\\s*status|device\\s*status|storage\\s*(kitna|bacha|batao|check)|बैटरी\\s*(कितनी|कितना|परसेंट|प्रतिशत|बताओ|स्टेटस)|चार्ज\\s*(कितना|कितनी|परसेंट|प्रतिशत)|फोन\\s*स्टेटस|स्टोरेज\\s*(कितना|बचा|बताओ))", RegexOption.IGNORE_CASE)
+    private val BUBBLE_TOGGLE_RX = Regex("(floating\\s*bubble|bubble\\s*(?:ko\\s*)?(?:on|off|chalu|band|start|stop|hide|show|enable|disable)|बबल\\s*(?:ऑन|ऑफ|चालू|बंद|शुरू|दिखाओ|हटाओ))", RegexOption.IGNORE_CASE)
     private val CLOSE_MINI_TARGET_RX = Regex("(mini\\s*player|chhot[ae]\\s*window|mini\\s*window|छोट[ाे]\\s*विंडो|मिनी\\s*(प्लेयर|विंडो))", RegexOption.IGNORE_CASE)
     private val CLOSE_MINI_VERB_RX = Regex("(band\\s*karo|band\\s*kar|close|stop|hatao|बंद\\s*करो|बंद\\s*कर|हटाओ)", RegexOption.IGNORE_CASE)
 
@@ -269,7 +272,7 @@ object CommandParser {
 
     private val DAILY_JOURNAL_1_RX = Regex("(aaj\\s+ke\\s+din|mere\\s+din\\s+ko|daily\\s+journal|aaj\\s+ka\\s+din|आज\\s+के\\s+दिन|आज\\s+का\\s+दिन)", RegexOption.IGNORE_CASE)
     private val DAILY_JOURNAL_2_RX = Regex("(note|likh|save|journal|नोट|लिख|सेव)", RegexOption.IGNORE_CASE)
-    private val WEATHER_RX = Regex("(mausam|weather|temperature|barish|मौसम|तापमान|बारिश)", RegexOption.IGNORE_CASE)
+    private val WEATHER_RX = Regex("(mausam|weather|temperature|barish|thandi|thanda|garmi|humidity|मौसम|तापमान|बारिश|गर्मी|ठंड|ठंडी)", RegexOption.IGNORE_CASE)
     private val MOOD_RX = Regex("(mera\\s+mood|mood\\s+kaisa|kaisa\\s+mood|मेरा\\s+मूड|मूड\\s+कैसा|कैसा\\s+मूड)", RegexOption.IGNORE_CASE)
 
     private val MEM_WORD_RX = Regex("(memory|memories|मेमोरी)", RegexOption.IGNORE_CASE)
@@ -325,7 +328,12 @@ object CommandParser {
 
     private val GOOGLE_WORD_RX = Regex("(google|गूगल)", RegexOption.IGNORE_CASE)
     private val GOOGLE_EXCLUDE_APPS_RX = Regex("(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|spotify|स्पॉटिफाई|jiocinema|hotstar|amazon|अमेजॉन|अमेज़ॉन|अमेजन|अमेज़न|flipkart|फ्लिपकार्ट|फ्लिपकार्ड|myntra|मिंत्रा|meesho|मीशो|maps|मैप्स|play\\s*store|प्ले\\s*स्टोर)", RegexOption.IGNORE_CASE)
-    private val GOOGLE_STRIP_RX = Regex("(hinata|हिनाता|हीनता|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE)
+    private val READ_OR_EMAIL_INTENT_RX = Regex("(padh|padho|read|batao|mail|email|gmail|kya\\s+aaya|inbox|message|ईमेल|मेल|पढ़ो|पढ़\\s*के|बताओ|इनबॉक्स|मैसेज)", RegexOption.IGNORE_CASE)
+    private val GOOGLE_EXPLICIT_SEARCH_RX = Regex("(google\\s*(?:pe|par|mein|me)\\s*search|गूगल\\s*(?:पर|पे|में)\\s*सर्च)", RegexOption.IGNORE_CASE)
+    private val GOOGLE_STRIP_RX = Regex("(lucy|hinata|हिनाता|हीनता|लूसी|google|गूगल|pe|par|पर|mein|में|search|सर्च|karo|करो|kar|do|दो|please)", RegexOption.IGNORE_CASE)
+    private val YT_SCREEN_PLAY_CTX_RX = Regex("(samne\\s*wal[aei]|saamne\\s*wal[aei]|ye\\s*wal[aei]|yeh\\s*wal[aei]|is\\s*(?:video|song|gaane)\\s*ko|pehla\\s*(?:video|song|gaana)|first\\s*video|play\\s+(?:the\\s+)?video\\s+on\\s+screen|screen\\s+wal[aei]\\s*(?:video|song|gaana)|सामने\\s*वाल[ाेी]|ये\\s*वाल[ाेी]|यह\\s*वाल[ाेी]|पहला\\s*(?:वीडियो|गाना)|स्क्रीन\\s*वाल[ाेी])", RegexOption.IGNORE_CASE)
+    private val YT_EXPLICIT_SCREEN_PLAY_RX = Regex("(?:samne\\s*wal[aei]\\s*(?:video|song|gaana)|saamne\\s*wal[aei]\\s*(?:video|song|gaana)|play\\s+(?:the\\s+)?video\\s+on\\s+screen|pehla\\s*video\\s*(?:play|chalao)|सामने\\s*वाल[ाेी]\\s*(?:वीडियो|गाना|सॉन्ग))", RegexOption.IGNORE_CASE)
+    private val YT_PLAY_VERB_SIMPLE_RX = Regex("(play|chalao|chala|open|kholo|start|sunao|लगाओ|चलाओ|प्ले|सुनाओ)", RegexOption.IGNORE_CASE)
 
     private val WAKE_WORD_RX = Regex("(wake\\s*word|hands\\s*free|auto\\s*listen|बिना\\s*टैप|ऑटो\\s*सुन)", RegexOption.IGNORE_CASE)
     private val SELF_AUDIT_RX = Regex("(apna\\s*(?:system|khud)\\s*(?:scan|check|audit)|khud\\s*ko\\s*scan|\\b(?:self|system)\\s*audit\\b|full\\s*audit|apni\\s*khamiy?an?\\s*batao|diagnostic\\s*report|system\\s*khami|अपना\\s*सिस्टम\\s*(?:स्कैन|ऑडिट)|अपनी\\s*खामियां\\s*बताओ|सिस्टम\\s*ऑडिट)", RegexOption.IGNORE_CASE)
@@ -514,7 +522,7 @@ object CommandParser {
         return if (actionable >= 2) parts else null
     }
 
-    fun parse(raw: String, hasApiKey: Boolean = false, inGame: Boolean = false): ParsedCommand {
+    fun parse(raw: String, hasApiKey: Boolean = false, inGame: Boolean = false, foregroundPkg: String = ""): ParsedCommand {
         val normalizedRaw = normalizeHindiDigits(raw)
         val l = normalizedRaw.lowercase().trim()
 
@@ -541,10 +549,10 @@ object CommandParser {
             return ParsedCommand.CompoundCommands(clauses)
         }
 
-        return parseSingleClause(normalizedRaw, hasApiKey, inGame)
+        return parseSingleClause(normalizedRaw, hasApiKey, inGame, foregroundPkg)
     }
 
-    private fun parseSingleClause(raw: String, hasApiKey: Boolean = false, inGame: Boolean = false): ParsedCommand {
+    private fun parseSingleClause(raw: String, hasApiKey: Boolean = false, inGame: Boolean = false, foregroundPkg: String = ""): ParsedCommand {
         val normalizedRaw = normalizeHindiDigits(raw)
         val l = normalizedRaw.lowercase().trim()
 
@@ -988,8 +996,27 @@ object CommandParser {
             }
         }
 
-        // Google Search (only when Google is explicitly requested!)
-        if (GOOGLE_WORD_RX.containsMatchIn(l) && !GOOGLE_EXCLUDE_APPS_RX.containsMatchIn(l)) {
+        // Google Search (NEVER hijack Gmail foreground or reading/email intents!)
+        val inGmailFg = foregroundPkg.equals("com.google.android.gm", ignoreCase = true)
+        val hasReadOrEmailIntent = READ_OR_EMAIL_INTENT_RX.containsMatchIn(l)
+        if (GOOGLE_WORD_RX.containsMatchIn(l) &&
+            (inGmailFg || (hasReadOrEmailIntent && !GOOGLE_EXPLICIT_SEARCH_RX.containsMatchIn(l)))
+        ) {
+            val isEmailCue = inGmailFg || l.contains("mail") || l.contains("email") || l.contains("gmail") ||
+                l.contains("inbox") || l.contains("ईमेल") || l.contains("मेल") || l.contains("इनबॉक्स")
+            return if (isEmailCue) {
+                val cleanedSender = normalizedRaw
+                    .replace(LEADING_WAKE_STRIP_RX, "")
+                    .replace(Regex("(wala|wali|ka|ki|ke|email|e-mail|gmail|mail|kholo|open|padho|read|batao|inbox|mein|me|kya|aaya|hai|message|ईमेल|मेल|पढ़ो|बताओ)", RegexOption.IGNORE_CASE), " ")
+                    .replace(WHITESPACE_RX, " ").trim()
+                if (cleanedSender.length >= 2) ParsedCommand.ReadNamedEmail(cleanedSender)
+                else ParsedCommand.GmailSmartTriage
+            } else {
+                ParsedCommand.ReadSocialOrWebArticle(summarize = l.contains("summary") || l.contains("summarize"))
+            }
+        }
+
+        if (GOOGLE_WORD_RX.containsMatchIn(l) && !GOOGLE_EXCLUDE_APPS_RX.containsMatchIn(l) && !hasReadOrEmailIntent && !inGmailFg) {
             val q = raw
                 .replace(GOOGLE_STRIP_RX, " ")
                 .replace(WHITESPACE_RX, " ").trim()
@@ -998,10 +1025,27 @@ object CommandParser {
             }
         }
 
+        // Floating Bubble ON / OFF
+        if (BUBBLE_TOGGLE_RX.containsMatchIn(l)) {
+            val turnOff = TURN_OFF_RX.containsMatchIn(l) || l.contains("hide") || l.contains("हटाओ")
+            return ParsedCommand.ToggleFloatingBubble(!turnOff)
+        }
+
         // Hands-Free Wake Word Toggle
         if (WAKE_WORD_RX.containsMatchIn(l)) {
             val turnOff = TURN_OFF_RX.containsMatchIn(l)
             return ParsedCommand.ToggleWakeWord(!turnOff)
+        }
+
+        // YouTube / Foreground On-Screen Video Click ("samne wala video / song", "ye wala chalao", "pehla video play karo")
+        val wantsMiniWindow = MINI_WINDOW_RX.containsMatchIn(l)
+        val isYtFg = HinataAccessibilityService.isYouTubeLikePackage(foregroundPkg)
+        if (!wantsMiniWindow && (
+                (isYtFg && (YT_SCREEN_PLAY_CTX_RX.containsMatchIn(l) || (YT_PLAY_VERB_SIMPLE_RX.containsMatchIn(l) && (l.contains("ye ") || l.contains("yeh ") || l.contains("samne") || l.contains("saamne") || l.contains("pehla") || l.contains("screen"))))) ||
+                YT_EXPLICIT_SCREEN_PLAY_RX.containsMatchIn(l)
+            )
+        ) {
+            return ParsedCommand.ClickVisibleScreenVideo(raw)
         }
 
         // Instant Offline Live Clock Check
@@ -1026,7 +1070,6 @@ object CommandParser {
 
         val explicitNoYt = !YT_WORD_RX.containsMatchIn(l)
         val explicitNoSpotify = !SPOTIFY_WORD_RX.containsMatchIn(l)
-        val wantsMiniWindow = MINI_WINDOW_RX.containsMatchIn(l)
 
         if (explicitNoYt && explicitNoSpotify && !wantsMiniWindow) {
             if (PREV_SONG_RX.containsMatchIn(l)) {

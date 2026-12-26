@@ -82,6 +82,9 @@ class BubbleService : Service() {
         @Volatile
         private var activeInstance: BubbleService? = null
 
+        fun isBubbleUserEnabled(prefs: android.content.SharedPreferences): Boolean =
+            prefs.getBoolean("bubble_user_enabled", false)
+
         fun getLastSherpaReleasedAtMs(): Long = activeInstance?.sherpaWakeEngine?.getLastReleasedAtMs() ?: 0L
 
         fun getKwsDiagnosticSnapshot(): Pair<Boolean, Long> {
@@ -90,6 +93,18 @@ class BubbleService : Service() {
                 eng.isActivelyListening() to eng.getFramesProcessedCount()
             } else {
                 false to 0L
+            }
+        }
+
+        fun getAirWaveDiagnosticSnapshot(): String {
+            val inst = activeInstance
+            return if (inst != null) {
+                val luxPart = if (inst.diagLastLux >= 0f) {
+                    " | lux=${inst.diagLastLux.toInt()} (base=${inst.diagBaselineLux.toInt()})"
+                } else ""
+                "${inst.diagAirWaveSensors}$luxPart | triggers=${inst.diagAirWaveHits}"
+            } else {
+                "Service inactive (Proximity + Light armed when Bubble/Air Wave starts)"
             }
         }
 
@@ -172,8 +187,15 @@ class BubbleService : Service() {
             }
             ACTION_PAUSE_WAKE_FOR_APP -> {
                 mainHandler.post {
+                    val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                     syncFloatingBubbleOverlayVisibility()
                     wakeHandler.removeCallbacksAndMessages(null)
+                    mainHandler.removeCallbacks(externalMicResumeRunnable)
+                    // Rule A: If user is NOT inside MainActivity and bubble_user_enabled is false, stop SherpaWakeEngine & Service completely!
+                    if (!MainActivity.isMainActivityForeground && !isBubbleUserEnabled(prefsNow)) {
+                        hardStopAllMicAndLoops(stopServiceToo = true)
+                        return@post
+                    }
                     stopOfflineWakeStandby(releaseEngine = false)
                     if (!hasPromotedMicFgs) ensureMicrophoneForegroundService()
                     if (isCaptureActive() && !currentCaptureIsManualTap) {
@@ -190,12 +212,17 @@ class BubbleService : Service() {
             }
             ACTION_RESUME_WAKE_AFTER_APP, ACTION_SYNC_HOME_WAKE -> {
                 mainHandler.post {
-                    syncFloatingBubbleOverlayVisibility()
                     val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    val bubbleUserOn = isBubbleUserEnabled(prefsNow)
                     wakeWordEnabled = prefsNow.getBoolean("wake_word_enabled", wakeWordEnabled)
                     airWaveEnabled = prefsNow.getBoolean("air_wave_wake_enabled", true)
                     wakeWordName = prefsNow.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
                     sherpaWakeEngine?.updateWakeWordName(wakeWordName)
+                    if (!MainActivity.isMainActivityForeground && !bubbleUserOn) {
+                        hardStopAllMicAndLoops(stopServiceToo = true)
+                        return@post
+                    }
+                    syncFloatingBubbleOverlayVisibility()
                     if (airWaveEnabled && isScreenInteractive()) {
                         registerAirWaveSensor()
                     } else {
@@ -204,13 +231,14 @@ class BubbleService : Service() {
                     val wantWakeHere = if (MainActivity.isMainActivityForeground) {
                         isUnifiedInAppWakeWanted(prefsNow) && MainActivity.canUnifiedSherpaArmInMain()
                     } else {
-                        wakeWordEnabled && !HinataTaskNotifier.isCameraVisionForeground
+                        bubbleUserOn && wakeWordEnabled && !HinataTaskNotifier.isCameraVisionForeground
                     }
                     if (wantWakeHere && !hasPromotedMicFgs) {
                         ensureMicrophoneForegroundService()
                     }
                     if (!isServiceDestroyed &&
                         wantWakeHere &&
+                        !externalMicBusy &&
                         !isCaptureOrExecuting() &&
                         !HinataTaskNotifier.isCameraVisionForeground &&
                         sherpaWakeEngine?.isActivelyListening() != true
@@ -237,7 +265,9 @@ class BubbleService : Service() {
                 val show = intent.getBooleanExtra("visible", true)
                 mainHandler.post {
                     val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                    val ed = prefsNow.edit().putBoolean("floating_bubble_enabled", show)
+                    val ed = prefsNow.edit()
+                        .putBoolean("bubble_user_enabled", show)
+                        .putBoolean("floating_bubble_enabled", show)
                     if (!show) ed.putBoolean("wake_word_enabled", false)
                     ed.apply()
                     if (show) {
@@ -278,9 +308,8 @@ class BubbleService : Service() {
             }
         }
         val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-        val keepAlive = prefsNow.getBoolean("floating_bubble_enabled", false) ||
-            prefsNow.getBoolean("wake_word_enabled", false) ||
-            prefsNow.getBoolean("in_app_wake_enabled", false) ||
+        val keepAlive = isBubbleUserEnabled(prefsNow) ||
+            (MainActivity.isMainActivityForeground && isUnifiedInAppWakeWanted(prefsNow)) ||
             intent?.action == ACTION_REMINDER_ALERT ||
             intent?.action == ACTION_MORNING_BRIEFING ||
             intent?.action == ACTION_SCAM_ALERT ||
@@ -341,6 +370,21 @@ class BubbleService : Service() {
     @Volatile
     private var wasMediaPlayingBeforeCapture: Boolean = false
     private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
+    @Volatile
+    private var externalMicBusy: Boolean = false
+    private val externalMicResumeRunnable = Runnable {
+        if (isServiceDestroyed || !externalMicBusy) return@Runnable
+        val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val allowHere = if (MainActivity.isMainActivityForeground) {
+            isUnifiedInAppWakeWanted(prefsNow) && MainActivity.canUnifiedSherpaArmInMain()
+        } else {
+            isBubbleUserEnabled(prefsNow) && wakeWordEnabled && !HinataTaskNotifier.isCameraVisionForeground
+        }
+        if (allowHere && !isExternalAppUsingMic() && !isCaptureOrExecuting()) {
+            externalMicBusy = false
+            scheduleOfflineWakeResume(50L)
+        }
+    }
     private var pendingSingleTapRunnable: Runnable? = null
     private var longPressBubbleRunnable: Runnable? = null
     private var oneShotRetryCount: Int = 0
@@ -367,6 +411,21 @@ class BubbleService : Service() {
     private var sensorManager: SensorManager? = null
     private var proximitySensor: Sensor? = null
     private var proximityListener: SensorEventListener? = null
+    private var lightSensor: Sensor? = null
+    private var lightListener: SensorEventListener? = null
+    private val recentLuxSamples = ArrayDeque<Pair<Long, Float>>()
+    @Volatile
+    private var lightDipStartedMs: Long = 0L
+    @Volatile
+    private var lightDipBaselineLux: Float = 0f
+    @Volatile
+    private var diagAirWaveSensors: String = "Off"
+    @Volatile
+    private var diagLastLux: Float = -1f
+    @Volatile
+    private var diagBaselineLux: Float = -1f
+    @Volatile
+    private var diagAirWaveHits: Int = 0
     private var proximityNearStartedMs: Long = 0L
     private var proximityIsNear: Boolean = false
     @Volatile
@@ -386,7 +445,7 @@ class BubbleService : Service() {
         return if (MainActivity.isMainActivityForeground) {
             isUnifiedInAppWakeWanted(prefs) && MainActivity.canUnifiedSherpaArmInMain()
         } else {
-            wakeWordEnabled && !HinataTaskNotifier.isCameraVisionForeground
+            isBubbleUserEnabled(prefs) && wakeWordEnabled && !HinataTaskNotifier.isCameraVisionForeground
         }
     }
 
@@ -445,7 +504,7 @@ class BubbleService : Service() {
         state == BubbleVoiceState.COMMAND_LISTENING || state == BubbleVoiceState.EXECUTING
 
     private val wakeResumeRunnable = Runnable {
-        if (state != BubbleVoiceState.KWS_LISTENING) return@Runnable
+        if (state != BubbleVoiceState.KWS_LISTENING || externalMicBusy) return@Runnable
         startOfflineWakeIfEligible()
     }
     private val fgsMicRetryRunnable: Runnable = Runnable {
@@ -454,10 +513,9 @@ class BubbleService : Service() {
         }
     }
     private val externalMicPollRunnable = Runnable {
-        if (isServiceDestroyed || !wakeWordEnabled || state != BubbleVoiceState.KWS_LISTENING) return@Runnable
-        if (isExternalAppUsingMic()) {
-            scheduleExternalMicPoll()
-        } else {
+        // Yielding & 2500ms cooldown resume are driven by AudioRecordingCallback; do not restart while externalMicBusy == true.
+        if (isServiceDestroyed || externalMicBusy || !shouldKeepWakeArmedHere() || state != BubbleVoiceState.KWS_LISTENING) return@Runnable
+        if (!isExternalAppUsingMic()) {
             scheduleOfflineWakeResume(280L)
         }
     }
@@ -609,72 +667,160 @@ class BubbleService : Service() {
                 registerReceiver(sr, sf)
             }
         } catch (_: Exception) {}
-        val showBubblePref = prefs.getBoolean("floating_bubble_enabled", false)
+        val showBubblePref = isBubbleUserEnabled(prefs)
         if (showBubblePref) {
             showFloatingBubble()
             scheduleGameBubbleDim()
-            updateBubbleVisualState(activeListening = false)
+            updateBubbleVisualState(activeListening = isCaptureActive())
         }
-        if (wakeWordEnabled || (MainActivity.isMainActivityForeground && isUnifiedInAppWakeWanted(prefs))) {
+        if ((showBubblePref && wakeWordEnabled) || (MainActivity.isMainActivityForeground && isUnifiedInAppWakeWanted(prefs))) {
             registerAudioRecordingMonitor()
             scheduleOfflineWakeResume(650L)
         }
-        if (airWaveEnabled && isScreenInteractive()) {
+        if (airWaveEnabled && isScreenInteractive() && (showBubblePref || MainActivity.isMainActivityForeground)) {
             registerAirWaveSensor()
         }
     }
 
     private fun registerAirWaveSensor() {
-        if (isServiceDestroyed || !airWaveEnabled || proximityListener != null) return
-        try {
-            val sm = (sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as? SensorManager)).also {
-                sensorManager = it
-            } ?: return
-            val prox = (proximitySensor ?: sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)).also {
-                proximitySensor = it
-            } ?: return
-            val nearThreshold = minOf(prox.maximumRange, 3.0f).coerceAtLeast(1.0f)
-            proximityIsNear = false
-            proximityNearStartedMs = 0L
-            val listener = object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent?) {
-                    if (isServiceDestroyed || !airWaveEnabled || event == null || event.values.isEmpty()) return
-                    val dist = event.values[0]
-                    val now = SystemClock.elapsedRealtime()
-                    val nowNear = dist < nearThreshold
-                    if (nowNear) {
-                        if (!proximityIsNear) {
-                            proximityIsNear = true
-                            proximityNearStartedMs = now
-                        }
-                    } else if (proximityIsNear) {
-                        proximityIsNear = false
-                        val heldMs = now - proximityNearStartedMs
-                        proximityNearStartedMs = 0L
-                        if (heldMs in 120L..650L && (now - lastAirWaveTriggerMs) > 2500L) {
-                            triggerAirWaveCaptureIfSafe(now)
-                        }
-                    }
+        if (isServiceDestroyed || !airWaveEnabled) return
+        val sm = (sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as? SensorManager)).also {
+            sensorManager = it
+        } ?: return
+        val activeTags = mutableListOf<String>()
+
+        if (proximityListener == null) {
+            try {
+                val prox = (proximitySensor ?: sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)).also {
+                    proximitySensor = it
                 }
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-            }
-            proximityListener = listener
-            sm.registerListener(listener, prox, SensorManager.SENSOR_DELAY_NORMAL)
-        } catch (_: Exception) {}
+                if (prox != null) {
+                    val nearThreshold = minOf(prox.maximumRange, 5.0f).coerceAtLeast(1.0f)
+                    proximityIsNear = false
+                    proximityNearStartedMs = 0L
+                    val listener = object : SensorEventListener {
+                        override fun onSensorChanged(event: SensorEvent?) {
+                            if (isServiceDestroyed || !airWaveEnabled || event == null || event.values.isEmpty()) return
+                            val dist = event.values[0]
+                            val now = SystemClock.elapsedRealtime()
+                            val nowNear = dist == 0f || dist < nearThreshold
+                            if (nowNear) {
+                                if (!proximityIsNear) {
+                                    proximityIsNear = true
+                                    proximityNearStartedMs = now
+                                }
+                            } else if (proximityIsNear) {
+                                proximityIsNear = false
+                                val heldMs = now - proximityNearStartedMs
+                                proximityNearStartedMs = 0L
+                                if (heldMs in 150L..1500L && (now - lastAirWaveTriggerMs) >= 3000L) {
+                                    triggerAirWaveCaptureIfSafe(now)
+                                }
+                            }
+                        }
+                        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                    }
+                    proximityListener = listener
+                    sm.registerListener(listener, prox, SensorManager.SENSOR_DELAY_UI)
+                    activeTags.add("PROXIMITY")
+                }
+            } catch (_: Exception) {}
+        } else {
+            activeTags.add("PROXIMITY")
+        }
+
+        if (lightListener == null) {
+            try {
+                val lgt = (lightSensor ?: sm.getDefaultSensor(Sensor.TYPE_LIGHT)).also {
+                    lightSensor = it
+                }
+                if (lgt != null) {
+                    synchronized(recentLuxSamples) { recentLuxSamples.clear() }
+                    lightDipStartedMs = 0L
+                    lightDipBaselineLux = 0f
+                    val listener = object : SensorEventListener {
+                        override fun onSensorChanged(event: SensorEvent?) {
+                            if (isServiceDestroyed || !airWaveEnabled || event == null || event.values.isEmpty()) return
+                            val now = SystemClock.elapsedRealtime()
+                            if (!isScreenInteractive()) {
+                                lightDipStartedMs = 0L
+                                return
+                            }
+                            val lux = event.values[0].coerceAtLeast(0f)
+                            diagLastLux = lux
+
+                            var baseline = 0f
+                            synchronized(recentLuxSamples) {
+                                while (recentLuxSamples.isNotEmpty() && (now - recentLuxSamples.first().first) > 2200L) {
+                                    recentLuxSamples.removeFirst()
+                                }
+                                if (recentLuxSamples.isNotEmpty()) {
+                                    baseline = recentLuxSamples.map { it.second }.average().toFloat()
+                                }
+                            }
+                            diagBaselineLux = if (baseline > 0f) baseline else lux
+
+                            if (lightDipStartedMs == 0L) {
+                                synchronized(recentLuxSamples) {
+                                    recentLuxSamples.addLast(now to lux)
+                                }
+                                if (baseline >= 15.0f && (lux <= baseline * 0.25f || lux < 4.0f)) {
+                                    lightDipStartedMs = now
+                                    lightDipBaselineLux = baseline
+                                }
+                            } else {
+                                val dt = now - lightDipStartedMs
+                                if (dt > 1500L) {
+                                    lightDipStartedMs = 0L
+                                    synchronized(recentLuxSamples) {
+                                        recentLuxSamples.clear()
+                                        recentLuxSamples.addLast(now to lux)
+                                    }
+                                } else if (lux >= lightDipBaselineLux * 0.45f && lux >= 8.0f) {
+                                    lightDipStartedMs = 0L
+                                    synchronized(recentLuxSamples) {
+                                        recentLuxSamples.addLast(now to lux)
+                                    }
+                                    if (dt >= 150L && (now - lastAirWaveTriggerMs) >= 3000L) {
+                                        triggerAirWaveCaptureIfSafe(now)
+                                    }
+                                }
+                            }
+                        }
+                        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                    }
+                    lightListener = listener
+                    sm.registerListener(listener, lgt, SensorManager.SENSOR_DELAY_UI)
+                    activeTags.add("LIGHT")
+                }
+            } catch (_: Exception) {}
+        } else {
+            activeTags.add("LIGHT")
+        }
+
+        diagAirWaveSensors = if (activeTags.isEmpty()) "Unavailable" else activeTags.joinToString(" + ")
     }
 
     private fun unregisterAirWaveSensor() {
-        val listener = proximityListener ?: return
+        proximityListener?.let { listener ->
+            try { sensorManager?.unregisterListener(listener) } catch (_: Exception) {}
+        }
         proximityListener = null
         proximityIsNear = false
         proximityNearStartedMs = 0L
-        try {
-            sensorManager?.unregisterListener(listener)
-        } catch (_: Exception) {}
+        lightListener?.let { listener ->
+            try { sensorManager?.unregisterListener(listener) } catch (_: Exception) {}
+        }
+        lightListener = null
+        lightDipStartedMs = 0L
+        lightDipBaselineLux = 0f
+        synchronized(recentLuxSamples) { recentLuxSamples.clear() }
+        diagAirWaveSensors = "Off"
     }
 
     private fun triggerAirWaveCaptureIfSafe(now: Long) {
         if (isServiceDestroyed || !airWaveEnabled || !isScreenInteractive()) return
+        if ((now - lastAirWaveTriggerMs) < 3000L) return
         if (isCaptureOrExecuting() || HinataTaskNotifier.isCameraVisionForeground) return
         val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
         val mode = try { am?.mode ?: AudioManager.MODE_NORMAL } catch (_: Exception) { AudioManager.MODE_NORMAL }
@@ -684,17 +830,18 @@ class BubbleService : Service() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
 
         lastAirWaveTriggerMs = now
+        diagAirWaveHits++
         mainHandler.post {
             if (isServiceDestroyed) return@post
+            performBubbleHaptic(35L)
+            requestCommandDuckFocus()
             if (MainActivity.isMainActivityForeground) {
                 if (MainActivity.canUnifiedSherpaArmInMain()) {
                     stopOfflineWakeStandby(releaseEngine = false)
                     state = BubbleVoiceState.IDLE
-                    performBubbleHaptic()
                     MainActivity.onUnifiedSherpaWakeDetectedForHome(wakeWordName)
                 }
             } else {
-                performBubbleHaptic()
                 restoreBubbleFullOpacity()
                 startInServiceVoiceCapture(fromWakeFollowUp = false)
             }
@@ -798,18 +945,30 @@ class BubbleService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || audioRecordingCallback != null) return
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            externalMicBusy = isExternalAppUsingMic()
             val cb = object : AudioManager.AudioRecordingCallback() {
                 override fun onRecordingConfigChanged(configs: List<android.media.AudioRecordingConfiguration>?) {
-                    if (isServiceDestroyed || state != BubbleVoiceState.KWS_LISTENING || !shouldKeepWakeArmedHere()) return
-                    if (isCaptureOrExecuting()) return
+                    if (isServiceDestroyed) return
+                    val modeNow = try { am.mode } catch (_: Exception) { AudioManager.MODE_NORMAL }
+                    val callBusy = modeNow == AudioManager.MODE_IN_CALL ||
+                        modeNow == AudioManager.MODE_IN_COMMUNICATION ||
+                        modeNow == AudioManager.MODE_RINGTONE
                     val nowMs = SystemClock.elapsedRealtime()
-                    val otherAppActive = !isInHandoffGrace(nowMs) && hasActiveExternalRecording(configs, nowMs)
-                    if (otherAppActive) {
+                    val externalActive = callBusy || hasActiveExternalRecording(configs, nowMs)
+                    if (externalActive) {
+                        mainHandler.removeCallbacks(externalMicResumeRunnable)
+                        externalMicBusy = true
+                        wakeHandler.removeCallbacksAndMessages(null)
                         stopOfflineWakeStandby(releaseEngine = false)
+                        if (state == BubbleVoiceState.KWS_LISTENING) state = BubbleVoiceState.IDLE
                         HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
-                        scheduleExternalMicPoll()
-                    } else if (sherpaWakeEngine?.isActivelyListening() != true && !isWakeBlockedNow() && state == BubbleVoiceState.KWS_LISTENING) {
-                        wakeHandler.removeCallbacks(externalMicPollRunnable)
+                        return
+                    }
+                    // Zero external recordings & not in phone call: enforce 2500ms safe cooldown before resuming SherpaWakeEngine
+                    if (externalMicBusy) {
+                        mainHandler.removeCallbacks(externalMicResumeRunnable)
+                        mainHandler.postDelayed(externalMicResumeRunnable, 2500L)
+                    } else if (shouldKeepWakeArmedHere() && !isCaptureOrExecuting() && sherpaWakeEngine?.isActivelyListening() != true) {
                         scheduleOfflineWakeResume(250L)
                     }
                 }
@@ -971,7 +1130,7 @@ class BubbleService : Service() {
                 showPopup("Hands-Free OFF", "Mic band hai — Bubble tap karke command dein.", autoHide = true, hideDelayMs = 2600L)
                 speakHindi("Hands-free mode band kar diya.")
             }
-            val keepForBubble = prefs.getBoolean("floating_bubble_enabled", bubbleView != null)
+            val keepForBubble = isBubbleUserEnabled(prefs)
             if (!keepForBubble && bubbleView == null) {
                 hardStopAllMicAndLoops(stopServiceToo = true)
             }
@@ -980,7 +1139,7 @@ class BubbleService : Service() {
 
     private fun scheduleOfflineWakeResume(delayMs: Long = 550L) {
         wakeHandler.removeCallbacks(wakeResumeRunnable)
-        if (isServiceDestroyed || !shouldKeepWakeArmedHere() || isCaptureOrExecuting()) return
+        if (isServiceDestroyed || externalMicBusy || !shouldKeepWakeArmedHere() || isCaptureOrExecuting()) return
         state = BubbleVoiceState.KWS_LISTENING
         wakeHandler.postDelayed(wakeResumeRunnable, delayMs)
     }
@@ -1044,24 +1203,28 @@ class BubbleService : Service() {
     }
 
     private fun startOfflineWakeIfEligible() {
-        if (state != BubbleVoiceState.KWS_LISTENING) return
+        if (state != BubbleVoiceState.KWS_LISTENING || externalMicBusy) return
         if (isWakeBlockedNow()) {
             stopOfflineWakeStandby(releaseEngine = false)
             val fg = HinataAccessibilityService.getCurrentForegroundPackage()
             val inMain = MainActivity.isMainActivityForeground
             val inHinataBlocked = inMain && !shouldKeepWakeArmedHere()
             val externalMic = !inMain && isExternalAppUsingMic()
+            if (externalMic) {
+                externalMicBusy = true
+                HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
+                return
+            }
             val statusTxt = when {
-                !shouldKeepWakeArmedHere() -> if (inMain) "Paused (In Hinata App)" else "OFF"
+                !shouldKeepWakeArmedHere() -> if (inMain) "Paused (In Lucy App)" else "OFF"
                 inHinataBlocked -> "Paused (Mic/Audio Active)"
                 !isScreenInteractive() -> "Paused (Screen OFF)"
-                externalMic -> "Paused (Other App Mic)"
                 else -> "Paused (Game/Call)"
             }
             HinataVoicePrintEngine.setWakeEngineStatus(statusTxt, "")
-            if (!isServiceDestroyed && shouldKeepWakeArmedHere() && state == BubbleVoiceState.KWS_LISTENING && isScreenInteractive()) {
+            if (!isServiceDestroyed && !externalMicBusy && shouldKeepWakeArmedHere() && state == BubbleVoiceState.KWS_LISTENING && isScreenInteractive()) {
                 if (!CommandParser.isGamePackage(fg) && !AppLauncher.isPaymentOrBankingPackage(fg)) {
-                    scheduleOfflineWakeResume(if (externalMic) 1500L else 1800L)
+                    scheduleOfflineWakeResume(1800L)
                 }
             }
             return
@@ -1087,19 +1250,19 @@ class BubbleService : Service() {
         ensureSherpaWakeEngine().resumeAfterCommand(wakeWordName)
     }
 
-    private fun performBubbleHaptic() {
+    private fun performBubbleHaptic(durationMs: Long = 40L) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
+                vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
                 val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib.vibrate(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    vib.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
                 } else {
                     @Suppress("DEPRECATION")
-                    vib.vibrate(40L)
+                    vib.vibrate(durationMs)
                 }
             }
         } catch (_: Exception) {}
@@ -1536,6 +1699,11 @@ class BubbleService : Service() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun syncFloatingBubbleOverlayVisibility() {
+        val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        if (!isBubbleUserEnabled(prefsNow)) {
+            hideFloatingBubble()
+            return
+        }
         val bv = bubbleView ?: return
         val hideForHome = MainActivity.isMainActivityForeground || HinataTaskNotifier.isCameraVisionForeground
         if (hideForHome) {
@@ -1559,6 +1727,8 @@ class BubbleService : Service() {
     }
 
     private fun showFloatingBubble() {
+        val prefsBubble = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        if (!isBubbleUserEnabled(prefsBubble)) return
         if (bubbleView != null || !Settings.canDrawOverlays(this)) return
         val bubbleSize = dp(46)
         val params = WindowManager.LayoutParams(
@@ -1707,6 +1877,16 @@ class BubbleService : Service() {
                         }
                     } else if (moved) {
                         val dm = resources.displayMetrics
+                        if (event.rawY >= dm.heightPixels - dp(85) && (params.y - initY) > dp(110)) {
+                            getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).edit()
+                                .putBoolean("bubble_user_enabled", false)
+                                .putBoolean("floating_bubble_enabled", false)
+                                .putBoolean("wake_word_enabled", false)
+                                .apply()
+                            performBubbleHaptic(35L)
+                            hardStopAllMicAndLoops(stopServiceToo = true)
+                            return@setOnTouchListener true
+                        }
                         val margin = dp(10)
                         val targetX = if (params.x + bubbleSize / 2 < dm.widthPixels / 2) {
                             margin
@@ -1883,10 +2063,8 @@ class BubbleService : Service() {
 
     private fun fetchWeatherAndMoodAsync(wantsWeather: Boolean, wantsMood: Boolean, prefix: String, speakStep: Boolean) {
         val db = memoryDb
-        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-        val city = prefs.getString("user_city", "Dhaka,Bihar")?.trim().orEmpty().ifEmpty { "Dhaka,Bihar" }
         if (wantsWeather) {
-            showPopup("🌤️ Lucy Weather", "${prefix}Mausam check kar rahi hoon...", autoHide = true, hideDelayMs = 3500L)
+            showPopup("🌤️ Lucy Weather", "${prefix}Live mausam check kar rahi hoon...", autoHide = true, hideDelayMs = 3500L)
         }
         ioExecutor.execute {
             val moodLine = if (wantsMood) db?.analyzeRecentMood().orEmpty() else ""
@@ -1899,36 +2077,11 @@ class BubbleService : Service() {
                 }
                 return@execute
             }
-            var weatherPart = "Mausam data abhi nahi mila."
-            var conn: HttpURLConnection? = null
-            try {
-                val url = URL("https://wttr.in/" + Uri.encode(city) + "?format=j1")
-                val activeConn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    setRequestProperty("User-Agent", "LucyApp/60.1")
-                    connectTimeout = 5000
-                    readTimeout = 6000
-                }
-                conn = activeConn
-                if (activeConn.responseCode in 200..299) {
-                    val body: String = activeConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    val cur = JSONObject(body).optJSONArray("current_condition")?.optJSONObject(0)
-                    if (cur != null) {
-                        val tempC = cur.optString("temp_C", "").trim()
-                        val desc = cur.optJSONArray("weatherDesc")?.optJSONObject(0)?.optString("value", "")?.trim().orEmpty()
-                        if (tempC.isNotEmpty()) {
-                            weatherPart = "$city: ${tempC}°C${if (desc.isNotEmpty()) " ($desc)" else ""}."
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                try { conn?.disconnect() } catch (_: Exception) {}
-            }
-            val combined = listOf(weatherPart, moodLine).filter { it.isNotBlank() }.joinToString(" ")
+            val report = HinataDeviceControls.fetchOpenMeteoWeatherBlocking(this)
+            val combined = listOf(report.summaryText, moodLine).filter { it.isNotBlank() }.joinToString(" ")
             mainHandler.post {
                 if (isServiceDestroyed) return@post
-                showPopup("🌤️ Lucy", prefix + combined, autoHide = true, hideDelayMs = 5000L)
+                showPopup("🌤️ Lucy Weather", prefix + combined, autoHide = true, hideDelayMs = 6000L)
                 notifyDone(combined)
                 if (speakStep) speakHindi(combined)
             }
@@ -3333,7 +3486,10 @@ class BubbleService : Service() {
         removePopup(stopAudio = false)
         val clicked = HinataAccessibilityService.clickVisibleVideoOnScreen()
         keepCustomBubblePill = true
-        showListeningPillNearBubble(if (clicked) "Playing ✓" else "Video nahi mila", autoHideMs = 1500L)
+        showListeningPillNearBubble(if (clicked) "Playing ✓" else "Video nahi mila", autoHideMs = 1700L)
+        if (!clicked) {
+            speakHindi("Screen par play karne layak video nahi mila.")
+        }
     }
 
     private fun handleUniversalBubbleCommand(raw: String) {
@@ -3408,7 +3564,7 @@ class BubbleService : Service() {
             return
         }
 
-        when (val cmd = CommandParser.parse(raw, hasApiKey = apiKey.isNotEmpty(), inGame = inGame)) {
+        when (val cmd = CommandParser.parse(raw, hasApiKey = apiKey.isNotEmpty(), inGame = inGame, foregroundPkg = fgPkg)) {
             is ParsedCommand.CompoundCommands -> {
                 executeCompoundCommands(cmd.clauses, fgPkg, inGame)
             }
@@ -3672,6 +3828,26 @@ class BubbleService : Service() {
             }
             is ParsedCommand.ReturnToHinataApp -> {
                 returnToHinataHome()
+            }
+            is ParsedCommand.ToggleFloatingBubble -> {
+                getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).edit()
+                    .putBoolean("bubble_user_enabled", cmd.enable)
+                    .putBoolean("floating_bubble_enabled", cmd.enable)
+                    .apply { if (!cmd.enable) putBoolean("wake_word_enabled", false) }
+                    .apply()
+                if (cmd.enable) {
+                    showFloatingBubble()
+                    syncFloatingBubbleOverlayVisibility()
+                    updateBubbleVisualState(activeListening = isCaptureActive())
+                    showPopup("Lucy Bubble", "Floating Bubble ON kar diya.", autoHide = true, hideDelayMs = 2400L)
+                    speakHindi("Floating bubble on kar diya hai.")
+                } else {
+                    speakHindi("Floating bubble band kar diya.")
+                    hardStopAllMicAndLoops(stopServiceToo = true)
+                }
+            }
+            is ParsedCommand.ClickVisibleScreenVideo -> {
+                executePlayVisibleScreenVideo(fgPkg)
             }
             is ParsedCommand.ToggleWakeWord -> {
                 setWakeWordMode(cmd.enable, announce = true)
@@ -3989,9 +4165,10 @@ class BubbleService : Service() {
     ) {
         if (isServiceDestroyed) return
         if (idx >= clauses.size) {
-            val combined = summaries.filter { it.isNotBlank() }.distinct().joinToString(", aur ")
-            val finalSpeak = if (combined.isNotEmpty()) "$combined." else "Saare kaam ho gaye."
-            showPopup("✅ Lucy Multi-Task", combined.ifEmpty { "Saare steps poore ho gaye" }, autoHide = true, hideDelayMs = 4200L)
+            val cleanParts = summaries.filter { it.isNotBlank() }.distinct()
+            val combined = cleanParts.joinToString(", aur ")
+            val finalSpeak = if (combined.isNotEmpty()) "$combined." else "Saare steps check ho gaye."
+            showPopup("✅ Lucy Multi-Task", combined.ifEmpty { "Saare steps complete" }, autoHide = true, hideDelayMs = 5200L)
             notifyDone(combined.ifEmpty { "Multi-task complete" })
             speakHindi(finalSpeak)
             return
@@ -4001,7 +4178,7 @@ class BubbleService : Service() {
         var nextDelayMs = 150L
         var stepAsyncHandled = false
 
-        when (val cmd = CommandParser.parse(clause, hasApiKey = false, inGame = inGame)) {
+        when (val cmd = CommandParser.parse(clause, hasApiKey = false, inGame = inGame, foregroundPkg = fgPkg)) {
             is ParsedCommand.ToggleFlashlight -> {
                 val (_, msg) = HinataDeviceControls.setFlashlight(this, cmd.enable)
                 summaries.add(msg)
@@ -4011,10 +4188,40 @@ class BubbleService : Service() {
                 HinataBatteryMonitor.getDeviceStatusAsync(this) { statusText ->
                     mainHandler.post {
                         if (isServiceDestroyed) return@post
-                        summaries.add(statusText)
+                        summaries.add(statusText.trimEnd('.'))
                         runCompoundClauseAt(clauses, idx + 1, fgPkg, inGame, summaries)
                     }
                 }
+            }
+            is ParsedCommand.CheckWeatherAndMood -> {
+                stepAsyncHandled = true
+                ioExecutor.execute {
+                    val moodTxt = if (cmd.wantsMood) memoryDb?.analyzeRecentMood().orEmpty() else ""
+                    val wTxt = if (cmd.wantsWeather) HinataDeviceControls.fetchOpenMeteoWeatherBlocking(this).summaryText else ""
+                    val out = listOf(wTxt, moodTxt).filter { it.isNotBlank() }.joinToString(" ").trim()
+                    mainHandler.post {
+                        if (isServiceDestroyed) return@post
+                        if (out.isNotEmpty()) summaries.add(out.trimEnd('.'))
+                        runCompoundClauseAt(clauses, idx + 1, fgPkg, inGame, summaries)
+                    }
+                }
+            }
+            is ParsedCommand.ClickVisibleScreenVideo -> {
+                val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Video play karne")
+                if (accErr.isNotEmpty()) {
+                    summaries.add("video play nahi ho saka kyunki Accessibility off hai")
+                } else {
+                    val clicked = HinataAccessibilityService.clickVisibleVideoOnScreen()
+                    summaries.add(if (clicked) "samne wala video play kar diya" else "screen par video nahi mila")
+                }
+            }
+            is ParsedCommand.ToggleFloatingBubble -> {
+                getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).edit()
+                    .putBoolean("bubble_user_enabled", cmd.enable)
+                    .putBoolean("floating_bubble_enabled", cmd.enable)
+                    .apply()
+                if (cmd.enable) showFloatingBubble() else hideFloatingBubble()
+                summaries.add(if (cmd.enable) "bubble on kar diya" else "bubble band kar diya")
             }
             is ParsedCommand.AdjustVolume -> {
                 val (_, msg) = HinataDeviceControls.adjustVolume(this, cmd.mode, cmd.percent)
@@ -4049,17 +4256,19 @@ class BubbleService : Service() {
                 nextDelayMs = 350L
             }
             is ParsedCommand.SwipeUpScroll -> {
-                val ok = if (HinataAccessibilityService.getGestureSafetyBlockReason() == null) {
+                val reason = HinataAccessibilityService.getGestureSafetyBlockReason()
+                val ok = if (reason == null && HinataAccessibilityService.isServiceBound()) {
                     HinataAccessibilityService.performScrollUp(shortStep = cmd.gentle)
                 } else false
-                summaries.add(if (ok) "upar scroll kar diya" else "scroll block ya fail")
+                summaries.add(if (ok) "upar scroll kar diya" else (reason ?: "upar scroll nahi ho saka (Accessibility check karein)"))
                 nextDelayMs = 380L
             }
             is ParsedCommand.SwipeDownScroll -> {
-                val ok = if (HinataAccessibilityService.getGestureSafetyBlockReason() == null) {
+                val reason = HinataAccessibilityService.getGestureSafetyBlockReason()
+                val ok = if (reason == null && HinataAccessibilityService.isServiceBound()) {
                     HinataAccessibilityService.performScrollDown(shortStep = cmd.gentle)
                 } else false
-                summaries.add(if (ok) "neeche scroll kar diya" else "scroll block ya fail")
+                summaries.add(if (ok) "neeche scroll kar diya" else (reason ?: "neeche scroll nahi ho saka (Accessibility check karein)"))
                 nextDelayMs = 380L
             }
             is ParsedCommand.PerformBack -> {
@@ -4098,13 +4307,13 @@ class BubbleService : Service() {
             }
             is ParsedCommand.OpenNamedApp -> {
                 val res = AppLauncher.openPackage(this, cmd.pkg, cmd.displayName)
-                summaries.add(res.popupText.ifBlank { "${cmd.displayName} open kar diya" })
-                nextDelayMs = 550L
+                summaries.add(res.popupText.ifBlank { if (res.ok) "${cmd.displayName} open kar diya" else "${cmd.displayName} open nahi ho saka" })
+                nextDelayMs = if (res.ok) 550L else 150L
             }
             is ParsedCommand.OpenSettings -> {
                 val res = AppLauncher.openSettings(this)
-                summaries.add(res.popupText)
-                nextDelayMs = 550L
+                summaries.add(res.popupText.ifBlank { if (res.ok) "Settings khol di" else "Settings nahi khul saki" })
+                nextDelayMs = if (res.ok) 550L else 150L
             }
             is ParsedCommand.OpenDynamicApp -> {
                 stepAsyncHandled = true
@@ -4115,8 +4324,29 @@ class BubbleService : Service() {
                         summaries.add(res.popupText.ifBlank { res.speakText })
                         mainHandler.postDelayed({
                             runCompoundClauseAt(clauses, idx + 1, fgPkg, inGame, summaries)
-                        }, 550L)
+                        }, if (res.ok) 550L else 150L)
                     }
+                }
+            }
+            is ParsedCommand.ClickByText -> {
+                val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Screen tap karne")
+                if (accErr.isNotEmpty()) {
+                    summaries.add("${cmd.label} tap nahi ho saka kyunki Accessibility off hai")
+                } else {
+                    val ok = HinataAccessibilityService.clickNodeByText(cmd.label)
+                    summaries.add(if (ok) "${cmd.label} par tap kar diya" else "${cmd.label} screen par nahi mila")
+                }
+            }
+            is ParsedCommand.GmailSmartTriage -> {
+                summaries.add("Gmail inbox check is step mein standalone chalta hai — 'Gmail inbox check karo' bolein")
+            }
+            is ParsedCommand.ReadNamedEmail -> {
+                val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Email kholne")
+                if (accErr.isNotEmpty()) {
+                    summaries.add("'${cmd.query}' wala email select nahi ho saka kyunki Accessibility connected nahi hai")
+                } else {
+                    val clicked = HinataAccessibilityService.findAndClickEmailRow(cmd.query)
+                    summaries.add(if (clicked) "'${cmd.query}' wala email open kar diya" else "'${cmd.query}' wala email screen par nahi mila")
                 }
             }
             is ParsedCommand.YouTubeAction -> {
@@ -4446,9 +4676,13 @@ class BubbleService : Service() {
 
     private fun fallbackGoogleSearch(raw: String) {
         val low = raw.lowercase()
-        if (low.contains("screen") || low.contains("स्क्रीन") || low.contains("padho") || low.contains("पढ़ो")) {
-            val msg = "Abhi screen par padhne layak koi text nahi dikh raha."
-            showPopup("Lucy Screen", msg, autoHide = true, hideDelayMs = 3000L)
+        val fgNow = HinataAccessibilityService.getCurrentForegroundPackage()
+        val isGmailOrRead = fgNow.equals("com.google.android.gm", ignoreCase = true) ||
+            Regex("(padh|padho|read|mail|email|gmail|inbox|message|screen|स्क्रीन|पढ़ो|ईमेल|मेल|इनबॉक्स)", RegexOption.IGNORE_CASE).containsMatchIn(low)
+        if (isGmailOrRead && !Regex("(google\\s*(?:pe|par|mein)\\s*search|गूगल\\s*(?:पर|पे|में)\\s*सर्च)", RegexOption.IGNORE_CASE).containsMatchIn(low)) {
+            val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Screen ya Gmail padhne")
+            val msg = if (accErr.isNotEmpty()) accErr else "Abhi screen par padhne layak clear text nahi mila — page khol kar 'screen padho' bolein."
+            showPopup("Lucy Screen Reader", msg, autoHide = true, hideDelayMs = 3600L)
             speakHindi(msg)
             return
         }
@@ -4482,7 +4716,7 @@ class BubbleService : Service() {
                         val reply = CommandParser.normalizeDigitsToEnglish(res.text.trim())
                         showPopup("Lucy", reply, autoHide = true, hideDelayMs = 6500L)
                         speakHindi(reply)
-                    } else if (low.contains("google") || low.contains("search") || low.contains("सर्च") || low.contains("youtube")) {
+                    } else if ((low.contains("google") && !isGmailOrRead) || low.contains("search") || low.contains("सर्च") || low.contains("youtube")) {
                         presentLaunchOutcome(AppLauncher.openGoogleSearch(this@BubbleService, raw))
                     } else {
                         val msg = "Abhi jawab nahi mil saka — network check karke dobara poochhein."
@@ -4493,7 +4727,7 @@ class BubbleService : Service() {
             }
             return
         }
-        if (low.contains("google") || low.contains("search") || low.contains("सर्च") || low.contains("youtube")) {
+        if ((low.contains("google") && !isGmailOrRead) || low.contains("search") || low.contains("सर्च") || low.contains("youtube")) {
             presentLaunchOutcome(AppLauncher.openGoogleSearch(this, raw))
         } else {
             val msg = "API key ya internet check karein — abhi offline local commands hi chal sakte hain."
@@ -4513,35 +4747,66 @@ class BubbleService : Service() {
         }, 1200L)
     }
 
+    private data class StepExecOutcome(
+        val ok: Boolean,
+        val summaryText: String,
+        val expectedPkg: String = ""
+    )
+
     private fun executeAgentPlan(plan: AgentPlan, raw: String, inGame: Boolean = false) {
         val steps = plan.steps
         if (steps.isEmpty()) {
             if (!inGame) fallbackGoogleSearch(raw)
             return
         }
-        runAgentStepAt(steps, 0, raw, plan.summaryHinglish, inGame)
+        runAgentStepAt(steps, 0, raw, inGame, mutableListOf())
     }
 
-    private fun runAgentStepAt(steps: List<ToolDecision>, index: Int, raw: String, planSummary: String, inGame: Boolean) {
+    private fun runAgentStepAt(
+        steps: List<ToolDecision>,
+        index: Int,
+        raw: String,
+        inGame: Boolean,
+        outcomes: MutableList<StepExecOutcome>
+    ) {
         if (index >= steps.size) {
-            if (steps.size > 1 && planSummary.isNotBlank()) {
-                showPopup("Hinata Agent", planSummary, autoHide = true, hideDelayMs = 3800L)
-                speakHindi(planSummary)
+            if (steps.size > 1 && outcomes.isNotEmpty()) {
+                val okParts = outcomes.filter { it.ok && it.summaryText.isNotBlank() }.map { it.summaryText.trimEnd('.') }
+                val failParts = outcomes.filter { !it.ok && it.summaryText.isNotBlank() }.map { it.summaryText.trimEnd('.') }
+                val honestMsg = when {
+                    failParts.isEmpty() && okParts.isNotEmpty() -> okParts.joinToString(", aur ") + "."
+                    okParts.isNotEmpty() && failParts.isNotEmpty() -> "${okParts.joinToString(", ")}; lekin ${failParts.joinToString(", ")}."
+                    failParts.isNotEmpty() -> failParts.joinToString(", aur ") + "."
+                    else -> "Saare steps check ho gaye."
+                }
+                showPopup("Lucy Multi-Task", honestMsg, autoHide = true, hideDelayMs = 5200L)
+                speakHindi(honestMsg)
+                notifyDone(honestMsg)
             }
             return
         }
         val step = steps[index]
         val isMulti = steps.size > 1
         val stepPrefix = if (isMulti) "Step ${index + 1}/${steps.size}: " else ""
-        val expectedPkg = executeSingleStep(step, raw, stepPrefix, speakStep = !isMulti, inGame = inGame)
+        val outcome = executeSingleStep(step, raw, stepPrefix, speakStep = !isMulti, inGame = inGame)
+        outcomes.add(outcome)
+        val expectedPkg = outcome.expectedPkg
 
         if (index + 1 >= steps.size) {
-            if (isMulti && planSummary.isNotBlank()) {
+            if (isMulti && outcomes.isNotEmpty()) {
                 mainHandler.postDelayed({
-                    showPopup("Hinata Agent", planSummary, autoHide = true, hideDelayMs = 3800L)
-                    speakHindi(planSummary)
-                    notifyDone(planSummary)
-                }, 900L)
+                    val okParts = outcomes.filter { it.ok && it.summaryText.isNotBlank() }.map { it.summaryText.trimEnd('.') }
+                    val failParts = outcomes.filter { !it.ok && it.summaryText.isNotBlank() }.map { it.summaryText.trimEnd('.') }
+                    val honestMsg = when {
+                        failParts.isEmpty() && okParts.isNotEmpty() -> okParts.joinToString(", aur ") + "."
+                        okParts.isNotEmpty() && failParts.isNotEmpty() -> "${okParts.joinToString(", ")}; lekin ${failParts.joinToString(", ")}."
+                        failParts.isNotEmpty() -> failParts.joinToString(", aur ") + "."
+                        else -> "Saare steps check ho gaye."
+                    }
+                    showPopup("Lucy Multi-Task", honestMsg, autoHide = true, hideDelayMs = 5200L)
+                    speakHindi(honestMsg)
+                    notifyDone(honestMsg)
+                }, 700L)
             }
             return
         }
@@ -4554,19 +4819,20 @@ class BubbleService : Service() {
                 if (cur.isNotEmpty() && !cur.contains(exp) && !exp.contains(cur)) {
                     executeSingleStep(step, raw, stepPrefix, speakStep = false, inGame = inGame)
                     mainHandler.postDelayed({
-                        runAgentStepAt(steps, index + 1, raw, planSummary, inGame)
+                        runAgentStepAt(steps, index + 1, raw, inGame, outcomes)
                     }, 900L)
                     return@postDelayed
                 }
             }
-            runAgentStepAt(steps, index + 1, raw, planSummary, inGame)
+            runAgentStepAt(steps, index + 1, raw, inGame, outcomes)
         }, delayMs)
     }
 
-    private fun executeSingleStep(d: ToolDecision, raw: String, prefix: String, speakStep: Boolean, inGame: Boolean): String {
+    private fun executeSingleStep(d: ToolDecision, raw: String, prefix: String, speakStep: Boolean, inGame: Boolean): StepExecOutcome {
         when (d.action) {
             "camera_vision" -> {
                 launchCameraVision(d.query.ifEmpty { raw })
+                return StepExecOutcome(true, "Camera Vision khol diya")
             }
             "set_alarm" -> {
                 val src = "${d.whenText} ${d.task}".trim().ifEmpty { raw }
@@ -4660,7 +4926,9 @@ class BubbleService : Service() {
                 executeOpenBluetoothSettings(prefix = prefix, speakStep = speakStep)
             }
             "battery_status" -> {
+                val compact = HinataBatteryMonitor.getBatteryCompactText(this)
                 executeBatteryStatus(prefix = prefix, speakStep = speakStep)
+                return StepExecOutcome(true, "Battery $compact")
             }
             "jarvis_protocol" -> {
                 val p = when {
@@ -4852,21 +5120,23 @@ class BubbleService : Service() {
                     } catch (_: Exception) {}
                     showPopup("📝 Note Saved", "${prefix}Game-Safe Note saved.", autoHide = true, hideDelayMs = 3200L)
                     if (speakStep) speakHindi("Note background mein save kar diya hai.")
+                    return StepExecOutcome(true, "Note save kar diya")
                 } else {
                     val out = AppLauncher.openNotePreFill(this, txtNote)
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true, hideDelayMs = 3500L)
                     if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
-                    return out.packageName
+                    return StepExecOutcome(out.ok, out.popupText, out.packageName)
                 }
             }
             "open_notes" -> {
                 if (inGame) {
                     saveTodayJournalSilently(prefix, speakStep)
+                    return StepExecOutcome(true, "Note background mein save kiya")
                 } else {
                     val out = AppLauncher.openNotesApp(this)
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true, hideDelayMs = 3000L)
                     if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
-                    return out.packageName
+                    return StepExecOutcome(out.ok, out.popupText, out.packageName)
                 }
             }
             "search_in_app" -> {
@@ -4877,19 +5147,19 @@ class BubbleService : Service() {
                         miniPlayer?.show(q)
                         showPopup("🎵 Mini YouTube", "${prefix}Chhote window mein: $q", autoHide = true)
                         if (speakStep) speakHindi("Chhote window mein $q chala rahi hoon.")
-                        return ""
+                        return StepExecOutcome(true, "Mini YouTube chalu")
                     }
                     val out = AppLauncher.openYouTube(this, q)
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true)
                     if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
-                    return out.packageName
+                    return StepExecOutcome(out.ok, out.popupText, out.packageName)
                 }
                 val shop = AppLauncher.lookupShopTarget(app, q)
                 if (shop != null && !inGame) {
                     val out = AppLauncher.openAppProductSearch(this, shop.first, shop.second, shop.third, q)
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true)
                     if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
-                    return out.packageName
+                    return StepExecOutcome(out.ok, out.popupText, out.packageName)
                 }
                 val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
                 if (!inGame && HinataAccessibilityService.instance != null && !AppLauncher.isPaymentOrBankingPackage(fgPkg)) {
@@ -4899,10 +5169,12 @@ class BubbleService : Service() {
                             if (ok && speakStep) speakHindi("Search kar diya.")
                         }
                     }
+                    return StepExecOutcome(true, "In-app search: $q")
                 } else if (!inGame) {
                     val out = AppLauncher.openGoogleSearch(this, q)
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true)
                     if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
+                    return StepExecOutcome(out.ok, out.popupText)
                 }
             }
             "open_app" -> {
@@ -4912,22 +5184,23 @@ class BubbleService : Service() {
                         miniPlayer?.show(cleanQ)
                         showPopup("🎵 Mini YouTube", "${prefix}Mini YouTube khol diya.", autoHide = true)
                         if (speakStep) speakHindi("Mini YouTube chalu kar diya hai.")
+                        return StepExecOutcome(true, "Mini YouTube chalu")
                     } else {
                         showPopup("Lucy Game-Safe", "${prefix}Game chalu hai — mini window ke liye 'mini window mein <song>' bolein.", autoHide = true)
+                        return StepExecOutcome(false, "Game-Safe mode mein full-screen open blocked")
                     }
-                    return ""
                 }
                 val out = AppLauncher.openDynamicApp(this, d.appName)
                 showPopup(out.popupTitle, prefix + out.popupText, autoHide = true)
                 if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
-                return out.packageName
+                return StepExecOutcome(out.ok, out.popupText, out.packageName)
             }
             "search_photos" -> {
                 val q = d.query.ifEmpty { raw }
                 val out = AppLauncher.openGooglePhotosSearch(this, q)
                 showPopup(out.popupTitle, prefix + out.popupText, autoHide = true, hideDelayMs = 3500L)
                 if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
-                return out.packageName
+                return StepExecOutcome(out.ok, out.popupText, out.packageName)
             }
             "open_notifications" -> {
                 val ok = HinataAccessibilityService.performOpenNotifications()
@@ -4969,23 +5242,30 @@ class BubbleService : Service() {
             }
             "click_text" -> {
                 val lbl = d.target.ifEmpty { d.query }
+                if (HinataAccessibilityService.getAccessibilityProblemMessage(this, "Tap karne").isNotEmpty()) {
+                    showPopup("Lucy Accessibility", prefix + "Accessibility connected nahi hai", autoHide = true, hideDelayMs = 2400L)
+                    return StepExecOutcome(false, "$lbl select nahi ho saka (Accessibility off hai)")
+                }
                 val ok = HinataAccessibilityService.clickNodeByText(lbl)
                 showPopup("Lucy Tap", prefix + (if (ok) "Tapped $lbl" else "$lbl nahi mila"), autoHide = true, hideDelayMs = 1800L)
+                return StepExecOutcome(ok, if (ok) "$lbl select kar diya" else "$lbl screen par nahi mila")
             }
             "answer_only" -> {
                 val reply = d.replyHinglish.ifEmpty { "Samajh gayi." }
                 showPopup("Lucy", prefix + reply, autoHide = true, hideDelayMs = 4500L)
                 if (speakStep) speakHindi(reply)
+                return StepExecOutcome(true, reply)
             }
             else -> {
                 if (!inGame) {
                     val out = AppLauncher.openGoogleSearch(this, d.query.ifEmpty { raw })
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true)
                     if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
+                    return StepExecOutcome(out.ok, out.popupText)
                 }
             }
         }
-        return ""
+        return StepExecOutcome(true, d.action.replace('_', ' '))
     }
 
     private fun lookupContactPhoneAsync(queryName: String, onDone: (Pair<String, String>?) -> Unit) {

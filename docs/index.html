@@ -189,8 +189,8 @@
 
     /* Calm 60fps Avatar & Stage Animations */
     @keyframes hinataBreathe {
-      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-      50% { transform: translate3d(0, -3.5px, 0) scale(1.016); }
+      0%, 100% { transform: scale(1.03); }
+      50% { transform: scale(1.06); }
     }
     @keyframes goldSweep {
       0% { transform: translate3d(-135%, 0, 0) skewX(-18deg); opacity: 0; }
@@ -201,6 +201,15 @@
     @keyframes hinataSpinRing {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
+    }
+    .hinata-hd-portrait, .lucy-avatar-circle-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 15%;
+      display: block;
+      border-radius: 9999px;
+      margin: 0;
     }
     .hinata-hd-portrait {
       animation: hinataBreathe 4.5s ease-in-out infinite;
@@ -473,7 +482,7 @@
           <span class="relative w-9 h-9 shrink-0 flex items-center justify-center">
             <span class="hinata-halo-ring" style="inset:-2.5px;"></span>
             <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
-              <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 14%;" />
+              <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
               <img id="hinataImgSpeak" src="hinata_avatar_hd.png" alt="Lucy Speaking" class="hidden opacity-0" />
               <img id="hinataImgThink" src="hinata_avatar_hd.png" alt="Lucy Thinking" class="hidden opacity-0" />
               <img id="hinataImgMouth" src="hinata_avatar_hd.png" alt="Lucy Mouth" class="hidden opacity-0" />
@@ -499,8 +508,9 @@
       <main id="tabHinata" class="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div id="voiceStatus" class="sr-only">Tap Lucy to talk</div>
         <div id="accRebindBanner" class="hidden mx-4 mt-2.5 px-3 py-2 rounded-xl bg-[#FBBF24]/12 border border-[#FBBF24]/35 flex items-center justify-between gap-2 text-[11px] text-[#FDE68A]">
-          <span class="min-w-0 leading-snug">Accessibility disconnect hui — scroll/gestures ke liye OFF karke ON karein.</span>
+          <span class="min-w-0 leading-snug">Android ne Accessibility restrict/unbind ki — App Info &rarr; &#8942; &rarr; Allow restricted settings &rarr; Accessibility OFF/ON karein.</span>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button id="accRebindAppInfoBtn" type="button" class="px-2 py-1 rounded-lg bg-[#2A2D36] text-[#FDE68A] font-medium cursor-pointer">App Info</button>
             <button id="accRebindFixBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#F59E0B] text-[#0B0C0E] font-semibold cursor-pointer">Fix</button>
             <button id="accRebindCloseBtn" type="button" class="px-1.5 py-1 text-[var(--text-secondary)] hover:text-white cursor-pointer" aria-label="Dismiss">✕</button>
           </div>
@@ -558,7 +568,7 @@
           <button id="micBtn" type="button" title="Voice Talk with Lucy" aria-label="Voice Input" class="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer">
             <span class="mic-energy-ring"></span>
             <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
-              <img src="hinata_avatar_hd.png" alt="Voice Talk" class="w-full h-full rounded-full object-cover" style="object-position: 50% 14%;" />
+              <img src="hinata_avatar_hd.png" alt="Voice Talk" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
             </span>
             <span class="pointer-events-none absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0B0C0E] border border-[#FBBF24]/70 text-[#FDE68A] flex items-center justify-center shadow">
               <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
@@ -1382,7 +1392,7 @@
             <span class="hinata-halo-ring-soft"></span>
             <span class="hinata-halo-ring" style="inset:-5px;"></span>
             <div id="stagePortraitSlot" data-3d-slot="stage" class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-              <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 18%;" />
+              <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
               <img id="stageImgSpeak" src="hinata_avatar_hd.png" alt="Lucy Speaking" class="hidden opacity-0" />
               <img id="stageImgThink" src="hinata_avatar_hd.png" alt="Lucy Thinking" class="hidden opacity-0" />
               <img id="stageImgMouth" src="hinata_avatar_hd.png" alt="Lucy Mouth" class="hidden opacity-0" />
@@ -4253,21 +4263,29 @@
       activeKaraokeCursor = Math.min(nSpans - 1, pickedIdx);
       const targetEl = activeKaraokeSpans[activeKaraokeCursor];
       if (!targetEl) return;
-      if (activeKaraokeCurrentEl && activeKaraokeCurrentEl !== targetEl) {
-        activeKaraokeCurrentEl.classList.remove('is-speaking-word');
-      }
-      targetEl.classList.add('is-speaking-word');
-      activeKaraokeCurrentEl = targetEl;
       try { HinataLipSyncEngine.pulseWord((wordText || '').length || 4); } catch (e) {}
-      try {
-        if (chatFeed && activeSettingsSubpage == null && tabSettings && tabSettings.classList.contains('hidden')) {
-          const feedRect = chatFeed.getBoundingClientRect();
-          const elRect = targetEl.getBoundingClientRect();
-          if (elRect.top < feedRect.top + 36 || elRect.bottom > feedRect.bottom - 36) {
-            targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          }
+      const applyPaint = () => {
+        if (!targetEl) return;
+        if (activeKaraokeCurrentEl && activeKaraokeCurrentEl !== targetEl) {
+          activeKaraokeCurrentEl.classList.remove('is-speaking-word');
         }
-      } catch (e) {}
+        targetEl.classList.add('is-speaking-word');
+        activeKaraokeCurrentEl = targetEl;
+        try {
+          if (chatFeed && activeSettingsSubpage == null && tabSettings && tabSettings.classList.contains('hidden')) {
+            const feedRect = chatFeed.getBoundingClientRect();
+            const elRect = targetEl.getBoundingClientRect();
+            if (elRect.top < feedRect.top + 36 || elRect.bottom > feedRect.bottom - 36) {
+              targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
+          }
+        } catch (e) {}
+      };
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(applyPaint);
+      } else {
+        applyPaint();
+      }
     };
 
     function speakText(text) { return speak(text); }
@@ -4558,7 +4576,7 @@
               <span class="hinata-halo-ring-soft"></span>
               <span class="hinata-halo-ring" style="inset:-4px;"></span>
               <span id="heroHinataPortraitWrap" data-3d-slot="hero" class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-                <img src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: 50% 18%;" />
+                <img src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: center 15%;" />
               </span>
             </button>
           </div>
@@ -6985,7 +7003,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /(camera|कैमरा|third\s*eye|थर्ड\s*आई|dekho\s*(yeh|ye)\s*kya|देखो\s*(ये|यह)\s*क्या|(kaun\s*sa|kaunsi|which)\s*language|कौन\s*सा?\s*भाषा|iske\s*baare\s*mein|इसके\s*बारे\s*में|\bscan\s*(karo|kar|this|it)?\b|स्कैन|^\s*read\s+this\b|photo\s*(leke|khinch|kheench))/i.test(l) ||
         /((upar\s*(?:wala|ka)|sabse\s*upar|status\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\s*(?:वाला|का)|सबसे\s*ऊपर|व्हाट्सएप|नया|किसका)\s*(?:ka\s*|ke\s*|par\s*|pe\s*|का\s*|के\s*|पर\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|padh\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\s*के\s*सुनाओ|सुनाओ|आया)|(?:reply|jawab|message\s*reply|रिप्लाई|जवाब|मैसेज\s*(?:में|मे|पे|पर)\s*(?:बोलो|लिखो|बताओ|भेजो)))/i.test(l) ||
         /(torch|flashlight|flash\s*light|टॉर्च|फ्लैशलाइट|\bflash\s*(on|off|chalu|band)|\blight\s*(on|off|chalu|band)|screenshot|screen\s*shot|स्क्रीनशॉट|location\s*(share|bhejo|send|dikhao)|लोकेशन\s*(शेयर|भेजो)|\b(volume|awaz|आवाज|आवाज़|वॉल्यूम)\b|\bmute\b|\bunmute\b|\bdnd\b|do\s*not\s*disturb|silent\s*mode|normal\s*mode|\bwifi\b|\bwi-fi\b|वाईफाई|वाई-फाई|internet\s*panel|\bbluetooth\b|ब्लूटूथ)/i.test(l) ||
-        /(battery|बैटरी|charging|चार्जिंग|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l) ||
+        /(battery|बैटरी|charging|चार्जिंग|charge\s*(?:kitna|kitni)|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l) ||
+        /(mausam|weather|temperature|barish|thandi|thanda|garmi|humidity|मौसम|तापमान|बारिश|गर्मी|ठंड|ठंडी)/i.test(l) ||
+        /(?:floating\s*)?bubble\s*(?:ko\s*)?(?:on|off|chalu|band|start|stop|activate|deactivate|करो|खोलो|बंद)/i.test(l) ||
         /(hindi\s*mein\s*samjhao|हिंदी\s*में\s*समझाओ|हिंदी\s*मे\s*समझाओ|screen\s*translate|स्क्रीन\s*ट्रांसलेट|(is\s*)?page\s*k[aei]\s*summary|पेज\s*का\s*समरी|summarize\s*(this\s*)?(screen|page))/i.test(l) ||
         /(\b(pdf|document|doc|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b.*\b(padho|padh|read|sunao|suno|open|खोलो|पढ़ो|सुनाओ)\b|\b(padho|read|sunao)\b.*\b(pdf|document|notes|पीडीएफ|डॉक्यूमेंट|नोट्स)\b)/i.test(l) ||
         /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\s*(band(?:\s*kar(?:\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\s*कर(?:\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\s*kar(?:\s*do)?)?|rok|roko|पॉज़\s*करो|पॉज\s*करो|बंद\s*कर(?:\s*दो)?|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)|(?:band\s*kar\s*do|band\s*karo|बंद\s*कर\s*दो|पॉज\s*करो|पॉज़\s*करो))/i.test(l) ||
@@ -7001,6 +7021,116 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.AndroidBridge.adjustVolume('full', 100);
       } else if (wantsFullVolume && window.AndroidBridge && typeof window.AndroidBridge.setFullVolume === 'function') {
         window.AndroidBridge.setFullVolume();
+      }
+
+      // 0a. Floating Bubble Explicit Voice Toggle (Strict User Opt-In Lock)
+      if (/(?:floating\s*)?bubble\s*(?:ko\s*)?(on|off|chalu|band|start|stop|activate|deactivate|करो|खोलो|बंद)/i.test(l)) {
+        const turnOn = !/(off|band|stop|deactivate|बंद)/i.test(l);
+        if (window.AndroidBridge && typeof window.AndroidBridge.startBubbleService === 'function' && typeof window.AndroidBridge.stopBubbleService === 'function') {
+          if (turnOn) {
+            if (typeof window.AndroidBridge.hasOverlayPermission === 'function' && !window.AndroidBridge.hasOverlayPermission()) {
+              window.AndroidBridge.openOverlaySettings();
+              addBubble('Hinata', `${prefix}Floating Bubble ON karne ke liye pehle Display Over Other Apps permission allow karein.`);
+              return true;
+            }
+            bubbleEnabledUi = true;
+            try { localStorage.setItem('hinata_bubble_ui_v1', '1'); } catch (e) {}
+            window.AndroidBridge.startBubbleService();
+            if (typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
+            addBubble('Hinata', `${prefix}Floating Bubble <strong>ON</strong> kar diya hai!`);
+          } else {
+            bubbleEnabledUi = false;
+            try { localStorage.setItem('hinata_bubble_ui_v1', '0'); } catch (e) {}
+            window.AndroidBridge.stopBubbleService();
+            if (typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
+            addBubble('Hinata', `${prefix}Floating Bubble <strong>OFF</strong> kar diya hai.`);
+          }
+          return true;
+        }
+      }
+
+      // 0b. Live Local Weather via Open-Meteo (NEVER falls back to RSS News)
+      if (/(mausam|weather|temperature|barish|thandi|thanda|garmi|humidity|मौसम|तापमान|बारिश|गर्मी|ठंड|ठंडी)/i.test(l) &&
+          !/(wallpaper|video|youtube|app\b|setting)/i.test(l)) {
+        updateTypingBubble('Checking live weather');
+        voiceStatus.textContent = 'Live weather check kar rahi hoon...';
+        let weatherReport = null;
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.fetchLiveWeatherAsync === 'function') {
+            const rawJson = await new Promise((resolve) => {
+              let settled = false;
+              const done = (v) => {
+                if (settled) return;
+                settled = true;
+                resolve(String(v || ''));
+              };
+              const reqId = (window.__lucyWeatherReqSeq = (window.__lucyWeatherReqSeq || 0) + 1);
+              window.__lucyPendingWeatherMap = window.__lucyPendingWeatherMap || new Map();
+              window.onLucyWeatherReady = function(id, payload) {
+                const cb = window.__lucyPendingWeatherMap && window.__lucyPendingWeatherMap.get(id);
+                if (cb) {
+                  window.__lucyPendingWeatherMap.delete(id);
+                  cb(payload);
+                }
+              };
+              const tmr = setTimeout(() => {
+                if (window.__lucyPendingWeatherMap) window.__lucyPendingWeatherMap.delete(reqId);
+                done('');
+              }, 8500);
+              window.__lucyPendingWeatherMap.set(reqId, (val) => {
+                clearTimeout(tmr);
+                done(val);
+              });
+              try {
+                if (!window.AndroidBridge.fetchLiveWeatherAsync(reqId)) {
+                  clearTimeout(tmr);
+                  window.__lucyPendingWeatherMap.delete(reqId);
+                  done('');
+                }
+              } catch (we) {
+                clearTimeout(tmr);
+                window.__lucyPendingWeatherMap.delete(reqId);
+                done('');
+              }
+            });
+            if (rawJson) weatherReport = JSON.parse(rawJson);
+          } else {
+            const ac = new AbortController();
+            const tm = setTimeout(() => ac.abort(), 6500);
+            const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=26.68&longitude=85.17&current=temperature_2m,relative_humidity_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto', { signal: ac.signal });
+            clearTimeout(tm);
+            if (r.ok) {
+              const d = await r.json();
+              const cur = d.current || {};
+              const daily = d.daily || {};
+              const tempC = Math.round(Number(cur.temperature_2m || 0));
+              const hum = Math.round(Number(cur.relative_humidity_2m || 0));
+              const hi = Math.round(Number((daily.temperature_2m_max || [])[0] || tempC));
+              const lo = Math.round(Number((daily.temperature_2m_min || [])[0] || tempC));
+              weatherReport = {
+                ok: true,
+                city: 'Local Area',
+                tempC,
+                condition: 'Live',
+                humidityPct: hum,
+                highC: hi,
+                lowC: lo,
+                summary: `Abhi ${tempC}°C hai (High ${hi}°C / Low ${lo}°C), humidity ${hum}%.`
+              };
+            }
+          }
+        } catch (wErr) {}
+        removeTypingBubble();
+        const asksTimeToo = /(time|samay|baje|kitna baj|टाइम|समय)/i.test(l);
+        const clk = typeof getLiveClockInfo === 'function' ? getLiveClockInfo() : null;
+        const timePart = asksTimeToo && clk ? `Abhi <strong>${escapeHtml(normalizeDigitsToEnglish(clk.timeShort))}</strong> baj rahe hain (${escapeHtml(normalizeDigitsToEnglish(clk.dateReadable))}). ` : '';
+        if (weatherReport && weatherReport.ok && weatherReport.summary) {
+          const cleanSum = normalizeDigitsToEnglish(String(weatherReport.summary));
+          addBubble('Hinata', `${prefix}${timePart}${escapeHtml(cleanSum)}`);
+        } else {
+          addBubble('Hinata', `${prefix}${timePart}Abhi live weather data fetch nahi ho pa raha — internet ya Location ON karke dubara poochhein.`);
+        }
+        return true;
       }
 
       // 0. Fast Local Routine Engine (Morning Brief / Good Night / Study & Focus Mode / Default Morning Alarm)
@@ -7328,7 +7458,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'wifi_panel';
       } else if (/(bluetooth|ब्लूटूथ)/i.test(l) && /(kholo|open|setting|on|off|चलाओ|बंद|खोलो|ओपन)/i.test(l)) {
         action = 'bluetooth_settings';
-      } else if (/(battery|बैटरी|charging|चार्जिंग|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l)) {
+      } else if (/(battery|बैटरी|charging|चार्जिंग|charge\s*(?:kitna|kitni)|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l)) {
         action = 'battery_device_status';
       } else if (/(youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|यू\s*ट्यूब)/i.test(l)) {
         action = 'youtube';
@@ -8033,9 +8163,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}`;
         const isFinanceRiskLoanQuery = /(loan|emi|credit\s*card|kcc|kisan\s*credit|mudra|pm\s*svanidhi|subsidy|scheme|yojana|yojna|bima|insurance|term\s*plan|health\s*insurance|lic|interest\s*rate|byaj|karz|udhaar|finance|nbfc|bajaj\s*finserv|home\s*loan|car\s*loan|personal\s*loan|gold\s*loan|education\s*loan|bnpl|collateral|cibil|credit\s*score|mutual\s*fund|sip|nps|ppf|epf|fd|share\s*market|nifty|sensex|crypto|rbi|repo\s*rate|लोन|ईएमआई|ब्याज|क्रेडिट\s*कार्ड|योजना|स्कीम|बीमा|कर्ज|फाइनेंस)/i.test(clean);
         const isFinanceExpertQuery = isFinanceRiskLoanQuery || /(market|compounding|inflation|mahangai|gold|silver|fixed\s*deposit|debt|equity|stock|tax|itr|gst|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
-        const isPublicNewsQuery = /(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\s+.{3,}\s+ho\s+raha)/i.test(clean);
+        const isWeatherTopic = /(mausam|weather|temperature|barish|thandi|thanda|garmi|humidity|मौसम|तापमान|बारिश|गर्मी|ठंड|ठंडी)/i.test(clean);
+        const isPublicNewsQuery = !isWeatherTopic && /(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\s+.{3,}\s+ho\s+raha)/i.test(clean);
         const wantsDownloadOrShopping = /(pdf|link|download|product|recommend|shoes|phone|earbuds|watch|laptop|budget|under\s*\d)/i.test(clean);
-        const rawLiveSearchNeed = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
+        const rawLiveSearchNeed = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|बजट)/i.test(clean);
         const needsLiveSearch = rawLiveSearchNeed && !((isFinanceExpertQuery || isPublicNewsQuery) && !wantsDownloadOrShopping);
         const canUseSearchTool = needsLiveSearch && !isGoogleSearchToolDisabled(savedApiKey);
         let financeCtx = '';
@@ -8524,6 +8655,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const accBadge = document.getElementById('accBadge');
     const ytAutoSkipSwitch = document.getElementById('ytAutoSkipSwitch');
     const accRebindBanner = document.getElementById('accRebindBanner');
+    const accRebindAppInfoBtn = document.getElementById('accRebindAppInfoBtn');
     const accRebindFixBtn = document.getElementById('accRebindFixBtn');
     const accRebindCloseBtn = document.getElementById('accRebindCloseBtn');
 
@@ -8537,6 +8669,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (accRebindBanner) accRebindBanner.classList.remove('hidden');
       if (typeof refreshAccessibilityStatus === 'function') refreshAccessibilityStatus();
     };
+    window.onHinataAccConnected = function() {
+      if (accRebindBanner) accRebindBanner.classList.add('hidden');
+      if (typeof refreshAccessibilityStatus === 'function') refreshAccessibilityStatus();
+    };
+    if (accRebindAppInfoBtn) {
+      accRebindAppInfoBtn.addEventListener('click', () => {
+        if (window.AndroidBridge?.openAppDetailsSettings) window.AndroidBridge.openAppDetailsSettings();
+      });
+    }
     if (accRebindFixBtn) {
       accRebindFixBtn.addEventListener('click', () => {
         if (window.AndroidBridge?.openAccessibilitySettings) window.AndroidBridge.openAccessibilitySettings();
@@ -8712,7 +8853,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const permNotifBtn = document.getElementById('permNotifBtn');
     const permCallAudioBtn = document.getElementById('permCallAudioBtn');
     let bubbleEnabledUi = false;
-    try { bubbleEnabledUi = localStorage.getItem('hinata_bubble_ui_v1') === '1'; } catch (e) {}
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.isBubbleUserEnabled === 'function') {
+        bubbleEnabledUi = !!window.AndroidBridge.isBubbleUserEnabled();
+      } else {
+        bubbleEnabledUi = localStorage.getItem('hinata_bubble_ui_v1') === '1';
+      }
+    } catch (e) {}
     let savedWakeName = 'Lucy';
     try {
       savedWakeName = (window.AndroidBridge && typeof window.AndroidBridge.getWakeWordName === 'function')
@@ -8932,6 +9079,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     function refreshBubbleStatus() {
       try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.isBubbleUserEnabled === 'function') {
+          bubbleEnabledUi = !!window.AndroidBridge.isBubbleUserEnabled();
+        }
         if (window.AndroidBridge && typeof window.AndroidBridge.hasOverlayPermission === 'function') {
           const ok = window.AndroidBridge.hasOverlayPermission();
           if (bubbleBadge) {
@@ -9621,8 +9771,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       <div class="relative flex items-center justify-center">
         <span class="hinata-halo-ring-soft" style="inset:-28px;"></span>
         <div id="liveCallRing" class="hinata-halo-ring" style="inset:-6px;"></div>
-        <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block p-[4px] rounded-full bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-          <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Lucy Live" class="hinata-hd-portrait w-48 h-48 rounded-full object-cover" style="object-position: 50% 18%;" />
+        <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block w-48 h-48 p-[4px] rounded-full bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
+          <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Lucy Live" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
         </span>
       </div>
       <div id="liveCallVoiceArc" class="hinata-voice-arc mt-5"></div>

@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -16,6 +19,11 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -311,6 +319,197 @@ object HinataDeviceControls {
             }
         } catch (_: Exception) {
             false to "brightness unchanged"
+        }
+    }
+
+    data class LiveWeatherReport(
+        val ok: Boolean,
+        val city: String,
+        val tempC: String,
+        val condition: String,
+        val humidityPct: Int,
+        val highC: String,
+        val lowC: String,
+        val summaryText: String
+    )
+
+    private fun wmoWeatherCodeToDesc(code: Int): String {
+        return when (code) {
+            0 -> "Clear sky"
+            1 -> "Mainly clear"
+            2 -> "Partly cloudy"
+            3 -> "Cloudy"
+            45, 48 -> "Fog / mist"
+            51, 53, 55 -> "Light drizzle"
+            56, 57 -> "Freezing drizzle"
+            61, 63 -> "Rain"
+            65 -> "Heavy rain"
+            66, 67 -> "Freezing rain"
+            71, 73, 75, 77 -> "Snow"
+            80, 81, 82 -> "Rain showers"
+            85, 86 -> "Snow showers"
+            95 -> "Thunderstorm"
+            96, 99 -> "Thunderstorm with hail"
+            else -> "Clear"
+        }
+    }
+
+    private fun httpGetJsonString(urlStr: String): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            val activeConn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "LucyApp/60.3 (Android)")
+                connectTimeout = 5000
+                readTimeout = 6000
+            }
+            conn = activeConn
+            if (activeConn.responseCode in 200..299) {
+                activeConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                ""
+            }
+        } catch (_: Exception) {
+            ""
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    fun fetchOpenMeteoWeatherBlocking(context: Context): LiveWeatherReport {
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val savedCity = prefs.getString("user_city", "Dhaka, Bihar")?.trim().orEmpty().ifEmpty { "Dhaka, Bihar" }
+
+        var lat: Double? = null
+        var lon: Double? = null
+        var resolvedCity = savedCity
+
+        // 1. Prefer device GPS / Network lastKnownLocation when already permitted
+        val hasFine = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            try {
+                val lm = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                if (lm != null) {
+                    val providers = listOf(
+                        LocationManager.GPS_PROVIDER,
+                        LocationManager.NETWORK_PROVIDER,
+                        LocationManager.PASSIVE_PROVIDER
+                    )
+                    var bestLoc: Location? = null
+                    for (p in providers) {
+                        val l = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null } ?: continue
+                        if (bestLoc == null || l.time > bestLoc.time) {
+                            bestLoc = l
+                        }
+                    }
+                    if (bestLoc != null) {
+                        lat = bestLoc.latitude
+                        lon = bestLoc.longitude
+                        try {
+                            @Suppress("DEPRECATION")
+                            val list = Geocoder(appCtx, Locale.ENGLISH).getFromLocation(lat, lon, 1)
+                            val addr = list?.firstOrNull()
+                            val locality = addr?.locality?.ifBlank { addr.subAdminArea ?: addr.adminArea } ?: ""
+                            if (locality.isNotBlank()) resolvedCity = locality
+                        } catch (_: Exception) {}
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 2. Fallback: Geocode saved city via Open-Meteo Geocoding API (HTTPS)
+        if (lat == null || lon == null) {
+            val cityQuery = savedCity.substringBefore(',').trim().ifEmpty { "Dhaka" }
+            val geoJson = httpGetJsonString(
+                "https://geocoding-api.open-meteo.com/v1/search?name=" +
+                    URLEncoder.encode(cityQuery, "UTF-8") +
+                    "&count=3&language=en&format=json"
+            )
+            if (geoJson.isNotBlank()) {
+                try {
+                    val results = JSONObject(geoJson).optJSONArray("results")
+                    if (results != null && results.length() > 0) {
+                        var chosen = results.getJSONObject(0)
+                        for (i in 0 until results.length()) {
+                            val r = results.getJSONObject(i)
+                            if (r.optString("country_code", "").equals("IN", ignoreCase = true)) {
+                                chosen = r
+                                break
+                            }
+                        }
+                        lat = chosen.optDouble("latitude", Double.NaN).takeIf { !it.isNaN() }
+                        lon = chosen.optDouble("longitude", Double.NaN).takeIf { !it.isNaN() }
+                        val name = chosen.optString("name", "").trim()
+                        val admin = chosen.optString("admin1", "").trim()
+                        if (name.isNotBlank()) {
+                            resolvedCity = if (admin.isNotBlank()) "$name, $admin" else name
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Final safe India coordinate fallback (Dhaka, East Champaran, Bihar)
+        val useLat = lat ?: 26.6789
+        val useLon = lon ?: 85.1662
+
+        val forecastUrl = "https://api.open-meteo.com/v1/forecast" +
+            "?latitude=$useLat&longitude=$useLon" +
+            "&current=temperature_2m,relative_humidity_2m,weather_code" +
+            "&daily=temperature_2m_max,temperature_2m_min" +
+            "&timezone=auto"
+        val rawForecast = httpGetJsonString(forecastUrl)
+        if (rawForecast.isNotBlank()) {
+            try {
+                val root = JSONObject(rawForecast)
+                val cur = root.optJSONObject("current")
+                val daily = root.optJSONObject("daily")
+                if (cur != null && cur.has("temperature_2m")) {
+                    val tempVal = cur.optDouble("temperature_2m").roundToInt().toString()
+                    val humVal = cur.optDouble("relative_humidity_2m", 0.0).roundToInt().coerceIn(0, 100)
+                    val wmoCode = cur.optInt("weather_code", 0)
+                    val cond = wmoWeatherCodeToDesc(wmoCode)
+                    val maxArr = daily?.optJSONArray("temperature_2m_max")
+                    val minArr = daily?.optJSONArray("temperature_2m_min")
+                    val highVal = if (maxArr != null && maxArr.length() > 0) maxArr.optDouble(0).roundToInt().toString() else ""
+                    val lowVal = if (minArr != null && minArr.length() > 0) minArr.optDouble(0).roundToInt().toString() else ""
+                    val hlPart = if (highVal.isNotEmpty() && lowVal.isNotEmpty()) " High $highVal°C / Low $lowVal°C." else ""
+                    val humPart = if (humVal > 0) " Humidity $humVal%." else ""
+                    val sum = CommandParser.normalizeDigitsToEnglish("$resolvedCity mein abhi $tempVal°C ($cond) hai.$humPart$hlPart")
+                    return LiveWeatherReport(
+                        ok = true,
+                        city = resolvedCity,
+                        tempC = tempVal,
+                        condition = cond,
+                        humidityPct = humVal,
+                        highC = highVal,
+                        lowC = lowVal,
+                        summaryText = sum
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+
+        return LiveWeatherReport(
+            ok = false,
+            city = resolvedCity,
+            tempC = "",
+            condition = "",
+            humidityPct = 0,
+            highC = "",
+            lowC = "",
+            summaryText = "$resolvedCity ka live mausam abhi fetch nahi ho saka — internet check karke dobara poochhein."
+        )
+    }
+
+    fun fetchOpenMeteoWeatherAsync(context: Context, onResult: (LiveWeatherReport) -> Unit) {
+        val appCtx = context.applicationContext
+        bgExecutor.execute {
+            val report = fetchOpenMeteoWeatherBlocking(appCtx)
+            mainHandler.post { onResult(report) }
         }
     }
 }

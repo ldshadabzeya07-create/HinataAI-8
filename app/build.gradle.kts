@@ -11,8 +11,8 @@ android {
         applicationId = "com.hinata.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 62
-        versionName = "60.2"
+        versionCode = 63
+        versionName = "60.3"
         ndk {
             abiFilters += "arm64-v8a"
         }
