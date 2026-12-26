@@ -2609,8 +2609,8 @@ class MainActivity : AppCompatActivity() {
                     put("humidityPct", report.humidityPct)
                     put("highC", report.highC)
                     put("lowC", report.lowC)
-                    put("summary", HinataVoiceHelper.normalizeDigitsToEnglish(report.summary))
-                    put("error", report.error)
+                    put("summary", CommandParser.normalizeDigitsToEnglish(report.summaryText))
+                    put("error", if (report.ok) "" else report.summaryText)
                 }
                 val safeJson = JSONObject.quote(obj.toString())
                 runOnUiThread {

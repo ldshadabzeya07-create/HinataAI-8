@@ -1729,7 +1729,7 @@ class HinataAccessibilityService : AccessibilityService() {
             return false to "Reply box nahi mila, ek baar box pe tap kar do, main turant likh dungi."
         }
 
-        private fun isYouTubeLikePackage(pkg: String): Boolean {
+        fun isYouTubeLikePackage(pkg: String): Boolean {
             val p = pkg.lowercase()
             return p == "com.google.android.youtube" ||
                 p.contains("youtube") ||
