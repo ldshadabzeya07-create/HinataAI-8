@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -97,6 +98,44 @@ class HinataVoiceHelper(
         private var sharedLiveTtsModels: List<String>? = null
         @Volatile
         private var sharedTtsDiscoveryAttemptedAtMs: Long = 0L
+        @Volatile
+        private var globalLastTtsEndAtMs: Long = 0L
+        @Volatile
+        private var globalLastTtsCancelledAtMs: Long = 0L
+
+        fun markTtsEndedNow() {
+            globalLastTtsEndAtMs = SystemClock.elapsedRealtime()
+        }
+
+        fun markTtsCancelledNow() {
+            val now = SystemClock.elapsedRealtime()
+            globalLastTtsEndAtMs = now
+            globalLastTtsCancelledAtMs = now
+        }
+
+        fun isWithinPostTtsCooldown(cooldownMs: Long = 2500L): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            return (now - globalLastTtsEndAtMs) in 0L until cooldownMs ||
+                (now - globalLastTtsCancelledAtMs) in 0L until cooldownMs
+        }
+
+        fun isStrictLucyWakeCandidate(rawTranscript: String, wakeName: String = "Lucy"): Boolean {
+            val cleaned = rawTranscript.trim()
+            if (cleaned.isEmpty()) return false
+            val targetCore = wakeName.trim()
+                .lowercase(Locale.ROOT)
+                .replace(Regex("^(?:hey|hi|ok|okay|hello|सुनो|हे|ओके)\\s+"), "")
+                .trim()
+                .ifEmpty { "lucy" }
+            val isDefaultLucy = targetCore == "lucy" || targetCore == "लूसी"
+            val rx = if (isDefaultLucy) {
+                Regex("(?:^|[\\s,.:!?'\"\\-])(?:lucy|लूसी)(?:$|[\\s,.:!?'\"\\-])", RegexOption.IGNORE_CASE)
+            } else {
+                val escaped = Regex.escape(targetCore)
+                Regex("(?:^|[\\s,.:!?'\"\\-])(?:$escaped)(?:$|[\\s,.:!?'\"\\-])", RegexOption.IGNORE_CASE)
+            }
+            return rx.containsMatchIn(cleaned)
+        }
 
         private fun apiKeySignature(apiKey: String): String = apiKey.trim().takeLast(8)
 
@@ -239,6 +278,7 @@ class HinataVoiceHelper(
     private fun notifyPlaybackFinishedIfCurrent(sid: Int) {
         if (sid <= 0) return
         if (activePlaybackSid.compareAndSet(sid, 0)) {
+            markTtsEndedNow()
             cancelWordGlowTimers()
             emitWordProgress(-1, 0, "", true)
             val cb = onSpeakingFinished ?: return
@@ -1389,7 +1429,10 @@ class HinataVoiceHelper(
 
     fun stop() {
         sessionCounter.incrementAndGet()
-        activePlaybackSid.set(0)
+        val prevSid = activePlaybackSid.getAndSet(0)
+        if (prevSid != 0 || isSpeaking()) {
+            markTtsCancelledNow()
+        }
         val stopWork = {
             cancelWordGlowTimers()
             emitWordProgress(-1, 0, "", true)

@@ -127,6 +127,14 @@ class HinataExamCoachDb(context: Context) : SQLiteOpenHelper(
             val h12 = if (h24 % 12 == 0) 12 else h24 % 12
             return "${h12}:${"%02d".format(Locale.US, m)} $ampm"
         }
+
+        fun clearActiveQuestionPrefs(context: Context) {
+            context.applicationContext
+                .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_ACTIVE_Q_ID)
+                .apply()
+        }
     }
 
     private val appCtx = context.applicationContext
@@ -259,10 +267,10 @@ class HinataExamCoachDb(context: Context) : SQLiteOpenHelper(
         if (enabled && safeH in 0..23) {
             scheduleSubjectAlarm(appCtx, subj.id, subj.name, safeH, safeM)
             val tStr = formatTime12h(safeH, safeM)
-            return true to "${subj.name} ka daily revision $tStr par set ho gaya Sir!"
+            return true to "${subj.name} daily set to $tStr"
         } else {
             cancelSubjectAlarm(appCtx, subj.id, subj.name)
-            return true to "${subj.name} ka daily schedule off kar diya gaya Sir."
+            return true to "${subj.name} daily schedule off."
         }
     }
 
@@ -298,11 +306,18 @@ class HinataExamCoachDb(context: Context) : SQLiteOpenHelper(
             ?: all.firstOrNull { it.name.contains(needle, ignoreCase = true) || needle.contains(it.name, ignoreCase = true) }
     }
 
+    fun clearActiveQuestion() {
+        clearActiveQuestionPrefs(appCtx)
+    }
+
     /**
-     * Fetches the next unmastered question (keeping current LEARNING question sticky until Boss confirms
-     * 100% mastery!), or picks the first PENDING question and marks it LEARNING.
+     * Fetches a question for revision.
+     * - When [advanceToNext] is false ("Quiz Me"): returns active LEARNING question without inflating reviewCount;
+     *   only increments reviewCount when promoting a fresh PENDING card or switching to a new question.
+     * - When [advanceToNext] is true ("Next / Revise"): advances to another unmastered question (if any)
+     *   and increments reviewCount cleanly once per advance.
      */
-    fun getNextQuestionForSubject(subjectNameHint: String = ""): ExamQuestionRecord? {
+    fun getNextQuestionForSubject(subjectNameHint: String = "", advanceToNext: Boolean = false): ExamQuestionRecord? {
         synchronized(dbLock) {
             val db = writableDatabase
             val prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -314,20 +329,33 @@ class HinataExamCoachDb(context: Context) : SQLiteOpenHelper(
                     ?: listSubjects().firstOrNull { it.pendingCount + it.learningCount > 0 }
             } ?: return null
 
-            val q = queryNextQuestionInternal(db, targetSubj.id, STATUS_LEARNING)
-                ?: queryNextQuestionInternal(db, targetSubj.id, STATUS_PENDING)
-                ?: return null
+            val currentActiveId = prefs.getLong(KEY_ACTIVE_Q_ID, -1L)
+            val q: ExamQuestionRecord? = if (advanceToNext && currentActiveId > 0L) {
+                queryNextExcludingInternal(db, targetSubj.id, currentActiveId)
+                    ?: queryQuestionByIdInternal(db, currentActiveId)?.takeIf {
+                        it.subjectId == targetSubj.id && it.status != STATUS_MASTERED
+                    }
+                    ?: queryNextQuestionInternal(db, targetSubj.id, STATUS_LEARNING)
+                    ?: queryNextQuestionInternal(db, targetSubj.id, STATUS_PENDING)
+            } else {
+                val activeSame = if (currentActiveId > 0L) {
+                    queryQuestionByIdInternal(db, currentActiveId)?.takeIf {
+                        it.subjectId == targetSubj.id && it.status != STATUS_MASTERED
+                    }
+                } else null
+                activeSame
+                    ?: queryNextQuestionInternal(db, targetSubj.id, STATUS_LEARNING)
+                    ?: queryNextQuestionInternal(db, targetSubj.id, STATUS_PENDING)
+            }
+            if (q == null) return null
 
-            if (q.status != STATUS_LEARNING) {
+            val shouldIncrementRev = advanceToNext || q.status != STATUS_LEARNING || q.id != currentActiveId
+            val nextRev = if (shouldIncrementRev) q.reviewCount + 1 else maxOf(1, q.reviewCount)
+
+            if (shouldIncrementRev) {
                 val cv = ContentValues().apply {
                     put("status", STATUS_LEARNING)
-                    put("review_count", q.reviewCount + 1)
-                    put("last_reviewed_at", System.currentTimeMillis())
-                }
-                db.update("questions", cv, "id = ?", arrayOf(q.id.toString()))
-            } else {
-                val cv = ContentValues().apply {
-                    put("review_count", q.reviewCount + 1)
+                    put("review_count", nextRev)
                     put("last_reviewed_at", System.currentTimeMillis())
                 }
                 db.update("questions", cv, "id = ?", arrayOf(q.id.toString()))
@@ -338,8 +366,24 @@ class HinataExamCoachDb(context: Context) : SQLiteOpenHelper(
                 .putLong(KEY_ACTIVE_Q_ID, q.id)
                 .apply()
 
-            return q.copy(status = STATUS_LEARNING, reviewCount = q.reviewCount + 1)
+            return q.copy(status = STATUS_LEARNING, reviewCount = nextRev)
         }
+    }
+
+    private fun queryNextExcludingInternal(db: SQLiteDatabase, subjectId: Long, excludeId: Long): ExamQuestionRecord? {
+        val cAfter = db.rawQuery(
+            "SELECT id FROM questions WHERE subject_id = ? AND status != ? AND id > ? ORDER BY id ASC LIMIT 1",
+            arrayOf(subjectId.toString(), STATUS_MASTERED, excludeId.toString())
+        )
+        val afterId = cAfter.use { if (it.moveToFirst()) it.getLong(0) else -1L }
+        if (afterId > 0L) return queryQuestionByIdInternal(db, afterId)
+
+        val cWrap = db.rawQuery(
+            "SELECT id FROM questions WHERE subject_id = ? AND status != ? AND id != ? ORDER BY id ASC LIMIT 1",
+            arrayOf(subjectId.toString(), STATUS_MASTERED, excludeId.toString())
+        )
+        val wrapId = cWrap.use { if (it.moveToFirst()) it.getLong(0) else -1L }
+        return if (wrapId > 0L) queryQuestionByIdInternal(db, wrapId) else null
     }
 
     fun getActiveQuestion(): ExamQuestionRecord? {

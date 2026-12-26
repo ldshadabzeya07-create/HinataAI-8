@@ -1241,7 +1241,12 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun extractWakeMatchJson(rawText: String): String {
-            val res = HinataOfflineWakeEngine.extractWakeMatch(rawText, getWakeWordName())
+            val wake = getWakeWordName()
+            val res = if (CommandParser.matchesStrictWakePhrase(rawText, wake)) {
+                HinataOfflineWakeEngine.extractWakeMatch(rawText, wake)
+            } else {
+                HinataOfflineWakeEngine.WakeMatchResult(false)
+            }
             return JSONObject().apply {
                 put("matched", res.matched)
                 put("wakePhrase", res.wakePhrase)
@@ -2431,6 +2436,38 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun examCoachAdvanceNextQuestion(subjectName: String): String {
+            if (!requireTrusted()) return "{\"ok\":false}"
+            val db = HinataExamCoachDb(this@MainActivity)
+            return try {
+                val q = db.getNextQuestionForSubject(subjectName, advanceToNext = true)
+                if (q == null) {
+                    JSONObject().apply {
+                        put("ok", false)
+                        put("message", if (subjectName.isNotBlank()) "$subjectName mein koi pending question nahi hai — PDF import karein ya manual note add karein." else "Abhi koi pending question nahi hai — Exam Coach 2027 mein PDF add karein.")
+                    }.toString()
+                } else {
+                    JSONObject().apply {
+                        put("ok", true)
+                        put("id", q.id)
+                        put("subjectName", q.subjectName)
+                        put("sourceDoc", q.sourceDoc)
+                        put("question", q.question)
+                        put("answer", q.answer)
+                        put("reviewCount", q.reviewCount)
+                    }.toString()
+                }
+            } finally { try { db.close() } catch (_: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun examCoachClearActiveQuestion(): Boolean {
+            if (!requireTrusted()) return false
+            HinataExamCoachDb.clearActiveQuestionPrefs(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
         fun examCoachConfirmMastered(): String {
             if (!requireTrusted()) return "{\"ok\":false}"
             val db = HinataExamCoachDb(this@MainActivity)
@@ -3012,11 +3049,12 @@ class MainActivity : AppCompatActivity() {
             },
             onSpeakingFinished = {
                 isHomeVoiceSpeaking = false
+                inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 2500L
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
                         webView.evaluateJavascript("if (window.onHinataVoicePlaybackDone) window.onHinataVoicePlaybackDone();", null)
                     }
-                    scheduleUnifiedHomeWakeSync(400L)
+                    scheduleUnifiedHomeWakeSync(2600L)
                 }
             },
             onWordProgress = { wordIdx, totalWords, wordText, isDone ->
@@ -3047,6 +3085,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleTaskNotificationIntent(intent)
+        if (pendingExamSubjectFromNotif.isEmpty()) {
+            HinataExamCoachDb.clearActiveQuestionPrefs(this)
+        }
         HinataFinanceScheduler.ensureScheduled(this)
         if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
             flushPendingUnifiedHistoryToWeb(webView)
@@ -3278,6 +3319,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var isInAppWakePausedByUi = false
     @Volatile private var isHomeVoiceSpeaking = false
     @Volatile private var lastInAppSrDestroyedAtMs = 0L
+    @Volatile private var inAppWakeCooldownUntilMs = 0L
     private var nativeSpeechFocusReq: AudioFocusRequest? = null
     private var pendingNativeMicRunnable: Runnable? = null
     @Volatile private var lastInAppPartialText = ""
@@ -3527,7 +3569,8 @@ class MainActivity : AppCompatActivity() {
                         HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
                     }
                     webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
-                    scheduleUnifiedHomeWakeSync(500L)
+                    inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 2500L
+                    scheduleUnifiedHomeWakeSync(2600L)
                 }
                 override fun onResults(results: Bundle?) {
                     if (sid != nativeMicSessionId) return
@@ -3618,7 +3661,13 @@ class MainActivity : AppCompatActivity() {
 
     fun handleUnifiedHomeWakeTriggered(wakeUsed: String) {
         if (isFinishing || isDestroyed || !isMainActivityForeground) return
-        if (isManualNativeMicActive || isHomeVoiceSpeaking || isBubbleManualCaptureActive) return
+        if (isManualNativeMicActive || isHomeVoiceSpeaking || isBubbleManualCaptureActive || isInAppWakePausedByUi) return
+        if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val configuredWake = prefs.getString("wake_word_name", "Lucy")?.trim()?.ifEmpty { "Lucy" } ?: "Lucy"
+        if (!CommandParser.matchesStrictWakePhrase(wakeUsed.ifBlank { configuredWake }, configuredWake)) return
+        val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        if (try { am?.isMusicActive == true } catch (_: Exception) { false }) return
         val safeWake = JSONObject.quote(wakeUsed.ifBlank { "Lucy" })
         if (::webView.isInitialized && (isTrustedWebOrigin || isUrlTrustedForBridge(webView.url))) {
             webView.evaluateJavascript("window.onInAppWakeActivated && window.onInAppWakeActivated($safeWake);", null)
@@ -3646,12 +3695,14 @@ class MainActivity : AppCompatActivity() {
     fun canArmUnifiedHomeWakeNow(): Boolean {
         if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground) return false
         if (isBubbleManualCaptureActive || isManualNativeMicActive || isInAppWakePausedByUi || isHomeVoiceSpeaking) return false
+        if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return false
         if (liveCallHelper?.isActive() == true) return false
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("in_app_wake_enabled", prefs.getBoolean("wake_word_enabled", false))) return false
         val pm = try { getSystemService(Context.POWER_SERVICE) as? PowerManager } catch (_: Exception) { null }
         if (pm?.isInteractive == false) return false
         val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        if (try { am?.isMusicActive == true } catch (_: Exception) { false }) return false
         val mode = try { am?.mode ?: AudioManager.MODE_NORMAL } catch (_: Exception) { AudioManager.MODE_NORMAL }
         if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE) {
             return false
@@ -3991,7 +4042,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopInAppTtsImmediately() {
+        val wasSpeaking = voiceHelper?.isSpeaking() == true
         try { voiceHelper?.stop() } catch (_: Exception) {}
+        if (wasSpeaking) {
+            inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 2500L
+        }
         try {
             if (::webView.isInitialized && !isDestroyed && isUrlTrustedForBridge(webView.url)) {
                 webView.evaluateJavascript("window.onHinataHostPause && window.onHinataHostPause();", null)

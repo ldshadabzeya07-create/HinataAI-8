@@ -202,6 +202,9 @@
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
+    .lucy-avatar-placeholder {
+      background: radial-gradient(circle at 50% 35%, #1F2433 0%, #10131B 68%, #0B0C0E 100%);
+    }
     .hinata-hd-portrait, .lucy-avatar-circle-img {
       width: 100%;
       height: 100%;
@@ -481,8 +484,8 @@
         <button id="orbBtn" type="button" class="flex items-center gap-2.5 px-2.5 py-1 rounded-full hover:bg-[#16181D] cursor-pointer" aria-label="Talk to Lucy">
           <span class="relative w-9 h-9 shrink-0 flex items-center justify-center">
             <span class="hinata-halo-ring" style="inset:-2.5px;"></span>
-            <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
-              <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
+            <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-lip-reactive">
+              <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Lucy" decoding="sync" loading="eager" fetchpriority="high" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
               <img id="hinataImgSpeak" src="hinata_avatar_hd.png" alt="Lucy Speaking" class="hidden opacity-0" />
               <img id="hinataImgThink" src="hinata_avatar_hd.png" alt="Lucy Thinking" class="hidden opacity-0" />
               <img id="hinataImgMouth" src="hinata_avatar_hd.png" alt="Lucy Mouth" class="hidden opacity-0" />
@@ -567,8 +570,8 @@
           <input id="chatInput" type="text" placeholder="Ask Lucy..." class="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#9AA0A6] focus:outline-none" />
           <button id="micBtn" type="button" title="Voice Talk with Lucy" aria-label="Voice Input" class="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer">
             <span class="mic-energy-ring"></span>
-            <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
-              <img src="hinata_avatar_hd.png" alt="Voice Talk" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
+            <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-lip-reactive">
+              <img src="hinata_avatar_hd.png" alt="Voice Talk" decoding="sync" loading="eager" fetchpriority="high" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
             </span>
             <span class="pointer-events-none absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0B0C0E] border border-[#FBBF24]/70 text-[#FDE68A] flex items-center justify-center shadow">
               <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
@@ -1266,11 +1269,17 @@
 
           <div id="examActiveQuizCard" class="hidden oled-card p-4 space-y-3 border border-[#00E5FF]/35">
             <div class="flex items-center justify-between gap-2">
-              <span id="examQuizSubjTag" class="px-2 py-0.5 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] text-[10px] font-bold">Quiz</span>
-              <span id="examQuizTriesBadge" class="text-[10px] text-[var(--text-secondary)]">Attempt #1</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <span id="examQuizSubjTag" class="px-2 py-0.5 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] text-[10px] font-bold">Quiz</span>
+                <span id="examQuizTriesBadge" class="text-[10px] text-[var(--text-secondary)]">Rev #1</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="examQuizStopTtsBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262A34] border border-[#2F3542] text-[#F1F3F5] text-[10px] font-semibold cursor-pointer">Stop / Mute</button>
+                <button id="examQuizCloseBtn" type="button" aria-label="Close quiz card" class="px-2 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#D94B4B]/20 text-[var(--text-secondary)] hover:text-[#FCA5A5] text-[11px] font-semibold cursor-pointer">× Close</button>
+              </div>
             </div>
             <div id="examQuizQuestionText" class="text-[13.5px] font-medium text-[#F1F3F5] leading-snug"></div>
-            <details class="rounded-xl bg-[#0B0C0E] border border-[#262932] p-2.5">
+            <details id="examQuizSolutionDetails" class="rounded-xl bg-[#0B0C0E] border border-[#262932] p-2.5">
               <summary class="text-xs font-semibold text-[#8AB4F8] cursor-pointer">Show Solution / Explanation</summary>
               <div id="examQuizAnswerText" class="mt-2 text-xs text-[#CBD5E1] leading-relaxed whitespace-pre-line"></div>
             </details>
@@ -1391,8 +1400,8 @@
           <div class="relative w-60 h-60 flex items-center justify-center">
             <span class="hinata-halo-ring-soft"></span>
             <span class="hinata-halo-ring" style="inset:-5px;"></span>
-            <div id="stagePortraitSlot" data-3d-slot="stage" class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-              <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
+            <div id="stagePortraitSlot" data-3d-slot="stage" class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-gold-shimmer hinata-lip-reactive">
+              <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Lucy" decoding="sync" loading="eager" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
               <img id="stageImgSpeak" src="hinata_avatar_hd.png" alt="Lucy Speaking" class="hidden opacity-0" />
               <img id="stageImgThink" src="hinata_avatar_hd.png" alt="Lucy Thinking" class="hidden opacity-0" />
               <img id="stageImgMouth" src="hinata_avatar_hd.png" alt="Lucy Mouth" class="hidden opacity-0" />
@@ -1675,10 +1684,15 @@
       if (subId === 'finance' && typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI();
       if (subId === 'exam' && typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
       if (subId === 'vault' && typeof refreshClipboardVaultUI === 'function') refreshClipboardVaultUI();
+      if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
     function closeSettingsSubpage() {
+      const wasExam = activeSettingsSubpage === 'exam';
       activeSettingsSubpage = null;
+      if (wasExam && typeof dismissExamQuizCard === 'function') {
+        dismissExamQuizCard(true);
+      }
       Object.keys(SUBPAGE_TITLES).forEach((k) => {
         const el = document.getElementById('subpage-' + k);
         if (el) {
@@ -1690,6 +1704,7 @@
       if (settingsHeaderTitle) settingsHeaderTitle.textContent = 'Settings';
       if (settingsScrollArea) settingsScrollArea.scrollTop = 0;
       refreshSettingsSummaries();
+      if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
     document.querySelectorAll('[data-open-subpage]').forEach((btn) => {
@@ -1874,6 +1889,8 @@
       });
       if (typeof Hinata3DAnimator !== 'undefined') Hinata3DAnimator.refreshMount();
       if (typeof HinataButterflyCanvas !== 'undefined') HinataButterflyCanvas.refresh();
+      if (!inSettings && typeof dismissExamQuizCard === 'function') dismissExamQuizCard(true);
+      if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
     const examSubjectInput = document.getElementById('examSubjectInput');
@@ -1887,8 +1904,34 @@
     const examQuizTriesBadge = document.getElementById('examQuizTriesBadge');
     const examQuizQuestionText = document.getElementById('examQuizQuestionText');
     const examQuizAnswerText = document.getElementById('examQuizAnswerText');
+    const examQuizSolutionDetails = document.getElementById('examQuizSolutionDetails');
+    const examQuizStopTtsBtn = document.getElementById('examQuizStopTtsBtn');
+    const examQuizCloseBtn = document.getElementById('examQuizCloseBtn');
     const examMasteredBtn = document.getElementById('examMasteredBtn');
     const examReviseAgainBtn = document.getElementById('examReviseAgainBtn');
+
+    let examQuizActionLockedUntil = 0;
+    let examQuizDismissed = true;
+    let examCoachTtsToken = 0;
+
+    function showExamToast(msg, isOk = true) {
+      setExamStatusBanner(msg, isOk);
+      if (!msg) return;
+      try {
+        let toast = document.getElementById('lucyExamToast');
+        if (!toast) {
+          toast = document.createElement('div');
+          toast.id = 'lucyExamToast';
+          toast.className = 'fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[#181B22] border border-[#00E5FF]/45 text-xs font-medium shadow-lg pointer-events-none transition-opacity duration-200';
+          document.body.appendChild(toast);
+        }
+        toast.textContent = msg;
+        toast.style.color = isOk ? '#6EE7B7' : '#FCA5A5';
+        toast.style.opacity = '1';
+        clearTimeout(toast.__hideTmr);
+        toast.__hideTmr = setTimeout(() => { toast.style.opacity = '0'; }, 2800);
+      } catch (e) {}
+    }
 
     function setExamStatusBanner(msg, isOk = true) {
       if (!examCoachStatusBanner) return;
@@ -1898,9 +1941,44 @@
       examCoachStatusBanner.classList.remove('hidden');
     }
 
+    function stopExamCoachTts() {
+      examCoachTtsToken++;
+      if (typeof stopInAppSpeechOnly === 'function') stopInAppSpeechOnly();
+      else {
+        try { window.AndroidBridge?.stopSpeaking?.(); } catch (e) {}
+        try { window.speechSynthesis?.cancel?.(); } catch (e) {}
+      }
+    }
+
+    function speakExamCoachSafe(text) {
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      stopExamCoachTts();
+      const myToken = ++examCoachTtsToken;
+      if (examQuizDismissed) return;
+      if (tabSettings && tabSettings.classList.contains('hidden')) return;
+      if (activeSettingsSubpage !== 'exam') return;
+      setTimeout(() => {
+        if (myToken !== examCoachTtsToken || examQuizDismissed) return;
+        if (tabSettings && tabSettings.classList.contains('hidden')) return;
+        if (activeSettingsSubpage !== 'exam') return;
+        if (typeof speak === 'function') speak(clean);
+      }, 45);
+    }
+
+    function dismissExamQuizCard(clearDb = true) {
+      examQuizDismissed = true;
+      stopExamCoachTts();
+      if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
+      if (examQuizSolutionDetails) examQuizSolutionDetails.open = false;
+      if (clearDb && window.AndroidBridge && typeof window.AndroidBridge.examCoachClearActiveQuestion === 'function') {
+        try { window.AndroidBridge.examCoachClearActiveQuestion(); } catch (e) {}
+      }
+    }
+
     function renderActiveExamQuestion(qObj) {
       if (!examActiveQuizCard) return;
-      if (!qObj || !qObj.question) {
+      if (examQuizDismissed || !qObj || !qObj.question) {
         examActiveQuizCard.classList.add('hidden');
         return;
       }
@@ -1909,6 +1987,7 @@
       if (examQuizTriesBadge) examQuizTriesBadge.textContent = `Rev #${qObj.reviewCount || 1}`;
       if (examQuizQuestionText) examQuizQuestionText.textContent = qObj.question;
       if (examQuizAnswerText) examQuizAnswerText.textContent = qObj.answer || 'Step-by-step revision.';
+      if (examQuizSolutionDetails) examQuizSolutionDetails.open = false;
     }
 
     function refreshExamCoachUI() {
@@ -1922,7 +2001,7 @@
         const mast = dash.masteredCount || 0;
         if (settingsExamSummary) settingsExamSummary.textContent = `${mast}/${tot}`;
         if (examCoachOverallBadge) examCoachOverallBadge.textContent = `${mast}/${tot} Mastered`;
-        renderActiveExamQuestion(dash.activeQuestion || null);
+        renderActiveExamQuestion(examQuizDismissed ? null : (dash.activeQuestion || null));
         if (!examSubjectsList) return;
         const subs = Array.isArray(dash.subjects) ? dash.subjects : [];
         if (!subs.length) {
@@ -1957,6 +2036,7 @@
         }).join('');
         examSubjectsList.querySelectorAll('[data-exam-del]').forEach((b) => {
           b.addEventListener('click', () => {
+            dismissExamQuizCard(true);
             window.AndroidBridge.examCoachDeleteSubject(Number(b.getAttribute('data-exam-del')));
             refreshExamCoachUI();
           });
@@ -1968,17 +2048,36 @@
         });
         examSubjectsList.querySelectorAll('[data-exam-quiz]').forEach((b) => {
           b.addEventListener('click', () => {
+            const now = Date.now();
+            if (now < examQuizActionLockedUntil) return;
+            examQuizActionLockedUntil = now + 600;
             const subj = b.getAttribute('data-exam-quiz') || '';
+            stopExamCoachTts();
             const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subj) || '{}');
             if (!res.ok) {
               setExamStatusBanner(res.message || 'Pehle is subject ka PDF import karein.', false);
             } else {
+              examQuizDismissed = false;
               setExamStatusBanner('');
               renderActiveExamQuestion(res);
               refreshExamCoachUI();
-              const speakTxt = `${res.subjectName} question: ${res.question}. Answer hint: ${String(res.answer || '').slice(0, 180)}. Pakka yaad ho jaye toh Haan mujhe 100% yaad ho gaya tap karein.`;
-              if (typeof speak === 'function') speak(speakTxt);
+              const speakTxt = `${res.subjectName} question: ${res.question}. Answer hint: ${String(res.answer || '').slice(0, 180)}.`;
+              speakExamCoachSafe(speakTxt);
             }
+          });
+        });
+        examSubjectsList.querySelectorAll('[data-exam-time]').forEach((inp) => {
+          inp.addEventListener('change', () => {
+            const subj = inp.getAttribute('data-exam-time') || '';
+            const parts = String(inp.value || '18:00').split(':');
+            const hr = parseInt(parts[0], 10);
+            const mn = parseInt(parts[1], 10);
+            const safeH = Number.isFinite(hr) ? hr : 18;
+            const safeM = Number.isFinite(mn) ? mn : 0;
+            const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subj, safeH, safeM, true) || '{}');
+            const fallbackMsg = `${subj} daily set to ${formatTimeLabel12h(safeH, safeM)}`;
+            showExamToast(out.message || fallbackMsg, out.ok !== false);
+            refreshExamCoachUI();
           });
         });
         examSubjectsList.querySelectorAll('[data-exam-sched]').forEach((b) => {
@@ -1989,13 +2088,31 @@
             const parts = String((timeInp && timeInp.value) || '18:00').split(':');
             const hr = parseInt(parts[0], 10);
             const mn = parseInt(parts[1], 10);
+            const safeH = Number.isFinite(hr) ? hr : 18;
+            const safeM = Number.isFinite(mn) ? mn : 0;
             const currentlyOn = b.getAttribute('data-sched-on') === '1';
-            const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subj, Number.isFinite(hr) ? hr : 18, Number.isFinite(mn) ? mn : 0, !currentlyOn) || '{}');
-            if (out.message) setExamStatusBanner(out.message, !!out.ok);
+            const nextOn = !currentlyOn;
+            const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subj, safeH, safeM, nextOn) || '{}');
+            const msg = out.message || (nextOn ? `${subj} daily set to ${formatTimeLabel12h(safeH, safeM)}` : `${subj} daily schedule off.`);
+            showExamToast(msg, !!out.ok);
             refreshExamCoachUI();
           });
         });
       } catch (e) {}
+    }
+
+    if (examQuizStopTtsBtn) {
+      examQuizStopTtsBtn.addEventListener('click', () => {
+        stopExamCoachTts();
+        examQuizStopTtsBtn.textContent = 'Muted ✓';
+        clearTimeout(examQuizStopTtsBtn.__lblTmr);
+        examQuizStopTtsBtn.__lblTmr = setTimeout(() => {
+          examQuizStopTtsBtn.textContent = 'Stop / Mute';
+        }, 1600);
+      });
+    }
+    if (examQuizCloseBtn) {
+      examQuizCloseBtn.addEventListener('click', () => dismissExamQuizCard(true));
     }
 
     if (examAddSubjectBtn && examSubjectInput) {
@@ -2012,24 +2129,43 @@
     }
     if (examMasteredBtn) {
       examMasteredBtn.addEventListener('click', () => {
+        const now = Date.now();
+        if (now < examQuizActionLockedUntil) return;
+        examQuizActionLockedUntil = now + 600;
         if (!window.AndroidBridge?.examCoachConfirmMastered) return;
+        stopExamCoachTts();
         const res = JSON.parse(window.AndroidBridge.examCoachConfirmMastered() || '{}');
         if (res.ok) {
-          setExamStatusBanner(`Shabash! ${res.subjectName}: ${res.masteredCount}/${res.totalCount} mastered!`, true);
+          showExamToast(`Shabash! ${res.subjectName}: ${res.masteredCount}/${res.totalCount} mastered!`, true);
+          if (!res.hasNext) {
+            examQuizDismissed = true;
+            if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
+          } else {
+            examQuizDismissed = true;
+            if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
+          }
           refreshExamCoachUI();
-          if (typeof speak === 'function') speak('Shabash Boss! Question 100% mastered mark ho gaya!');
+          if (typeof speak === 'function') speak('Shabash! Question 100% mastered mark ho gaya!');
         }
       });
     }
     if (examReviseAgainBtn) {
       examReviseAgainBtn.addEventListener('click', () => {
+        const now = Date.now();
+        if (now < examQuizActionLockedUntil) return;
+        examQuizActionLockedUntil = now + 600;
         if (!window.AndroidBridge?.examCoachAskNextQuestion) return;
+        stopExamCoachTts();
+        examQuizDismissed = false;
         const curSubj = (examQuizSubjTag && examQuizSubjTag.textContent) || '';
-        const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(curSubj === 'Revision' ? '' : curSubj) || '{}');
+        const subjArg = curSubj === 'Revision' ? '' : curSubj;
+        const res = typeof window.AndroidBridge.examCoachAdvanceNextQuestion === 'function'
+          ? JSON.parse(window.AndroidBridge.examCoachAdvanceNextQuestion(subjArg) || '{}')
+          : JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjArg) || '{}');
         if (res.ok) {
           renderActiveExamQuestion(res);
           refreshExamCoachUI();
-          if (typeof speak === 'function') speak(`${res.subjectName}: ${res.question}`);
+          speakExamCoachSafe(`${res.subjectName}: ${res.question}`);
         } else if (res.message) {
           setExamStatusBanner(res.message, false);
         }
@@ -2045,14 +2181,19 @@
       if (typeof closeDrawer === 'function') closeDrawer();
       openTab('Settings');
       openSettingsSubpage('exam');
-      refreshExamCoachUI();
       if (subjName && subjName !== '__OPEN__' && window.AndroidBridge?.examCoachAskNextQuestion) {
         const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
         if (res.ok) {
+          examQuizDismissed = false;
           renderActiveExamQuestion(res);
-          if (typeof speak === 'function') speak(`${res.subjectName} revision time! Question: ${res.question}`);
+          refreshExamCoachUI();
+          speakExamCoachSafe(`${res.subjectName} revision time! Question: ${res.question}`);
+          return;
         }
       }
+      examQuizDismissed = true;
+      if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
+      refreshExamCoachUI();
     };
 
     const companionModeSwitch = document.getElementById('companionModeSwitch');
@@ -4023,12 +4164,20 @@
       if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
     let __inAppLastPausedSent = null;
+    let __lucyWakeCooldownUntilMs = 0;
+    function markLucyWakeCooldown(ms = 2500) {
+      const target = Date.now() + ms;
+      if (target > __lucyWakeCooldownUntilMs) __lucyWakeCooldownUntilMs = target;
+    }
     function syncInAppWakePauseState() {
       try {
         if (!window.AndroidBridge || typeof window.AndroidBridge.setInAppWakePausedByUi !== 'function') return;
         const typingNow = !!(chatInput && document.activeElement === chatInput);
         const liveOpen = !!(typeof liveCallModal !== 'undefined' && liveCallModal && !liveCallModal.classList.contains('hidden'));
-        const shouldPause = !!(isAiGenerating || isAiSpeaking || typingNow || liveOpen);
+        const drawerIsOpen = !!(typeof drawerOpen !== 'undefined' && drawerOpen);
+        const settingsOpen = !!(tabSettings && !tabSettings.classList.contains('hidden'));
+        const examOpen = (typeof activeSettingsSubpage !== 'undefined' && activeSettingsSubpage === 'exam');
+        const shouldPause = !!(isAiGenerating || isAiSpeaking || typingNow || liveOpen || drawerIsOpen || settingsOpen || examOpen);
         if (shouldPause !== __inAppLastPausedSent) {
           __inAppLastPausedSent = shouldPause;
           window.AndroidBridge.setInAppWakePausedByUi(shouldPause);
@@ -4043,8 +4192,10 @@
 
     function stopAllAiActivity(silent, abortReason = 'user_stop') {
       const wasGenerating = isAiGenerating;
+      const wasSpeakingNow = isAiSpeaking;
       isAiGenerating = false;
       isAiSpeaking = false;
+      if (wasSpeakingNow) markLucyWakeCooldown(2500);
       activeCommandId++;
       if (typeof activeChatRunId !== 'undefined') activeChatRunId++;
       if (activeAbortController) {
@@ -4174,6 +4325,7 @@
     };
 
     window.onHinataVoicePlaybackDone = function() {
+      if (typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(2500);
       if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
       if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
       try { HinataLipSyncEngine.stop(); } catch (e) {}
@@ -4312,8 +4464,10 @@
     }
 
     function stopInAppSpeechOnly() {
+      const wasSpeakingNow = isAiSpeaking;
       try { if (window.AndroidBridge && window.AndroidBridge.stopSpeaking) window.AndroidBridge.stopSpeaking(); } catch (e) {}
       try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      if (wasSpeakingNow && typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(2500);
       if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
       if (jarvisTypeTimer) { clearInterval(jarvisTypeTimer); jarvisTypeTimer = null; }
       if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
@@ -4499,11 +4653,13 @@
       renderSessionList();
       drawerOpen = true;
       setDrawerProgress(1, true);
+      if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
     function closeDrawer() {
       drawerOpen = false;
       setDrawerProgress(0, true);
+      if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
     const SESSIONS_KEY = 'hinata_sessions_v2';
@@ -4575,8 +4731,8 @@
             <button id="heroHinataBtn" type="button" class="relative z-10 w-40 h-40 group focus:outline-none cursor-pointer flex items-center justify-center" aria-label="Tap Lucy to talk">
               <span class="hinata-halo-ring-soft"></span>
               <span class="hinata-halo-ring" style="inset:-4px;"></span>
-              <span id="heroHinataPortraitWrap" data-3d-slot="hero" class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-                <img src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: center 15%;" />
+              <span id="heroHinataPortraitWrap" data-3d-slot="hero" class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-gold-shimmer hinata-lip-reactive">
+                <img src="hinata_avatar_hd.png" alt="Lucy" decoding="sync" loading="eager" fetchpriority="high" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: center 15%;" />
               </span>
             </button>
           </div>
@@ -9490,6 +9646,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     function matchClientWakePhrase(raw) {
       const text = String(raw || '').trim();
       if (!text) return { matched: false, inlineCommand: '' };
+      if (Date.now() < (__lucyWakeCooldownUntilMs || 0)) return { matched: false, inlineCommand: '' };
+      if ((typeof drawerOpen !== 'undefined' && drawerOpen) ||
+          (tabSettings && !tabSettings.classList.contains('hidden')) ||
+          (typeof activeSettingsSubpage !== 'undefined' && activeSettingsSubpage === 'exam')) {
+        return { matched: false, inlineCommand: '' };
+      }
+      const activeName = (savedWakeName || 'Lucy').trim();
+      const targetCore = activeName.toLowerCase().replace(/^(?:hey|hi|ok|okay|hello|सुनो|हे|ओके)\s+/, '').trim() || 'lucy';
+      const isDefaultLucy = (targetCore === 'lucy' || targetCore === 'लूसी');
+      const strictRx = isDefaultLucy
+        ? /(?:^|[\s,.:!?'"-])(?:hey|hi|ok|okay|hello|सुनो|हे|ओके)?\s*(?:lucy|लूसी)(?:$|[\s,.:!?'"-])(.*)?$/i
+        : new RegExp(`(?:^|[\\s,.:!?'"-])(?:hey|hi|ok|okay|hello)?\\s*(?:${targetCore.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?:$|[\\s,.:!?'"-])(.*)?$`, 'i');
+      const strictM = text.match(strictRx);
+      if (!strictM) return { matched: false, inlineCommand: text };
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.extractWakeMatchJson === 'function') {
           const res = JSON.parse(window.AndroidBridge.extractWakeMatchJson(text) || '{}');
@@ -9498,15 +9668,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         }
       } catch (e) {}
-      const activeName = (savedWakeName || 'Lucy').trim();
-      const escaped = activeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const leadRx = new RegExp(`^(?:hey|hi|ok|okay|hello)?\\s*(?:${escaped})(?:[,.:!\\s]+(.*))?$`, 'i');
-      const m = text.match(leadRx);
-      if (m) return { matched: true, inlineCommand: (m[1] || '').trim() };
-      if (/^(?:hey|hi|ok|okay|hello)?\s*(?:lucy|lusi|luci|लूसी|लुसी|hinata|hinta|heena|hinataa|हिनाता|हिनाटा|हिना|ld|l\s*d|jarvis|mary)$/i.test(text)) {
-        return { matched: true, inlineCommand: '' };
-      }
-      return { matched: false, inlineCommand: text };
+      return { matched: true, inlineCommand: (strictM[1] || '').trim() };
     }
 
     window.onInAppWakeActivated = (wakeUsed) => {
@@ -9556,6 +9718,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     };
 
     window.onNativeSpeechEnd = (errCode) => {
+      if (typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(2500);
       if (isContinuousSpeechMode) {
         window.onNativeSpeechSegmentDone();
         return;
@@ -9771,8 +9934,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       <div class="relative flex items-center justify-center">
         <span class="hinata-halo-ring-soft" style="inset:-28px;"></span>
         <div id="liveCallRing" class="hinata-halo-ring" style="inset:-6px;"></div>
-        <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block w-48 h-48 p-[4px] rounded-full bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-          <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Lucy Live" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
+        <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block w-48 h-48 p-[4px] rounded-full bg-[#0B0C0E] lucy-avatar-placeholder hinata-gold-shimmer hinata-lip-reactive">
+          <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Lucy Live" decoding="sync" loading="eager" class="hinata-hd-portrait lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
         </span>
       </div>
       <div id="liveCallVoiceArc" class="hinata-voice-arc mt-5"></div>

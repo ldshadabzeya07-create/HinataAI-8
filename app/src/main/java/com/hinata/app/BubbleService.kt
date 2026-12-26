@@ -369,7 +369,21 @@ class BubbleService : Service() {
     private var currentCaptureWasWakeFollowUp: Boolean = false
     @Volatile
     private var wasMediaPlayingBeforeCapture: Boolean = false
+    @Volatile
+    private var wakeCooldownUntilMs: Long = 0L
     private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
+
+    private fun armWakeCooldown(ms: Long = 2500L) {
+        val target = SystemClock.elapsedRealtime() + ms
+        if (target > wakeCooldownUntilMs) {
+            wakeCooldownUntilMs = target
+        }
+    }
+
+    private fun isWakeInCooldown(): Boolean {
+        return SystemClock.elapsedRealtime() < wakeCooldownUntilMs ||
+            HinataVoiceHelper.isWithinPostTtsCooldown(2500L)
+    }
     @Volatile
     private var externalMicBusy: Boolean = false
     private val externalMicResumeRunnable = Runnable {
@@ -540,7 +554,15 @@ class BubbleService : Service() {
         isServiceRunning = true
         activeInstance = this
         startForegroundNotification()
-        voiceHelper = HinataVoiceHelper(this)
+        voiceHelper = HinataVoiceHelper(
+            this,
+            onSpeakingFinished = {
+                armWakeCooldown(2500L)
+                if (!isServiceDestroyed && shouldKeepWakeArmedHere() && isScreenInteractive()) {
+                    scheduleOfflineWakeResume(2550L)
+                }
+            }
+        )
         memoryDb = HinataMemoryDb(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         miniPlayer = MiniPlayerOverlay(this, windowManager)
@@ -1033,6 +1055,9 @@ class BubbleService : Service() {
         if (HinataTaskNotifier.isCameraVisionForeground) return true
         if (!isScreenInteractive()) return true
         if (isMicBusyWithCallOrGame()) return true
+        if (isWakeInCooldown()) return true
+        val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        if (try { am?.isMusicActive == true } catch (_: Exception) { false }) return true
         if (!MainActivity.isMainActivityForeground) {
             val fg = HinataAccessibilityService.getCurrentForegroundPackage()
             if (CommandParser.isGamePackage(fg) ||
@@ -1081,6 +1106,24 @@ class BubbleService : Service() {
     private fun onSherpaWakeDetected(detectedName: String) {
         if (isServiceDestroyed || !shouldKeepWakeArmedHere()) return
         if (isCaptureOrExecuting() || HinataTaskNotifier.isCameraVisionForeground) return
+        val candidateName = detectedName.ifBlank { wakeWordName }
+        if (!CommandParser.matchesStrictWakePhrase(candidateName, wakeWordName)) {
+            scheduleOfflineWakeResume(800L)
+            return
+        }
+        if (isWakeInCooldown()) {
+            val rem = (wakeCooldownUntilMs - SystemClock.elapsedRealtime() + 100L).coerceIn(350L, 2600L)
+            scheduleOfflineWakeResume(rem)
+            return
+        }
+        val amSnap = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        val mediaPlayingNow = try { amSnap?.isMusicActive == true } catch (_: Exception) { false }
+        if (mediaPlayingNow) {
+            // Suppress hands-free auto-wake while music/video is actively playing (manual bubble tap still works).
+            HinataVoicePrintEngine.setWakeEngineStatus("Paused (Media Playing)", "")
+            scheduleOfflineWakeResume(1800L)
+            return
+        }
         if (MainActivity.isMainActivityForeground) {
             if (!MainActivity.canUnifiedSherpaArmInMain()) {
                 state = BubbleVoiceState.IDLE
@@ -1090,7 +1133,7 @@ class BubbleService : Service() {
             stopOfflineWakeStandby(releaseEngine = false)
             state = BubbleVoiceState.IDLE
             performBubbleHaptic()
-            val delivered = MainActivity.onUnifiedSherpaWakeDetectedForHome(detectedName.ifBlank { wakeWordName })
+            val delivered = MainActivity.onUnifiedSherpaWakeDetectedForHome(candidateName)
             if (!delivered) {
                 scheduleOfflineWakeResume(500L)
             }
@@ -1101,8 +1144,7 @@ class BubbleService : Service() {
             scheduleOfflineWakeResume(1500L)
             return
         }
-        val amSnap = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
-        wasMediaPlayingBeforeCapture = try { amSnap?.isMusicActive == true } catch (_: Exception) { false }
+        wasMediaPlayingBeforeCapture = false
         performBubbleHaptic()
         restoreBubbleFullOpacity()
         startInServiceVoiceCapture(fromWakeFollowUp = true)
@@ -1140,8 +1182,10 @@ class BubbleService : Service() {
     private fun scheduleOfflineWakeResume(delayMs: Long = 550L) {
         wakeHandler.removeCallbacks(wakeResumeRunnable)
         if (isServiceDestroyed || externalMicBusy || !shouldKeepWakeArmedHere() || isCaptureOrExecuting()) return
+        val cooldownRem = (wakeCooldownUntilMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        val effDelay = maxOf(delayMs, if (cooldownRem > 0L) cooldownRem + 80L else 0L)
         state = BubbleVoiceState.KWS_LISTENING
-        wakeHandler.postDelayed(wakeResumeRunnable, delayMs)
+        wakeHandler.postDelayed(wakeResumeRunnable, effDelay)
     }
 
     private fun stopOfflineWakeStandby(releaseEngine: Boolean = false) {
@@ -1219,6 +1263,8 @@ class BubbleService : Service() {
                 !shouldKeepWakeArmedHere() -> if (inMain) "Paused (In Lucy App)" else "OFF"
                 inHinataBlocked -> "Paused (Mic/Audio Active)"
                 !isScreenInteractive() -> "Paused (Screen OFF)"
+                isWakeInCooldown() -> "Cooldown (2.5s)"
+                (try { (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true } catch (_: Exception) { false }) -> "Paused (Media Playing)"
                 else -> "Paused (Game/Call)"
             }
             HinataVoicePrintEngine.setWakeEngineStatus(statusTxt, "")
@@ -1583,9 +1629,12 @@ class BubbleService : Service() {
         if (wasManualTap) {
             MainActivity.notifyBubbleManualCaptureFinished()
         }
+        if (cleanCmd.isBlank() || wasWakeFollowUp) {
+            armWakeCooldown(2500L)
+        }
         scheduleGameBubbleDim()
         if (shouldKeepWakeArmedHere() && isScreenInteractive()) {
-            scheduleOfflineWakeResume(if (voiceHelper?.isSpeaking() == true) 1200L else 450L)
+            scheduleOfflineWakeResume(if (voiceHelper?.isSpeaking() == true || isWakeInCooldown()) 2550L else 450L)
         }
     }
 
@@ -1622,6 +1671,9 @@ class BubbleService : Service() {
     }
 
     private fun stopSpeaking() {
+        if (voiceHelper?.isSpeaking() == true) {
+            armWakeCooldown(2500L)
+        }
         voiceHelper?.stop()
     }
 

@@ -210,7 +210,11 @@ object CommandParser {
     private val NO_SPLIT_MEMORY_RX = Regex("(?:yaad\\s+rakh(?:na|lo)|memory\\s+(?:mein|me)\\s+(?:save|daal)|save\\s+kar\\s*(?:lo|do)|note\\s+rakh|remember\\s+this|याद\\s+रख|मेमोरी\\s*(?:में|मे)\\s*सेव)", RegexOption.IGNORE_CASE)
     private val NO_SPLIT_REMINDER_RX = Regex("(?:reminder|remind|yaad\\s*dila|रिमाइंडर|याद\\s*दिला)", RegexOption.IGNORE_CASE)
     private val NO_SPLIT_FIND_REPLACE_RX = Regex("(?:ko\\s+hatak[ae]r|ki\\s+jagah|\\breplace\\b.*\\bwith\\b|हटाकर|की\\s+जगह)", RegexOption.IGNORE_CASE)
-    private val LEADING_WAKE_STRIP_RX = Regex("^(?:(?:hinata|heena|lucy|jarvis|mary|ld|hey|ok|please|plz|हिनाता|हीनता|लूसी|जार्विस)[\\s,:]+)+", RegexOption.IGNORE_CASE)
+    private val LEADING_WAKE_STRIP_RX = Regex("^(?:(?:(?:lucy|लूसी|hinata|heena|jarvis|mary|ld|hey|ok|please|plz|हिनाता|हीनता|जार्विस)\\b)[\\s,:]+)+", RegexOption.IGNORE_CASE)
+
+    fun matchesStrictWakePhrase(rawTranscript: String, wakeName: String = "Lucy"): Boolean {
+        return HinataVoiceHelper.isStrictLucyWakeCandidate(rawTranscript, wakeName)
+    }
 
     private val YT_SEEK_FWD_RX = Regex("(?:(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)\\s*(?:aage|forward|skip)|(?:aage|forward|fast\\s*forward)\\s*(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)?|aage\\s*badhao\\s*video|आगे\\s*(?:बढ़ाओ|स्किप))", RegexOption.IGNORE_CASE)
     private val YT_SEEK_BWD_RX = Regex("(?:(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)\\s*(?:peeche|piche|back|rewind)|(?:peeche|piche|rewind|back)\\s*(?:10|das|ten)\\s*(?:sec|secs|second|seconds|सेकंड)|\\brewind\\b.*video|10\\s*सेकंड\\s*पीछे)", RegexOption.IGNORE_CASE)
