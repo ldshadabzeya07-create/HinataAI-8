@@ -43,9 +43,8 @@ object HinataDocReader {
             return
         }
         bgExecutor.execute {
-            val prefix = if (isOwner) "Ji LD Sir," else "Ji Sir,"
-            val prompt = "$prefix translate and summarize the key content of this screen into EXACTLY 3 short, crisp Roman Hinglish lines (plain text, NO markdown stars or bullets). Explain clearly what is written on the screen.\n\nScreen Text:\n$cleanScreen"
-            val out = callGeminiTextBlocking(key, prompt) ?: cleanScreen.take(280)
+            val prompt = "Translate and summarize ONLY the key content on this screen into 3 crisp, direct Roman Hinglish lines (plain text, ZERO filler intros like 'Ji sir...', NO markdown stars or bullets). Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals.\n\nScreen Text:\n$cleanScreen"
+            val out = CommandParser.normalizeDigitsToEnglish(callGeminiTextBlocking(key, prompt) ?: cleanScreen.take(280))
             mainHandler.post { onResult(out) }
         }
     }
@@ -200,7 +199,7 @@ object HinataDocReader {
             readTimeoutMs = 9500,
             overallBudgetMs = 18000L
         )
-        return if (res.ok) res.text else null
+        return if (res.ok) CommandParser.normalizeDigitsToEnglish(res.text) else null
     }
 
     private fun callGeminiTextBlocking(apiKey: String, prompt: String): String? {

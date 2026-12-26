@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger
 object HinataTaskNotifier {
 
     private const val CHANNEL_ID = "hinata_task_done_channel"
-    private const val CHANNEL_NAME = "Hinata Task Completed"
+    private const val CHANNEL_NAME = "Lucy Task Completed"
     private const val CHANNEL_QUIET_ID = "hinata_reply_ready_quiet"
-    private const val CHANNEL_QUIET_NAME = "Hinata Replies (Silent)"
+    private const val CHANNEL_QUIET_NAME = "Lucy Replies (Silent)"
     private const val QUIET_REPLY_NOTIF_ID = 4901
     const val EXTRA_TASK_COMMAND = "extra_task_command"
     const val EXTRA_TASK_RESULT = "extra_task_result"
@@ -67,7 +67,7 @@ object HinataTaskNotifier {
                     CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Shows completed Hinata commands when you are outside Hinata app."
+                    description = "Shows completed Lucy commands when you are outside Lucy app."
                 }
                 nm.createNotificationChannel(ch)
             }
@@ -85,7 +85,7 @@ object HinataTaskNotifier {
             val summaryLine = "$cmd → $res"
             val notif = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setContentTitle("✅ Sir, yeh kaam ho gaya!")
+                .setContentTitle("✅ Kaam ho gaya!")
                 .setContentText(summaryLine)
                 .setStyle(
                     NotificationCompat.BigTextStyle()
@@ -111,7 +111,7 @@ object HinataTaskNotifier {
                     CHANNEL_QUIET_NAME,
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Quiet alert when Hinata finishes a reply after you minimize the app."
+                    description = "Quiet alert when Lucy finishes a reply after you minimize the app."
                     setSound(null, null)
                     enableVibration(false)
                 }
@@ -126,7 +126,7 @@ object HinataTaskNotifier {
 
             val notif = NotificationCompat.Builder(context, CHANNEL_QUIET_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
-                .setContentTitle("Hinata: Jawab taiyar hai")
+                .setContentTitle("Lucy: Jawab taiyar hai")
                 .setContentText(preview)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
                 .setSilent(true)

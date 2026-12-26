@@ -9,6 +9,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -19,6 +21,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.text.Editable
@@ -61,8 +64,16 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_USER_QUESTION = "extra_user_question"
-        private const val MAX_VISION_DIM = 1024
-        private const val VISION_JPEG_QUALITY = 78
+        private const val MAX_VISION_DIM = 1800
+        private const val VISION_JPEG_QUALITY = 85
+        private val CALC_INTENT_RX = Regex(
+            "(?:\\b(?:jod|jodo|jodna|total|sum|plus|hisab|hisaab|amount|calculate|calculation|add\\s+karo|add\\s+all|grand\\s+total)\\b|\\u091C\\u094B\\u0921\\u093C|\\u091C\\u094B\\u0921\\u093C\\u094B|\\u091F\\u094B\\u091F\\u0932|\\u0939\\u093F\\u0938\\u093E\\u092C)",
+            RegexOption.IGNORE_CASE
+        )
+        private val ALL_ROWS_TTS_RX = Regex(
+            "(?:sab\\s*padh|saara\\s*padh|sab\\s*padh\\s*ke\\s*batao|ek\\s*ek\\s*(?:karke\\s*)?(?:padh|bata)|read\\s+all|read\\s+every|\\u0938\\u092C\\s*\\u092A\\u0922\\u093C)",
+            RegexOption.IGNORE_CASE
+        )
     }
 
     private var previewImg: ImageView? = null
@@ -192,10 +203,112 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         )
     }
 
+    private fun enhanceLedgerBitmap(src: Bitmap): Bitmap {
+        val safeSrc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+            try { src.copy(Bitmap.Config.ARGB_8888, false) ?: src } catch (_: Exception) { src }
+        } else {
+            src
+        }
+        return try {
+            val w = safeSrc.width
+            val h = safeSrc.height
+            if (w < 3 || h < 3) {
+                if (safeSrc !== src) safeSrc else src
+            } else {
+                // Contrast (~1.25x) + gentle shadow lift (+14) to make faded pen ink stand out on dim/wrinkled paper
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                val contrast = 1.25f
+                val shadowLift = 14f
+                val translate = 128f * (1f - contrast) + shadowLift
+                val cm = ColorMatrix(
+                    floatArrayOf(
+                        contrast, 0f, 0f, 0f, translate,
+                        0f, contrast, 0f, 0f, translate,
+                        0f, 0f, contrast, 0f, translate,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+                    colorFilter = ColorMatrixColorFilter(cm)
+                }
+                canvas.drawBitmap(safeSrc, 0f, 0f, paint)
+                if (safeSrc !== src) {
+                    try { safeSrc.recycle() } catch (_: Exception) {}
+                }
+                applyFastUnsharp3x3(out)
+                out
+            }
+        } catch (_: Throwable) {
+            if (safeSrc !== src) {
+                try { safeSrc.recycle() } catch (_: Exception) {}
+            }
+            src
+        }
+    }
+
+    private fun applyFastUnsharp3x3(bmp: Bitmap) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w < 3 || h < 3) return
+        var prevRow = IntArray(w)
+        var currRow = IntArray(w)
+        var nextRow = IntArray(w)
+        val outRow = IntArray(w)
+        bmp.getPixels(prevRow, 0, w, 0, 0, w, 1)
+        bmp.getPixels(currRow, 0, w, 0, 1, w, 1)
+        val alphaMask = 0xFF shl 24
+        for (y in 1 until h - 1) {
+            if (isActivityDestroyed) return
+            bmp.getPixels(nextRow, 0, w, 0, y + 1, w, 1)
+            outRow[0] = currRow[0]
+            outRow[w - 1] = currRow[w - 1]
+            for (x in 1 until w - 1) {
+                val c = currRow[x]
+                val t = prevRow[x]
+                val b = nextRow[x]
+                val l = currRow[x - 1]
+                val r = currRow[x + 1]
+                val tl = prevRow[x - 1]
+                val tr = prevRow[x + 1]
+                val bl = nextRow[x - 1]
+                val br = nextRow[x + 1]
+
+                val cR = (c ushr 16) and 0xFF
+                val cG = (c ushr 8) and 0xFF
+                val cB = c and 0xFF
+
+                val blurR = (((t ushr 16) and 0xFF) + ((b ushr 16) and 0xFF) + ((l ushr 16) and 0xFF) + ((r ushr 16) and 0xFF) +
+                    ((tl ushr 16) and 0xFF) + ((tr ushr 16) and 0xFF) + ((bl ushr 16) and 0xFF) + ((br ushr 16) and 0xFF) + cR) / 9
+                val blurG = (((t ushr 8) and 0xFF) + ((b ushr 8) and 0xFF) + ((l ushr 8) and 0xFF) + ((r ushr 8) and 0xFF) +
+                    ((tl ushr 8) and 0xFF) + ((tr ushr 8) and 0xFF) + ((bl ushr 8) and 0xFF) + ((br ushr 8) and 0xFF) + cG) / 9
+                val blurB = ((t and 0xFF) + (b and 0xFF) + (l and 0xFF) + (r and 0xFF) +
+                    (tl and 0xFF) + (tr and 0xFF) + (bl and 0xFF) + (br and 0xFF) + cB) / 9
+
+                val nR = ((cR * 3 - blurR) shr 1).coerceIn(0, 255)
+                val nG = ((cG * 3 - blurG) shr 1).coerceIn(0, 255)
+                val nB = ((cB * 3 - blurB) shr 1).coerceIn(0, 255)
+                outRow[x] = (c and alphaMask) or (nR shl 16) or (nG shl 8) or nB
+            }
+            bmp.setPixels(outRow, 0, w, 0, y, w, 1)
+            val recyclePrev = prevRow
+            prevRow = currRow
+            currRow = nextRow
+            nextRow = recyclePrev
+        }
+    }
+
     private fun compressToBase64(bitmap: Bitmap): String {
         val ready = scaleBitmapIfNeeded(bitmap, MAX_VISION_DIM)
+        val enhanced = enhanceLedgerBitmap(ready)
         val baos = ByteArrayOutputStream()
-        ready.compress(Bitmap.CompressFormat.JPEG, VISION_JPEG_QUALITY, baos)
+        enhanced.compress(Bitmap.CompressFormat.JPEG, VISION_JPEG_QUALITY, baos)
+        if (enhanced !== ready && enhanced !== bitmap) {
+            try { enhanced.recycle() } catch (_: Exception) {}
+        }
+        if (ready !== bitmap) {
+            try { ready.recycle() } catch (_: Exception) {}
+        }
         return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
     }
 
@@ -380,7 +493,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         statusDot = dot
 
         val headerTitle = TextView(this).apply {
-            text = "Hinata Camera"
+            text = "Lucy Camera"
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#F1F3F5"))
@@ -625,7 +738,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         val b64 = lastPhotoBase64
         if (b64.isEmpty()) return
 
-        setStatusState("Hinata Camera dekh rahi hai...", "#8AB4F8")
+        setStatusState("Lucy Camera dekh rahi hai...", "#8AB4F8")
         resultText?.background = GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
             setColor(Color.parseColor("#16181D"))
@@ -635,22 +748,37 @@ class HinataCameraVisionActivity : AppCompatActivity() {
 
         visionExecutor.execute {
             if (isActivityDestroyed) return@execute
-            val userLine = if (question.isNotBlank()) {
-                "The user specifically asked: '$question'. Answer that directly and accurately using everything visible in the image, including small text on screens, paper, or labels."
-            } else {
-                "Give a clear, crisp explanation of everything important visible in this photo, reading any prominent screen, laptop, book, or printed text accurately."
-            }
+            val isCalcMode = question.isNotBlank() && CALC_INTENT_RX.containsMatchIn(question)
+            val isWarmCompanion = prefs.getBoolean("warm_companion_mode", false)
 
-            val prompt = "You are Hinata AI, a warm, intelligent female visual assistant on Android. " +
-                "$userLine " +
-                "ONLY ONE HARD SECURITY BLOCK: If there is ANY QR code anywhere in the photo (payment QR, UPI QR, website QR, reward/KYC/lottery QR, or unknown QR), " +
-                "DO NOT decode, read, or output the QR contents or any link inside it. Immediately start your reply with: " +
-                "'QR ALERT: सर, सुरक्षा के लिए मैं QR कोड स्कैन नहीं करती — यह स्कैम या पेमेंट रिस्क हो सकता है!' " +
-                "VOICE & LANGUAGE RULE FOR EVERYTHING ELSE: " +
-                "Always reply in warm, natural spoken Hindi written in clean Devanagari script for Hindi words (keep brand names, product labels, book titles, or app names in clear English like Zillion, High School Jeev Vigyan, Android). " +
-                "Start warmly with 'जी सर!' and STRICTLY use feminine first-person Hindi grammar for yourself (e.g., 'देख पा रही हूँ', 'पढ़ पा रही हूँ', 'बता रही हूँ' — NEVER masculine 'पढ़ पा रहा हूँ' or 'रहा हूँ'). " +
-                "Keep your answer crisp, natural, and conversational in 2 to 4 sentences unless the user explicitly asks to read the full detailed text. NO markdown stars, asterisks, or bullet symbols. " +
-                "If a tiny corner is genuinely blurry, mention honestly which part isn't clear."
+            val prompt = if (isCalcMode) {
+                "You are a precision OCR amount-column extractor for Lucy Camera. " +
+                    "ONLY ONE HARD SECURITY BLOCK: If ANY QR code (payment QR, UPI QR, website QR, or unknown QR) appears anywhere in the photo, DO NOT decode it and immediately return STRICT JSON: {\"qr_detected\":true,\"amounts\":[],\"unclear_count\":0}. " +
+                    "TASK (User query: '$question'): Extract ONLY the rupee/amount values from the right-hand amount column into strict JSON {\"amounts\": [6778, 8024, ...], \"unclear_count\": 0} (also include \"qr_detected\": false). " +
+                    "STRICTLY IGNORE all dates (DD-MM-YYYY / DD/MM/YY / D-M-YY), serial numbers (1-, 2-, 3-...), item counts, page numbers, phone numbers, and any existing handwritten total at the bottom. " +
+                    "NEVER compute the sum yourself. Transcribe every amount verbatim in standard English digits (0-9) as plain numbers. " +
+                    "If a digit looks smudged or uncertain, give your best reading and increment unclear_count. " +
+                    "Reply STRICTLY with valid JSON ONLY (NO markdown, NO prose): {\"qr_detected\":false,\"amounts\":[6778,8024],\"unclear_count\":0}."
+            } else {
+                val userLine = if (question.isNotBlank()) {
+                    "The user asked: '$question'. Lead immediately with the direct answer using what is clearly visible in the image (including small printed/handwritten text)."
+                } else {
+                    "Identify what is shown in this photo and give the most direct, useful explanation (reading prominent text/labels accurately)."
+                }
+                val brevityRule = if (isWarmCompanion) {
+                    "Keep it warm, clear, and concise in 2 to 4 natural sentences."
+                } else {
+                    "ZERO RAMBLING RULE: Lead immediately with the direct answer in 1 to 3 crisp sentences (or a clean compact numbered list when reading bills/notes/steps). NEVER add filler intros (like 'जी सर! मैं साफ-साफ पढ़ पा रही हूँ...'), off-topic chatter, or unnecessary follow-up offers unless asked. Stay 100% on topic."
+                }
+                "You are Lucy, a sharp, precise female visual assistant on Android (also recognize Hinata or Lusi if spoken). " +
+                    "$userLine " +
+                    "ONLY ONE HARD SECURITY BLOCK: If there is ANY QR code anywhere in the photo (payment QR, UPI QR, website QR, reward/KYC/lottery QR, or unknown QR), " +
+                    "DO NOT decode, read, or output the QR contents or any link inside it. Immediately start your reply with: " +
+                    "'QR ALERT: सुरक्षा के लिए मैं QR कोड स्कैन नहीं करती — यह स्कैम या पेमेंट रिस्क हो सकता है!' " +
+                    "$brevityRule " +
+                    "Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), NEVER Devanagari numerals. " +
+                    "Use clean Hindi (or English words for brand/tech labels) with feminine grammar (देख रही हूँ, पढ़ रही हूँ, बता रही हूँ — NEVER masculine रहा हूँ) and NO markdown asterisks."
+            }
 
             var answer = ""
             var usedModel = ""
@@ -660,14 +788,14 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             var blockReason = ""
             var sawNetworkError = false
             val visionStartedMs = System.currentTimeMillis()
-            val overallDeadlineMs = visionStartedMs + 18500L
+            val overallDeadlineMs = visionStartedMs + 19500L
 
             var discoveryAttempted = false
             var fatalKeyOrQuota = false
             val triedModels = linkedSetOf<String>()
             val initialQueue = ArrayDeque<String>(HinataAiRouter.getOrderedModels(this@HinataCameraVisionActivity).take(3))
 
-            fun executeVisionAttempt(model: String, omitThinkingConfig: Boolean): Int {
+            fun executeVisionAttempt(model: String, omitThinkingConfig: Boolean, useJsonMime: Boolean): Int {
                 var conn: HttpURLConnection? = null
                 try {
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${Uri.encode(apiKey)}")
@@ -676,7 +804,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                         setRequestProperty("Accept", "application/json")
                         connectTimeout = 4500
-                        readTimeout = 7500
+                        readTimeout = 8500
                         doOutput = true
                     }
                     conn = activeConn
@@ -692,7 +820,11 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                             )
                         )
                     }
-                    val genCfg = HinataAiRouter.buildGenerationConfig(model, omitThinkingConfig)
+                    val genCfg = HinataAiRouter.buildGenerationConfig(
+                        model = model,
+                        omitThinking = omitThinkingConfig,
+                        responseMimeType = if (useJsonMime) "application/json" else null
+                    )
                     val body = JSONObject().apply {
                         put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                         if (genCfg != null && genCfg.length() > 0) {
@@ -786,9 +918,9 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                     }
                 }
 
-                var code = executeVisionAttempt(model, omitThinkingConfig = false)
+                var code = executeVisionAttempt(model, omitThinkingConfig = false, useJsonMime = isCalcMode)
                 if (code == 400 && answer.isEmpty()) {
-                    code = executeVisionAttempt(model, omitThinkingConfig = true)
+                    code = executeVisionAttempt(model, omitThinkingConfig = true, useJsonMime = false)
                 }
                 if (answer.isNotEmpty()) break
 
@@ -818,43 +950,74 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                 isErrorState = true
                 answer = when {
                     lastHttpCode == 401 || lastHttpCode == 403 ->
-                        "Ji Sir! Gemini API key invalid ya blocked hai (HTTP $lastHttpCode)${if (lastApiErrorMsg.isNotEmpty()) ": ${lastApiErrorMsg.take(80)}" else ""} — Settings mein apni API key aur Gemini API access check karein."
+                        "Gemini API key invalid ya blocked hai (HTTP $lastHttpCode)${if (lastApiErrorMsg.isNotEmpty()) ": ${lastApiErrorMsg.take(80)}" else ""} — Settings mein apni API key aur Gemini API access check karein."
                     lastHttpCode == 429 ->
-                        "Ji Sir! API quota limit ho gayi hai (HTTP 429) — thodi der baad try karein ya API quota check karein."
+                        "API quota limit hit ho gayi hai (HTTP 429) — thodi der baad try karein ya API quota check karein."
                     lastHttpCode == 503 ->
-                        "Ji Sir! Gemini server par abhi heavy load hai (HTTP 503) — kuch seconds baad dobara try karein."
+                        "Gemini server par abhi heavy load hai (HTTP 503) — kuch seconds baad dobara try karein."
                     lastHttpCode == 404 ->
-                        "Ji Sir! Camera Vision model API key par available nahi mila (HTTP 404) — API key ya AI Studio access check karein."
+                        "Lucy Camera model API key par available nahi mila (HTTP 404) — API key ya AI Studio access check karein."
                     lastHttpCode > 0 -> {
                         val hint = lastApiErrorMsg.take(90)
                         if (hint.isNotEmpty()) {
-                            "Ji Sir! Camera API error aaya (HTTP $lastHttpCode): $hint"
+                            "Camera API error aaya (HTTP $lastHttpCode): $hint"
                         } else {
-                            "Ji Sir! Camera API se response nahi mila (HTTP $lastHttpCode) — API key/model check karein."
+                            "Camera API se response nahi mila (HTTP $lastHttpCode) — API key/model check karein."
                         }
                     }
                     blockReason.isNotEmpty() ->
-                        "Ji Sir! Gemini safety filter ne response roka ($blockReason)."
+                        "Gemini safety filter ne response roka ($blockReason)."
                     sawNetworkError ->
-                        "Ji Sir! Internet slow ya offline lag raha hai — connection check karke dobara try karein."
+                        "Internet slow ya offline lag raha hai — connection check karke dobara try karein."
                     else ->
-                        "Ji Sir! Response nahi aa saka — ek baar phir try karein."
+                        "Response nahi aa saka — ek baar phir try karein."
                 }
             }
 
             val elapsedSec = ((System.currentTimeMillis() - visionStartedMs).coerceAtLeast(100L) / 1000.0)
-            val lowAns = answer.lowercase()
-            val isQrBlocked = answer.uppercase().startsWith("QR ALERT") ||
-                lowAns.contains("qr code scan nahi karti") ||
-                lowAns.contains("qr कोड स्कैन नहीं करती")
-            lastAnswer = answer
-            memoryDb?.logDailyInteraction("Camera: " + answer.take(180))
-            if (!isErrorState && !isQrBlocked && answer.isNotBlank()) {
+            var displayAnswer = CommandParser.normalizeDigitsToEnglish(answer)
+            var speakAnswer = displayAnswer
+            var isQrBlocked = displayAnswer.uppercase().startsWith("QR ALERT") ||
+                displayAnswer.lowercase().contains("qr code scan nahi karti") ||
+                displayAnswer.lowercase().contains("qr कोड स्कैन नहीं करती")
+
+            if (!isErrorState && !isQrBlocked && isCalcMode && answer.isNotBlank()) {
+                val speakAllRows = ALL_ROWS_TTS_RX.containsMatchIn(question)
+                val calcOut = computeLedgerAmountsFromJson(answer, speakAllRows)
+                if (calcOut.qrDetected) {
+                    isQrBlocked = true
+                    displayAnswer = "QR ALERT: सुरक्षा के लिए मैं QR कोड स्कैन नहीं करती — यह स्कैम या पेमेंट रिस्क हो सकता है!"
+                    speakAnswer = displayAnswer
+                } else if (calcOut.displayText.isNotEmpty()) {
+                    displayAnswer = CommandParser.normalizeDigitsToEnglish(calcOut.displayText)
+                    speakAnswer = CommandParser.normalizeDigitsToEnglish(calcOut.speakText)
+                }
+            }
+
+            lastAnswer = displayAnswer
+            memoryDb?.logDailyInteraction("Camera: " + displayAnswer.take(260))
+            if (!isErrorState && !isQrBlocked && displayAnswer.isNotBlank()) {
                 try {
-                    getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                        .edit()
-                        .putString("last_vision_summary", answer.replace(Regex("\\s+"), " ").trim().take(280))
+                    val p = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    val histArr = try {
+                        JSONArray(p.getString("pending_unified_history_v1", "[]") ?: "[]")
+                    } catch (_: Exception) {
+                        JSONArray()
+                    }
+                    histArr.put(JSONObject().apply {
+                        put("q", CommandParser.normalizeDigitsToEnglish(question.ifBlank { "Lucy Camera Scan" }))
+                        put("a", displayAnswer)
+                        put("ts", System.currentTimeMillis())
+                    })
+                    val trimmedHist = JSONArray()
+                    val startIdx = (histArr.length() - 12).coerceAtLeast(0)
+                    for (hi in startIdx until histArr.length()) {
+                        trimmedHist.put(histArr.opt(hi))
+                    }
+                    p.edit()
+                        .putString("last_vision_summary", displayAnswer.replace(Regex("\\s+"), " ").trim().take(280))
                         .putLong("last_vision_at_ms", System.currentTimeMillis())
+                        .putString("pending_unified_history_v1", trimmedHist.toString())
                         .apply()
                 } catch (_: Exception) {}
             }
@@ -882,13 +1045,239 @@ class HinataCameraVisionActivity : AppCompatActivity() {
                         setStatusState("Ready • $modelLabel ($secStr)", "#34A853")
                     }
                 }
-                resultText?.text = answer
+                resultText?.text = displayAnswer
                 resultText?.post {
                     if (!isActivityDestroyed) {
-                        voiceHelper?.speak(answer)
+                        voiceHelper?.speak(speakAnswer)
                     }
                 }
             }
+        }
+    }
+
+    private data class CameraCalcOutcome(
+        val qrDetected: Boolean = false,
+        val displayText: String = "",
+        val speakText: String = ""
+    )
+
+    private fun tryComputeExactCameraCalculation(rawJsonResp: String): CameraCalcOutcome {
+        val clean = CommandParser.normalizeDigitsToEnglish(
+            rawJsonResp
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        )
+        val jsonStart = clean.indexOf('{')
+        val jsonEnd = clean.lastIndexOf('}')
+        if (jsonStart < 0 || jsonEnd <= jsonStart) return CameraCalcOutcome()
+        val jsonSlice = clean.substring(jsonStart, jsonEnd + 1)
+        return try {
+            val root = JSONObject(jsonSlice)
+            if (root.optBoolean("qr_detected", false)) {
+                return CameraCalcOutcome(qrDetected = true)
+            }
+            val arr = root.optJSONArray("items") ?: return CameraCalcOutcome()
+            if (arr.length() == 0) return CameraCalcOutcome()
+
+            val parsedRows = mutableListOf<String>()
+            var totalBd = java.math.BigDecimal.ZERO
+            var validCount = 0
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val rawVal = obj.opt("value") ?: continue
+                val bd: java.math.BigDecimal = when (rawVal) {
+                    is Number -> try { java.math.BigDecimal(rawVal.toString()) } catch (_: Exception) { continue }
+                    is String -> {
+                        val numClean = rawVal.replace(",", "").replace(Regex("[^0-9.\\-]"), "").trim()
+                        if (numClean.isEmpty()) continue
+                        try { java.math.BigDecimal(numClean) } catch (_: Exception) { continue }
+                    }
+                    else -> continue
+                }
+                validCount++
+                totalBd = totalBd.add(bd)
+                val idxLabel = CommandParser.normalizeDigitsToEnglish(obj.optString("index", validCount.toString()).trim().ifEmpty { validCount.toString() })
+                val itemLabel = CommandParser.normalizeDigitsToEnglish(obj.optString("label", "").trim())
+                val formattedVal = formatIndianNumber(bd)
+                if (itemLabel.isNotEmpty()) {
+                    parsedRows.add("$idxLabel. $itemLabel: $formattedVal")
+                } else {
+                    parsedRows.add("$idxLabel. $formattedVal")
+                }
+            }
+            if (validCount == 0) return CameraCalcOutcome()
+
+            val formattedTotal = formatIndianNumber(totalBd)
+            val unclearNote = CommandParser.normalizeDigitsToEnglish(root.optString("unclear_note", "").trim())
+            val disp = buildString {
+                append("Total: ").append(formattedTotal).append(" (").append(validCount).append(" items)\n\n")
+                append(parsedRows.joinToString("\n"))
+                if (unclearNote.isNotEmpty()) {
+                    append("\n\nNote: ").append(unclearNote)
+                }
+            }
+            val spk = "Total $formattedTotal hua hai, $validCount items ka."
+            CameraCalcOutcome(qrDetected = false, displayText = disp, speakText = spk)
+        } catch (_: Exception) {
+            CameraCalcOutcome()
+        }
+    }
+
+    private fun formatIndianNumber(rawBd: java.math.BigDecimal): String {
+        val bd = rawBd.stripTrailingZeros()
+        val isNeg = bd.signum() < 0
+        val absBd = bd.abs()
+        val plain = absBd.toPlainString()
+        val dotIdx = plain.indexOf('.')
+        val intPart = if (dotIdx >= 0) plain.substring(0, dotIdx) else plain
+        val decPart = if (dotIdx >= 0) plain.substring(dotIdx) else ""
+        val groupedInt = if (intPart.length <= 3) {
+            intPart
+        } else {
+            val lastThree = intPart.substring(intPart.length - 3)
+            val head = intPart.substring(0, intPart.length - 3)
+            val sbHead = StringBuilder()
+            var cnt = 0
+            for (i in head.length - 1 downTo 0) {
+                sbHead.append(head[i])
+                cnt++
+                if (cnt == 2 && i > 0) {
+                    sbHead.append(',')
+                    cnt = 0
+                }
+            }
+            sbHead.reverse().append(',').append(lastThree).toString()
+        }
+        return (if (isNeg) "-" else "") + groupedInt + decPart
+    }
+
+    private data class LedgerCalcOutcome(
+        val qrDetected: Boolean = false,
+        val displayText: String = "",
+        val speakText: String = ""
+    )
+
+    private fun parseLedgerNumber(rawVal: Any?): java.math.BigDecimal? {
+        if (rawVal == null || rawVal == JSONObject.NULL) return null
+        if (rawVal is Number) {
+            val d = rawVal.toDouble()
+            if (!d.isFinite()) return null
+            return try {
+                java.math.BigDecimal.valueOf(d)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val clean = CommandParser.normalizeDigitsToEnglish(rawVal.toString())
+            .replace(Regex("[^0-9.\\-]"), "")
+            .trim()
+        if (clean.isEmpty() || clean == "-" || clean == ".") return null
+        return try {
+            java.math.BigDecimal(clean)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun formatIndianBigDecimal(bd: java.math.BigDecimal): String {
+        if (bd.compareTo(java.math.BigDecimal.ZERO) == 0) return "0"
+        val cleanBd = bd.stripTrailingZeros()
+        val plain = if (cleanBd.scale() <= 0) {
+            cleanBd.setScale(0, java.math.RoundingMode.UNNECESSARY).toPlainString()
+        } else {
+            cleanBd.toPlainString()
+        }
+        val isNeg = plain.startsWith("-")
+        val unsigned = if (isNeg) plain.substring(1) else plain
+        val dotIdx = unsigned.indexOf('.')
+        val intPart = if (dotIdx >= 0) unsigned.substring(0, dotIdx) else unsigned
+        val decPart = if (dotIdx >= 0) unsigned.substring(dotIdx) else ""
+        val groupedInt = if (intPart.length <= 3) {
+            intPart
+        } else {
+            val lastThree = intPart.substring(intPart.length - 3)
+            val rest = intPart.substring(0, intPart.length - 3)
+            val sbHead = StringBuilder()
+            var cnt = 0
+            for (i in rest.length - 1 downTo 0) {
+                sbHead.append(rest[i])
+                cnt++
+                if (cnt == 2 && i > 0) {
+                    sbHead.append(',')
+                    cnt = 0
+                }
+            }
+            sbHead.reverse().append(',').append(lastThree).toString()
+        }
+        return (if (isNeg) "-" else "") + groupedInt + decPart
+    }
+
+    private fun computeLedgerAmountsFromJson(rawJsonResp: String, speakAllRows: Boolean): LedgerCalcOutcome {
+        val stripped = rawJsonResp.trim()
+            .removePrefix("```json").removePrefix("```")
+            .removeSuffix("```").trim()
+        val start = stripped.indexOf('{')
+        val end = stripped.lastIndexOf('}')
+        if (start < 0 || end <= start) return LedgerCalcOutcome()
+        val jsonSlice = stripped.substring(start, end + 1)
+        return try {
+            val root = JSONObject(jsonSlice)
+            if (root.optBoolean("qr_detected", false)) {
+                return LedgerCalcOutcome(qrDetected = true)
+            }
+            val unclearCount = root.optInt("unclear_count", 0).coerceAtLeast(0)
+            val parsedAmounts = mutableListOf<java.math.BigDecimal>()
+
+            val amountsArr = root.optJSONArray("amounts")
+            if (amountsArr != null) {
+                for (i in 0 until amountsArr.length()) {
+                    val bd = parseLedgerNumber(amountsArr.opt(i)) ?: continue
+                    if (bd.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                        parsedAmounts.add(bd)
+                    }
+                }
+            } else {
+                val itemsArr = root.optJSONArray("items") ?: return LedgerCalcOutcome()
+                for (i in 0 until itemsArr.length()) {
+                    val itemObj = itemsArr.optJSONObject(i) ?: continue
+                    val bd = parseLedgerNumber(itemObj.opt("value")) ?: continue
+                    if (bd.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                        parsedAmounts.add(bd)
+                    }
+                }
+            }
+
+            if (parsedAmounts.isEmpty()) return LedgerCalcOutcome()
+
+            var sum = java.math.BigDecimal.ZERO
+            for (amt in parsedAmounts) {
+                sum = sum.add(amt)
+            }
+            val formattedTotal = formatIndianBigDecimal(sum)
+            val dispSb = StringBuilder()
+            dispSb.append("Total Amount: \u20B9").append(formattedTotal)
+                .append(" (").append(parsedAmounts.size).append(" amounts)")
+            if (unclearCount > 0) {
+                dispSb.append("\nNote: ").append(unclearCount).append(" faint digit(s) detected — verify once.")
+            }
+            dispSb.append("\n\nExtracted Amounts:")
+            for (i in parsedAmounts.indices) {
+                dispSb.append('\n').append(i + 1).append(". \u20B9").append(formatIndianBigDecimal(parsedAmounts[i]))
+            }
+            val disp = CommandParser.normalizeDigitsToEnglish(dispSb.toString())
+            val spk = if (speakAllRows) {
+                val rowCsv = parsedAmounts.joinToString(", ") { formatIndianBigDecimal(it) }
+                CommandParser.normalizeDigitsToEnglish(
+                    "Total amount $formattedTotal rupaye hai. Amounts hain: $rowCsv."
+                )
+            } else {
+                CommandParser.normalizeDigitsToEnglish("Total amount $formattedTotal rupaye hai.")
+            }
+            LedgerCalcOutcome(qrDetected = false, displayText = disp, speakText = spk)
+        } catch (_: Exception) {
+            LedgerCalcOutcome()
         }
     }
 

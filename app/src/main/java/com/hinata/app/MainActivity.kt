@@ -160,7 +160,7 @@ class MainActivity : AppCompatActivity() {
                     os.write(json.toByteArray(Charsets.UTF_8))
                 }
                 outObj.put("ok", true)
-                outObj.put("message", "Hinata_Backup.json SAF par export ho gaya!")
+                outObj.put("message", "Lucy_Backup.json SAF par export ho gaya!")
             } catch (ex: Exception) {
                 outObj.put("ok", false)
                 outObj.put("error", ex.message ?: "Backup export fail hua.")
@@ -544,7 +544,22 @@ class MainActivity : AppCompatActivity() {
                 return false
             }
             runOnUiThread {
-                startNativeMicInternal(requireTrusted = false)
+                startNativeMicInternal(requireTrusted = false, continuous = false)
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun startNativeMicContinuous(): Boolean {
+            if (!requireTrusted()) return false
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                }
+                return false
+            }
+            runOnUiThread {
+                startNativeMicInternal(requireTrusted = false, continuous = true)
             }
             return true
         }
@@ -554,8 +569,29 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 cancelPendingNativeMicStart()
                 isManualNativeMicActive = false
+                val wasLong = isLongSpeechDictationMode
+                isLongSpeechDictationMode = false
                 if (nativeSpeechRecognizer == null) {
                     nativeMicSessionId++
+                    if (wasLong) {
+                        val rem = lastInAppPartialText.trim()
+                        lastInAppPartialText = ""
+                        if (rem.isNotEmpty()) {
+                            val q = JSONObject.quote(rem)
+                            webView.evaluateJavascript("window.onNativeSpeechSegment && window.onNativeSpeechSegment($q);", null)
+                        }
+                        webView.evaluateJavascript("window.onNativeSpeechSegmentDone && window.onNativeSpeechSegmentDone();", null)
+                    }
+                } else if (wasLong) {
+                    nativeMicSessionId++
+                    val rem = lastInAppPartialText.trim()
+                    lastInAppPartialText = ""
+                    destroyNativeSpeechRecognizer()
+                    if (rem.isNotEmpty()) {
+                        val q = JSONObject.quote(rem)
+                        webView.evaluateJavascript("window.onNativeSpeechSegment && window.onNativeSpeechSegment($q);", null)
+                    }
+                    webView.evaluateJavascript("window.onNativeSpeechSegmentDone && window.onNativeSpeechSegmentDone();", null)
                 } else {
                     try { nativeSpeechRecognizer?.stopListening() } catch (_: Exception) {}
                 }
@@ -592,6 +628,7 @@ class MainActivity : AppCompatActivity() {
                 nativeMicSessionId++
                 cancelPendingNativeMicStart()
                 isManualNativeMicActive = false
+                isLongSpeechDictationMode = false
                 try { voiceHelper?.stop() } catch (_: Exception) {}
                 destroyNativeSpeechRecognizer()
                 if (liveCallHelper == null) {
@@ -1258,7 +1295,7 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
             val isOwner = prefs.getBoolean("owner_mode", false)
             val def = if (isOwner) {
-                "Namaste! LD Sir abhi busy hain, thodi der mein call karenge. — Hinata AI"
+                "Namaste! LD Sir abhi busy hain, thodi der mein call karenge. — Lucy"
             } else {
                 "Namaste! Main abhi busy hoon, thodi der mein call karunga."
             }
@@ -1302,7 +1339,7 @@ class MainActivity : AppCompatActivity() {
         fun speakText(text: String) {
             isHomeVoiceSpeaking = true
             pauseUnifiedWakeServiceForAudio()
-            voiceHelper?.speak(text)
+            voiceHelper?.speak(CommandParser.normalizeDigitsToEnglish(text))
         }
 
         @JavascriptInterface
@@ -1374,7 +1411,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val req = DownloadManager.Request(Uri.parse(cleanUrl)).apply {
                     setTitle(safeName)
-                    setDescription("Downloading via Hinata AI")
+                    setDescription("Downloading via Lucy")
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
                 }
@@ -1428,7 +1465,7 @@ class MainActivity : AppCompatActivity() {
         fun copyTextToClipboard(text: String): Boolean {
             return try {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-                cm.setPrimaryClip(ClipData.newPlainText("Hinata Diagnostic Report", text))
+                cm.setPrimaryClip(ClipData.newPlainText("Lucy Diagnostic Report", text))
                 true
             } catch (_: Exception) {
                 false
@@ -2227,9 +2264,9 @@ class MainActivity : AppCompatActivity() {
                 val res = HinataRoutines.executeJarvisProtocol(this@MainActivity, protocol, inGame = false)
                 JSONObject().apply {
                     put("ok", true)
-                    put("title", res.title)
-                    put("popup", res.popupText)
-                    put("speak", res.speakText)
+                    put("title", CommandParser.normalizeDigitsToEnglish(res.title))
+                    put("popup", CommandParser.normalizeDigitsToEnglish(res.popupText))
+                    put("speak", CommandParser.normalizeDigitsToEnglish(res.speakText))
                 }.toString()
             } catch (ex: Exception) {
                 JSONObject().apply {
@@ -2246,8 +2283,8 @@ class MainActivity : AppCompatActivity() {
                 val (popup, speak) = HinataBatteryMonitor.buildJarvisTacticalHud(this@MainActivity)
                 JSONObject().apply {
                     put("ok", true)
-                    put("popup", popup)
-                    put("speak", speak)
+                    put("popup", CommandParser.normalizeDigitsToEnglish(popup))
+                    put("speak", CommandParser.normalizeDigitsToEnglish(speak))
                 }.toString()
             } catch (_: Exception) {
                 "{\"ok\":false}"
@@ -2262,10 +2299,12 @@ class MainActivity : AppCompatActivity() {
             HinataRoutines.runJarvisScreenScanAsync(this@MainActivity, apiKey) { _, title, text ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
-                        val t = JSONObject.quote(title)
-                        val m = JSONObject.quote(text)
+                        val safeTitle = CommandParser.normalizeDigitsToEnglish(title)
+                        val safeText = CommandParser.normalizeDigitsToEnglish(text)
+                        val t = JSONObject.quote(safeTitle)
+                        val m = JSONObject.quote(safeText)
                         webView.evaluateJavascript("window.onHinataAsyncReply && window.onHinataAsyncReply($t, $m, false, false);", null)
-                        voiceHelper?.speak(text)
+                        voiceHelper?.speak(safeText)
                     }
                 }
             }
@@ -2411,7 +2450,7 @@ class MainActivity : AppCompatActivity() {
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "application/json"
-                        putExtra(Intent.EXTRA_TITLE, "Hinata_Backup.json")
+                        putExtra(Intent.EXTRA_TITLE, "Lucy_Backup.json")
                     }
                     backupExportLauncher.launch(intent)
                 } catch (_: Exception) {}
@@ -2778,18 +2817,18 @@ class MainActivity : AppCompatActivity() {
                     accBound -> workingOk.put("Accessibility Service connected & bound (scrolling/gestures ready)")
                     accSettingsOn -> {
                         issues.put("Accessibility toggle is ON in Android Settings, but OS is NOT currently bound")
-                        suggestions.put("Toggle Accessibility -> Hinata AI OFF then ON (and enable 'Allow restricted settings' in App Info on Realme/Android 13+).")
+                        suggestions.put("Toggle Accessibility -> Lucy Accessibility OFF then ON (and enable 'Allow restricted settings' in App Info on Realme/Android 13+).")
                     }
                     else -> {
                         issues.put("Accessibility Service is OFF (hands-free screen scrolling & back/home disabled)")
-                        suggestions.put("Turn ON Hinata AI Accessibility in Settings if you want hands-free Reels/page scrolling.")
+                        suggestions.put("Turn ON Lucy Accessibility in Settings if you want hands-free Reels/page scrolling.")
                     }
                 }
                 when {
                     notifConnected -> workingOk.put("Notification Listener connected (WhatsApp read & Direct Reply ready)")
                     notifAccessOn -> {
                         issues.put("Notification Listener allowed in Settings, currently disconnected from OS")
-                        suggestions.put("Toggle Notification Access for Hinata AI OFF/ON once to restore WhatsApp message reader.")
+                        suggestions.put("Toggle Notification Access for Lucy OFF/ON once to restore WhatsApp message reader.")
                     }
                     else -> suggestions.put("Notification Access is OFF (optional: enable to read/reply to WhatsApp messages by voice).")
                 }
@@ -2825,7 +2864,7 @@ class MainActivity : AppCompatActivity() {
                     workingOk.put("Battery optimization disabled (Unrestricted background reliability)")
                 } else {
                     issues.put("Battery optimization is still restricting background tasks (Realme/ColorOS may kill Bubble/Brief)")
-                    suggestions.put("Set Hinata AI Battery usage to 'Unrestricted / Allow background activity' in Phone Settings.")
+                    suggestions.put("Set Lucy Battery usage to 'Unrestricted / Allow background activity' in Phone Settings.")
                 }
 
                 // Black-box recent events
@@ -2851,7 +2890,7 @@ class MainActivity : AppCompatActivity() {
                 // Build clean shareable plain-text report
                 val tsNow = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                 val sb = StringBuilder()
-                sb.append("HINATA AI SELF-AUDIT REPORT (READ-ONLY)\n")
+                sb.append("LUCY SELF-AUDIT REPORT (READ-ONLY)\n")
                 sb.append("App: v").append(appVerName).append(" (code ").append(appVerCode).append(") | Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
                 sb.append("Scanned: ").append(tsNow).append("\n\n")
                 sb.append("== WORKING OK ==\n")
@@ -2958,6 +2997,9 @@ class MainActivity : AppCompatActivity() {
 
         handleTaskNotificationIntent(intent)
         HinataFinanceScheduler.ensureScheduled(this)
+        if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
+            flushPendingUnifiedHistoryToWeb(webView)
+        }
         webView = WebView(this)
         setContentView(webView)
 
@@ -3089,6 +3131,7 @@ class MainActivity : AppCompatActivity() {
                     val q = JSONObject.quote(pendingExam)
                     view?.evaluateJavascript("window.onHinataOpenExamCoach && window.onHinataOpenExamCoach($q);", null)
                 }
+                flushPendingUnifiedHistoryToWeb(view)
             }
 
             override fun onReceivedError(
@@ -3187,6 +3230,9 @@ class MainActivity : AppCompatActivity() {
     private var nativeSpeechFocusReq: AudioFocusRequest? = null
     private var pendingNativeMicRunnable: Runnable? = null
     @Volatile private var lastInAppPartialText = ""
+    @Volatile private var isLongSpeechDictationMode = false
+    @Volatile private var longSpeechStartedAtMs = 0L
+    private var consecutiveEmptySegments = 0
 
     private val inAppWakeResumeRunnable = Runnable {
         syncUnifiedWakeWithBubbleService()
@@ -3274,7 +3320,7 @@ class MainActivity : AppCompatActivity() {
         pendingNativeMicRunnable = null
     }
 
-    private fun startNativeMicInternal(requireTrusted: Boolean = false) {
+    private fun startNativeMicInternal(requireTrusted: Boolean = false, continuous: Boolean = false) {
         if (isFinishing || isDestroyed) return
         if (requireTrusted && !isTrustedWebOrigin) return
         if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -3286,6 +3332,11 @@ class MainActivity : AppCompatActivity() {
         val sherpaReleasedMs = BubbleService.getLastSherpaReleasedAtMs()
 
         isManualNativeMicActive = true
+        isLongSpeechDictationMode = continuous
+        if (continuous) {
+            longSpeechStartedAtMs = SystemClock.elapsedRealtime()
+            consecutiveEmptySegments = 0
+        }
         lastInAppPartialText = ""
         destroyNativeSpeechRecognizer()
         stopInAppWakeListener()
@@ -3311,6 +3362,7 @@ class MainActivity : AppCompatActivity() {
             destroyNativeSpeechRecognizer()
             if (!SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
                 isManualNativeMicActive = false
+                isLongSpeechDictationMode = false
                 webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('unavailable')", null)
                 scheduleUnifiedHomeWakeSync(900L)
                 return
@@ -3331,6 +3383,60 @@ class MainActivity : AppCompatActivity() {
                 override fun onError(error: Int) {
                     if (sid != nativeMicSessionId || !isManualNativeMicActive) return
                     val rescuedPartial = lastInAppPartialText.trim()
+                    if (isLongSpeechDictationMode) {
+                        val elapsed = SystemClock.elapsedRealtime() - longSpeechStartedAtMs
+                        if (rescuedPartial.isNotEmpty() && (
+                                error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                                error == SpeechRecognizer.ERROR_CLIENT ||
+                                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                                error == SpeechRecognizer.ERROR_AUDIO
+                            )
+                        ) {
+                            lastInAppPartialText = ""
+                            consecutiveEmptySegments = 0
+                            destroyNativeSpeechRecognizer()
+                            val safe = JSONObject.quote(rescuedPartial)
+                            webView.evaluateJavascript("window.onNativeSpeechSegment && window.onNativeSpeechSegment($safe)", null)
+                            if (elapsed < 120_000L && error != SpeechRecognizer.ERROR_AUDIO) {
+                                val contTask = Runnable {
+                                    pendingNativeMicRunnable = null
+                                    launchNativeSpeechAttempt(sid, attempt = 0)
+                                }
+                                pendingNativeMicRunnable = contTask
+                                inAppWakeHandler.postDelayed(contTask, 200L)
+                                return
+                            }
+                            isLongSpeechDictationMode = false
+                            isManualNativeMicActive = false
+                            webView.evaluateJavascript("window.onNativeSpeechSegmentDone && window.onNativeSpeechSegmentDone()", null)
+                            scheduleUnifiedHomeWakeSync(950L)
+                            return
+                        }
+                        destroyNativeSpeechRecognizer()
+                        if (attempt == 0 && (
+                                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                                error == SpeechRecognizer.ERROR_CLIENT ||
+                                error == SpeechRecognizer.ERROR_AUDIO
+                            )
+                        ) {
+                            val retryTask = Runnable {
+                                pendingNativeMicRunnable = null
+                                launchNativeSpeechAttempt(sid, attempt = 1)
+                            }
+                            pendingNativeMicRunnable = retryTask
+                            inAppWakeHandler.postDelayed(retryTask, 240L)
+                            return
+                        }
+                        isLongSpeechDictationMode = false
+                        isManualNativeMicActive = false
+                        lastInAppPartialText = ""
+                        webView.evaluateJavascript("window.onNativeSpeechSegmentDone && window.onNativeSpeechSegmentDone()", null)
+                        scheduleUnifiedHomeWakeSync(500L)
+                        return
+                    }
                     if (rescuedPartial.isNotEmpty() && (
                             error == SpeechRecognizer.ERROR_NO_MATCH ||
                             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
@@ -3374,12 +3480,43 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onResults(results: Bundle?) {
                     if (sid != nativeMicSessionId) return
-                    isManualNativeMicActive = false
-                    destroyNativeSpeechRecognizer()
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     val txt = list.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
                         .ifEmpty { lastInAppPartialText.trim() }
                     lastInAppPartialText = ""
+                    destroyNativeSpeechRecognizer()
+                    if (isLongSpeechDictationMode) {
+                        val elapsed = SystemClock.elapsedRealtime() - longSpeechStartedAtMs
+                        if (txt.isNotEmpty()) {
+                            consecutiveEmptySegments = 0
+                            val safe = JSONObject.quote(txt)
+                            webView.evaluateJavascript("window.onNativeSpeechSegment && window.onNativeSpeechSegment($safe)", null)
+                            if (isManualNativeMicActive && elapsed < 120_000L) {
+                                val nextTask = Runnable {
+                                    pendingNativeMicRunnable = null
+                                    launchNativeSpeechAttempt(sid, attempt = 0)
+                                }
+                                pendingNativeMicRunnable = nextTask
+                                inAppWakeHandler.postDelayed(nextTask, 160L)
+                                return
+                            }
+                        } else if (isManualNativeMicActive && consecutiveEmptySegments < 1 && elapsed < 120_000L) {
+                            consecutiveEmptySegments++
+                            val nextTask = Runnable {
+                                pendingNativeMicRunnable = null
+                                launchNativeSpeechAttempt(sid, attempt = 0)
+                            }
+                            pendingNativeMicRunnable = nextTask
+                            inAppWakeHandler.postDelayed(nextTask, 180L)
+                            return
+                        }
+                        isLongSpeechDictationMode = false
+                        isManualNativeMicActive = false
+                        webView.evaluateJavascript("window.onNativeSpeechSegmentDone && window.onNativeSpeechSegmentDone()", null)
+                        scheduleUnifiedHomeWakeSync(1100L)
+                        return
+                    }
+                    isManualNativeMicActive = false
                     val safe = JSONObject.quote(txt)
                     webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
                     scheduleUnifiedHomeWakeSync(1100L)
@@ -3398,13 +3535,15 @@ class MainActivity : AppCompatActivity() {
             })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
+                putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("hi-IN"))
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 8000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 12000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
             }
             requestNativeSpeechDuckFocus()
             sr.startListening(intent)
@@ -3419,6 +3558,7 @@ class MainActivity : AppCompatActivity() {
                 inAppWakeHandler.postDelayed(retryTask, 250L)
                 return
             }
+            isLongSpeechDictationMode = false
             isManualNativeMicActive = false
             webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('exception')", null)
             scheduleUnifiedHomeWakeSync(600L)
@@ -3432,7 +3572,7 @@ class MainActivity : AppCompatActivity() {
         if (::webView.isInitialized && isTrustedWebOrigin) {
             webView.evaluateJavascript("window.onInAppWakeActivated && window.onInAppWakeActivated($safeWake);", null)
         }
-        startNativeMicInternal(requireTrusted = false)
+        startNativeMicInternal(requireTrusted = false, continuous = false)
     }
 
     fun pauseInAppMicForBubbleTap() {
@@ -3440,6 +3580,7 @@ class MainActivity : AppCompatActivity() {
         cancelPendingNativeMicStart()
         stopInAppWakeListener()
         lastInAppPartialText = ""
+        isLongSpeechDictationMode = false
         isManualNativeMicActive = false
         isHomeVoiceSpeaking = false
         destroyNativeSpeechRecognizer()
@@ -3492,6 +3633,7 @@ class MainActivity : AppCompatActivity() {
         cancelOtaWatchdog()
         inAppWakeHandler.removeCallbacksAndMessages(null)
         isManualNativeMicActive = false
+        isLongSpeechDictationMode = false
         isHomeVoiceSpeaking = false
         destroyNativeSpeechRecognizer()
         if (isResumedForNotifier) {
@@ -3605,11 +3747,11 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             try {
                 androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle("✅ Sir, yeh kaam ho gaya!")
-                    .setMessage("Aapne bola tha:\n$cmd\n\nHinata ne kiya:\n$res")
+                    .setTitle("✅ Task ho gaya!")
+                    .setMessage("Aapne bola tha:\n$cmd\n\nLucy ne kiya:\n$res")
                     .setPositiveButton("OK", null)
                     .setNeutralButton("🔊 Suno") { _, _ ->
-                        voiceHelper?.speak("Ji Sir! Aapne bola tha $cmd. Result: $res")
+                        voiceHelper?.speak("Aapne bola tha $cmd. Result: $res")
                     }
                     .show()
             } catch (_: Exception) {}
@@ -3637,6 +3779,9 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
         HinataFinanceScheduler.ensureScheduled(this)
+        if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
+            flushPendingUnifiedHistoryToWeb(webView)
+        }
         if (pendingFinanceBriefForWeb.isNotEmpty() && ::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
             webView.post {
                 if (!isFinishing && !isDestroyed && pendingFinanceBriefForWeb.isNotEmpty()) {
@@ -3686,7 +3831,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     android.widget.Toast.makeText(
                         this@MainActivity,
-                        "Hinata Accessibility disconnect hui — Settings mein OFF karke fir ON karein.",
+                        "Lucy Accessibility disconnect hui — Settings mein OFF karke fir ON karein.",
                         android.widget.Toast.LENGTH_LONG
                     ).show()
                 }
@@ -3708,6 +3853,21 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var pendingBgLocationRequest = false
+
+    private fun flushPendingUnifiedHistoryToWeb(targetView: WebView?) {
+        val v = targetView ?: return
+        if (isFinishing || isDestroyed || !isTrustedWebOrigin) return
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val rawHist = prefs.getString("pending_unified_history_v1", "")?.trim().orEmpty()
+        if (rawHist.isEmpty() || rawHist == "[]") return
+        prefs.edit().remove("pending_unified_history_v1").apply()
+        val quoted = JSONObject.quote(CommandParser.normalizeDigitsToEnglish(rawHist))
+        v.post {
+            if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                v.evaluateJavascript("window.onHinataUnifiedHistoryBatch && window.onHinataUnifiedHistoryBatch($quoted);", null)
+            }
+        }
+    }
 
     private fun openAppPermissionDetails() {
         try {

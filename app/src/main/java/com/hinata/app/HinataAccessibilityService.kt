@@ -106,9 +106,9 @@ class HinataAccessibilityService : AccessibilityService() {
         fun getAccessibilityProblemMessage(context: Context, featureLabel: String = "Gesture aur scroll"): String {
             if (isServiceBound()) return ""
             return if (isAccessibilitySettingsEnabled(context)) {
-                "Android ne Hinata Accessibility ko disconnect ya restrict kiya hai — Settings -> Accessibility -> Hinata AI ko OFF karke fir ON karein (ya App Info mein Allow Restricted Settings karein)."
+                "Android ne Lucy Accessibility ko disconnect ya restrict kiya hai — Settings -> Accessibility -> Lucy Accessibility ko OFF karke fir ON karein (ya App Info mein Allow Restricted Settings karein)."
             } else {
-                "$featureLabel ke liye Android Settings -> Accessibility -> Hinata AI ON karein."
+                "$featureLabel ke liye Android Settings -> Accessibility -> Lucy Accessibility ON karein."
             }
         }
 
@@ -1073,7 +1073,7 @@ class HinataAccessibilityService : AccessibilityService() {
             val oldTarget = oldText.trim()
             val newRep = newText.trim()
             if (oldTarget.isEmpty() || newRep.isEmpty()) return false to "Replace text khali hai."
-            val svc = instance ?: return false to "Accessibility service band hai — Settings mein Hinata AI ON karein."
+            val svc = instance ?: return false to "Accessibility service band hai — Settings mein Lucy Accessibility ON karein."
             var statusMsg = "Editable box ya matching text nahi mila."
             val ok = withSafeEditableTarget(svc) { node ->
                 val current = readEditableNodeText(node)
@@ -1276,6 +1276,315 @@ class HinataAccessibilityService : AccessibilityService() {
             }
         }
 
+        private data class FeedItem(
+            val text: String,
+            val top: Int,
+            val bottom: Int,
+            val left: Int,
+            val centerPctY: Float
+        )
+
+        private fun joinCleanFeedItems(items: List<FeedItem>, maxChars: Int): String =
+            items.joinToString("\n") { it.text }.take(maxChars).trim()
+
+        private val FEED_CHROME_SKIP_RX = Regex(
+            "^(?:like|comment|share|repost|retweet|bookmark|save|send|more|more options|close|back|navigate up|home|search|notifications|reels|friends|menu|follow|following|subscribe|subscribed|sponsored|suggested for you|view more comments|see more|see translation|translate|post|reply|\\u2022|\\u00b7)$",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun normalizeFeedSearchText(src: String): String {
+            val raw = src.trim().lowercase()
+            if (raw.none { it in '\u0900'..'\u097F' }) return raw
+            val cons = mapOf(
+                'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "ng",
+                'च' to "ch", 'छ' to "chh", 'ज' to "j", 'झ' to "jh", 'ञ' to "ny",
+                'ट' to "t", 'ठ' to "th", 'ड' to "d", 'ढ' to "dh", 'ण' to "n",
+                'त' to "t", 'थ' to "th", 'द' to "d", 'ध' to "dh", 'न' to "n",
+                'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m",
+                'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v",
+                'श' to "sh", 'ष' to "sh", 'स' to "s", 'ह' to "h",
+                '\u0958' to "q", '\u0959' to "kh", '\u095A' to "gh", '\u095B' to "z",
+                '\u095C' to "r", '\u095D' to "rh", '\u095E' to "f", '\u095F' to "y"
+            )
+            val indep = mapOf(
+                'अ' to "a", 'आ' to "a", 'इ' to "i", 'ई' to "i", 'उ' to "u", 'ऊ' to "u",
+                'ए' to "e", 'ऐ' to "ai", 'ओ' to "o", 'औ' to "au", 'ऑ' to "o", 'ऋ' to "ri"
+            )
+            val matra = mapOf(
+                'ा' to "a", 'ि' to "i", 'ी' to "i", 'ु' to "u", 'ू' to "u",
+                'े' to "e", 'ै' to "ai", 'ो' to "o", 'ौ' to "au", 'ॉ' to "o", 'ृ' to "ri",
+                'ं' to "n", 'ँ' to "n", 'ः' to "h", '्' to ""
+            )
+            val sb = StringBuilder(raw.length * 2)
+            var idx = 0
+            while (idx < raw.length) {
+                val ch = raw[idx]
+                if (ch == '\u093C') {
+                    idx++
+                    continue
+                }
+                when {
+                    cons.containsKey(ch) -> {
+                        sb.append(cons[ch])
+                        var nextPos = idx + 1
+                        if (raw.getOrNull(nextPos) == '\u093C') nextPos++
+                        val nx = raw.getOrNull(nextPos)
+                        if (nx == '\u094D') {
+                            idx = nextPos + 1
+                            continue
+                        } else if (nx != null && matra.containsKey(nx)) {
+                            sb.append(matra[nx])
+                            idx = nextPos + 1
+                            continue
+                        } else if (nx != null && (cons.containsKey(nx) || nx == '\u0902' || nx == '\u0901')) {
+                            sb.append('a')
+                        }
+                        if (nextPos > idx + 1) {
+                            idx = nextPos
+                            continue
+                        }
+                    }
+                    indep.containsKey(ch) -> sb.append(indep[ch])
+                    matra.containsKey(ch) -> sb.append(matra[ch])
+                    else -> sb.append(ch)
+                }
+                idx++
+            }
+            return sb.toString()
+        }
+
+        private fun feedPhoneticKey(word: String): String {
+            return word.lowercase()
+                .replace("ph", "f")
+                .replace("sc", "s")
+                .replace(Regex("c(?=[eiy])"), "s")
+                .replace("ck", "k")
+                .replace("c", "k")
+                .replace("aa", "a")
+                .replace("ee", "i")
+                .replace("oo", "u")
+                .replace("ai", "i")
+                .replace(Regex("(.)\\1+"), "$1")
+        }
+
+        fun readSocialFeedPostByZone(
+            zoneHint: String = "center",
+            topicHint: String = "",
+            maxChars: Int = 3800
+        ): String {
+            if (hasSensitivePasswordOrPaymentUi()) return ""
+            val svc = instance ?: return ""
+            var resultText = ""
+            runOnMainSync(480L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                val fgPkg = try { root.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                if (fgPkg == svc.packageName || isTransientOverlayOrImePackage(fgPkg) || AppLauncher.isPaymentOrBankingPackage(fgPkg)) {
+                    try { root.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync false
+                }
+
+                val (_, rawScreenH) = getRealScreenBounds(svc)
+                val screenH = if (rawScreenH > 200) rawScreenH else 2400
+                val rect = Rect()
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                val rawItems = mutableListOf<FeedItem>()
+                val seenLower = HashSet<String>()
+                queue.add(root)
+                var visited = 0
+                while (queue.isNotEmpty() && visited < 320) {
+                    val node = queue.removeFirst()
+                    visited++
+                    val vis = try { node.isVisibleToUser } catch (_: Exception) { false }
+                    if (vis && !isNodePasswordOrPayment(node)) {
+                        try { node.getBoundsInScreen(rect) } catch (_: Exception) { rect.setEmpty() }
+                        if (rect.height() > 2 && rect.width() > 4) {
+                            val t = try { node.text?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                            val d = if (t.isEmpty()) {
+                                try { node.contentDescription?.toString()?.trim().orEmpty() } catch (_: Exception) { "" }
+                            } else ""
+                            val chosen = (t.ifEmpty { d }).replace(Regex("\\s+"), " ").trim()
+                            val low = chosen.lowercase()
+                            val pctY = rect.centerY().toFloat() / screenH.toFloat()
+                            if (chosen.length >= 2 &&
+                                pctY in 0.055f..0.945f &&
+                                !FEED_CHROME_SKIP_RX.matches(low) &&
+                                seenLower.add(low)
+                            ) {
+                                rawItems.add(FeedItem(chosen, rect.top, rect.bottom, rect.left, pctY))
+                            }
+                        }
+                    }
+                    val cc = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val ch = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+                        toRecycle.add(ch)
+                        queue.add(ch)
+                    }
+                }
+                for (n in toRecycle) try { n.recycle() } catch (_: Exception) {}
+                try { root.recycle() } catch (_: Exception) {}
+
+                if (rawItems.isEmpty()) return@runOnMainSync false
+                val sorted = rawItems.sortedWith(compareBy<FeedItem> { it.top }.thenBy { it.left })
+
+                // Group items by vertical screen bounds requested:
+                // TOP: 0-30% | CENTER: 25-75% | BOTTOM: 70-100%
+                val topZoneItems = sorted.filter { it.centerPctY <= 0.30f }.toMutableList()
+                val centerZoneItems = sorted.filter { it.centerPctY in 0.25f..0.75f }.toMutableList()
+                val bottomZoneItems = sorted.filter { it.centerPctY >= 0.70f }.toMutableList()
+
+                // Slight contiguous spill check only when the exact requested TOP/BOTTOM card overlaps 30%/70% without a post break
+                if (topZoneItems.isNotEmpty()) {
+                    var prevBot = topZoneItems.maxOf { it.bottom }
+                    for (it in sorted) {
+                        if (it.centerPctY in 0.3001f..0.38f && (it.top - prevBot) <= (screenH * 0.025f)) {
+                            topZoneItems.add(it)
+                            prevBot = maxOf(prevBot, it.bottom)
+                        }
+                    }
+                }
+                if (bottomZoneItems.isNotEmpty()) {
+                    var firstTop = bottomZoneItems.minOf { it.top }
+                    for (it in sorted.asReversed()) {
+                        if (it.centerPctY in 0.62f..0.6999f && (firstTop - it.bottom) <= (screenH * 0.025f)) {
+                            bottomZoneItems.add(0, it)
+                            firstTop = minOf(firstTop, it.top)
+                        }
+                    }
+                }
+
+                // Split sorted list into distinct vertical post clusters whenever there is a card gap (>4.5% of screen height)
+                val gapThresholdPx = (screenH * 0.045f).toInt().coerceAtLeast(36)
+                val clusters = mutableListOf<MutableList<FeedItem>>()
+                for (it in sorted) {
+                    val lastCluster = clusters.lastOrNull()
+                    if (lastCluster == null) {
+                        clusters.add(mutableListOf(it))
+                    } else {
+                        val lastBot = lastCluster.maxOf { prev -> prev.bottom }
+                        if (it.top - lastBot > gapThresholdPx) {
+                            clusters.add(mutableListOf(it))
+                        } else {
+                            lastCluster.add(it)
+                        }
+                    }
+                }
+
+                val cleanTopic = topicHint.trim()
+                if (zoneHint == "topic" && cleanTopic.isNotEmpty()) {
+                    val stopTokens = setOf("wala", "wali", "wale", "post", "article", "tweet", "news", "feed", "ka", "ki", "ke")
+                    val rawTokens = cleanTopic.lowercase()
+                        .split(Regex("[\\s,._-]+"))
+                        .map { it.trim() }
+                        .filter { it.length >= 2 && it !in stopTokens }
+                    val latTokens = normalizeFeedSearchText(cleanTopic)
+                        .split(Regex("[\\s,._-]+"))
+                        .map { it.trim() }
+                        .filter { it.length >= 2 && it !in stopTokens }
+                    val keyTokens = latTokens.map { feedPhoneticKey(it) }.filter { it.length >= 2 }
+
+                    val candidates = mutableListOf<List<FeedItem>>()
+                    candidates.addAll(clusters)
+                    if (topZoneItems.isNotEmpty()) candidates.add(topZoneItems)
+                    if (centerZoneItems.isNotEmpty()) candidates.add(centerZoneItems)
+                    if (bottomZoneItems.isNotEmpty()) candidates.add(bottomZoneItems)
+
+                    var bestBlock: List<FeedItem>? = null
+                    var bestScore = 0
+                    for (block in candidates) {
+                        val blockTextRaw = joinCleanFeedItems(block, maxChars).lowercase()
+                        val blockTextLat = normalizeFeedSearchText(blockTextRaw)
+                        val blockWords = blockTextLat.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+                        val blockKeys = blockWords.map { feedPhoneticKey(it) }.toSet()
+
+                        var score = 0
+                        if (blockTextRaw.contains(cleanTopic.lowercase())) score += 12
+                        val latPhrase = latTokens.joinToString(" ")
+                        if (latPhrase.length >= 2 && blockTextLat.contains(latPhrase)) score += 10
+                        for (tk in rawTokens) {
+                            if (blockTextRaw.contains(tk)) score += 5
+                        }
+                        for (tk in latTokens) {
+                            if (blockTextLat.contains(tk)) score += 4
+                        }
+                        for (kt in keyTokens) {
+                            if (kt in blockKeys || blockKeys.any { bk -> bk.contains(kt) }) score += 3
+                        }
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestBlock = block
+                        }
+                    }
+
+                    resultText = if (bestBlock != null && bestScore > 0) {
+                        joinCleanFeedItems(bestBlock, maxChars)
+                    } else {
+                        "__TOPIC_NOT_FOUND__"
+                    }
+                    return@runOnMainSync resultText.isNotEmpty()
+                }
+
+                if (zoneHint == "top") {
+                    val chosenTop = if (topZoneItems.isNotEmpty()) topZoneItems else sorted.filter { it.centerPctY <= 0.42f }
+                    resultText = joinCleanFeedItems(chosenTop, maxChars)
+                    return@runOnMainSync resultText.isNotEmpty()
+                }
+
+                if (zoneHint == "bottom") {
+                    val chosenBottom = if (bottomZoneItems.isNotEmpty()) bottomZoneItems else sorted.filter { it.centerPctY >= 0.58f }
+                    resultText = joinCleanFeedItems(chosenBottom, maxChars)
+                    return@runOnMainSync resultText.isNotEmpty()
+                }
+
+                // Default CENTER zone (25-75%): read ONLY primary centered post, never blending top/bottom edge posts
+                val isSingleArticleBrowser = fgPkg.contains("chrome") || fgPkg.contains("browser") ||
+                    fgPkg.contains("firefox") || fgPkg.contains("opera") || fgPkg.contains("edge")
+                if (isSingleArticleBrowser && clusters.size <= 2) {
+                    val articleBody = sorted.filter { it.centerPctY in 0.10f..0.92f }
+                    resultText = joinCleanFeedItems(if (articleBody.isNotEmpty()) articleBody else sorted, maxChars)
+                    return@runOnMainSync resultText.isNotEmpty()
+                }
+
+                val centerSubClusters = mutableListOf<MutableList<FeedItem>>()
+                for (it in centerZoneItems) {
+                    // Reject tiny peeking edge fragments touching the very edge of screen
+                    if ((it.top < screenH * 0.07f && it.bottom < screenH * 0.24f) ||
+                        (it.bottom > screenH * 0.93f && it.top > screenH * 0.76f)
+                    ) continue
+                    val prev = centerSubClusters.lastOrNull()
+                    if (prev == null) {
+                        centerSubClusters.add(mutableListOf(it))
+                    } else {
+                        val lastBot = prev.maxOf { p -> p.bottom }
+                        if (it.top - lastBot > (screenH * 0.055f)) {
+                            centerSubClusters.add(mutableListOf(it))
+                        } else {
+                            prev.add(it)
+                        }
+                    }
+                }
+
+                val bestCenterCluster = centerSubClusters.maxByOrNull { blk ->
+                    val lenScore = blk.sumOf { it.text.length }.coerceAtMost(420)
+                    val avgPct = blk.map { it.centerPctY }.average().toFloat()
+                    val distFromCenter = kotlin.math.abs(avgPct - 0.50f)
+                    val centerBonus = ((0.30f - distFromCenter).coerceAtLeast(0f) * 600f).toInt()
+                    lenScore + centerBonus
+                }
+                val centerJoined = bestCenterCluster?.let { joinCleanFeedItems(it, maxChars) }.orEmpty()
+                resultText = if (centerJoined.length >= 20) {
+                    centerJoined
+                } else {
+                    val widerCenter = sorted.filter { it.centerPctY in 0.15f..0.85f }
+                    val widerJoined = joinCleanFeedItems(widerCenter, maxChars)
+                    if (widerJoined.length >= 20) widerJoined else joinCleanFeedItems(sorted, maxChars)
+                }
+                resultText.isNotEmpty()
+            }
+            return resultText
+        }
+
         /**
          * Attempts to locate and tap a Reply / Comment composer button without ever clicking Send.
          * Returns Pair(readyToType, friendlyMessageIfBlocked).
@@ -1284,7 +1593,7 @@ class HinataAccessibilityService : AccessibilityService() {
             if (hasSensitivePasswordOrPaymentUi()) {
                 return false to "Safety rule: Banking, UPI ya OTP screen par reply nahi karti."
             }
-            val svc = instance ?: return false to "Accessibility service band hai — Settings mein Hinata AI ON karein."
+            val svc = instance ?: return false to "Accessibility service band hai — Settings mein Lucy Accessibility ON karein."
             val composerHintRx = Regex(
                 "(?:reply|comment|write\\s+a\\s+comment|add\\s+a\\s+comment|post\\s+your\\s+reply|add\\s+comment|reply\\s+all|जवाब|कमेंट)",
                 RegexOption.IGNORE_CASE
@@ -1900,7 +2209,7 @@ class HinataAccessibilityService : AccessibilityService() {
                 if (nm != null) {
                     val chId = "hinata_acc_rebind"
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val ch = NotificationChannel(chId, "Hinata Accessibility Status", NotificationManager.IMPORTANCE_DEFAULT)
+                        val ch = NotificationChannel(chId, "Lucy Accessibility Status", NotificationManager.IMPORTANCE_DEFAULT)
                         nm.createNotificationChannel(ch)
                     }
                     val accIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1918,7 +2227,7 @@ class HinataAccessibilityService : AccessibilityService() {
                     }
                     val n = nb
                         .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                        .setContentTitle("Hinata Accessibility Reconnect Needed")
+                        .setContentTitle("Lucy Accessibility Reconnect Needed")
                         .setContentText("Android ne service disconnect ki — Settings mein OFF karke fir ON karein.")
                         .setContentIntent(pi)
                         .setAutoCancel(true)

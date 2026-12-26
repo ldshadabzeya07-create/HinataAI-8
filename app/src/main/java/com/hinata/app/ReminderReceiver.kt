@@ -44,8 +44,8 @@ class ReminderReceiver : BroadcastReceiver() {
         // 2. High-priority heads-up notification with sound
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "Hinata Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Hinata AI built-in reminder alerts"
+            val ch = NotificationChannel(CHANNEL_ID, "Lucy Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Lucy built-in reminder alerts"
                 enableVibration(true)
                 setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), null)
             }
@@ -70,8 +70,8 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         val notif = builder
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("⏰ Hinata Reminder — Time ho gaya!")
-            .setContentText("Sir, abhi: $title")
+            .setContentTitle("⏰ Lucy Reminder — Time ho gaya!")
+            .setContentText("Abhi ka kaam: $title")
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)

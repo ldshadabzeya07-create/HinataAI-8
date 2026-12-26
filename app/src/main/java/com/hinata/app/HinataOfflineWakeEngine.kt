@@ -181,7 +181,7 @@ class HinataOfflineWakeEngine(
         }
 
         private fun buildPhoneticVariants(wakeName: String): List<String> {
-            val raw = wakeName.trim().lowercase().replace(WHITESPACE_RX, " ").ifEmpty { "hinata" }
+            val raw = wakeName.trim().lowercase().replace(WHITESPACE_RX, " ").ifEmpty { "lucy" }
             val core = raw.replace(PREFIX_WAKE_RX, "").trim().ifEmpty { raw }
             val latinCore = devanagariToLatin(core).replace(WHITESPACE_RX, " ").trim()
             val compactNorm = NON_ALNUM_RX.replace(latinCore, "")
@@ -191,7 +191,11 @@ class HinataOfflineWakeEngine(
                 compactNorm == "hinata" || core == "हिनाता" -> list.addAll(DEFAULT_HINATA_VARIANTS)
                 compactNorm == "ld" || latinCore == "l d" || core in listOf("एलडी", "एल्डी", "एल डी", "एल दी") -> list.addAll(LD_VARIANTS)
                 compactNorm == "jarvis" || core in listOf("जार्विस", "जर्विस") -> list.addAll(JARVIS_VARIANTS)
-                compactNorm == "lucy" || core in listOf("लूसी", "लुसी") -> list.addAll(LUCY_VARIANTS)
+                compactNorm == "lucy" || compactNorm == "lusi" || compactNorm == "luci" || core in listOf("लूसी", "लुसी", "ल्यूसी") -> {
+                    list.addAll(LUCY_VARIANTS)
+                    // Also recognize "Hinata" if spoken out of habit after rebrand to Lucy
+                    list.addAll(DEFAULT_HINATA_VARIANTS)
+                }
                 compactNorm == "mary" || core in listOf("मैरी", "मेरी") -> list.addAll(MARY_VARIANTS)
             }
 

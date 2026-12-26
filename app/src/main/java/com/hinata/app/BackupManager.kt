@@ -80,7 +80,7 @@ object BackupManager {
         }
 
         return JSONObject().apply {
-            put("app", "Hinata AI")
+            put("app", "Lucy")
             put("schemaVersion", BACKUP_SCHEMA_VERSION)
             put("appVersion", "60.0")
             put("exportedAt", System.currentTimeMillis())
@@ -99,7 +99,7 @@ object BackupManager {
             if (!hasValidSection) {
                 return JSONObject().apply {
                     put("ok", false)
-                    put("error", "Valid Hinata backup sections nahi mile.")
+                    put("error", "Valid Lucy / Hinata backup sections nahi mile.")
                 }
             }
 

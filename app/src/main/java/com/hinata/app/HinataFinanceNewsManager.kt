@@ -43,6 +43,47 @@ object HinataFinanceNewsManager {
 
     private data class FeedSpec(val url: String, val defaultSource: String, val region: String)
 
+    private val BRIEF_TRENDING_FEEDS = listOf(
+        FeedSpec(
+            url = "https://news.google.com/rss/search?q=India+RBI+OR+SEBI+OR+%22government+ban%22+OR+%22new+rule%22+finance+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+            defaultSource = "India Policy",
+            region = "India"
+        ),
+        FeedSpec(
+            url = "https://news.google.com/rss/search?q=Sensex+Nifty+gold+silver+rupee+market+big+move+India+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+            defaultSource = "India Markets",
+            region = "India"
+        ),
+        FeedSpec(
+            url = "https://news.google.com/rss/search?q=India+UPI+banking+tax+scheme+business+trending+news+when:2d&hl=en-IN&gl=IN&ceid=IN:en",
+            defaultSource = "India Finance",
+            region = "India"
+        )
+    )
+
+    private val CREDIBLE_INDIA_OUTLETS = listOf(
+        "economic times", "economictimes", "mint", "livemint", "moneycontrol",
+        "business standard", "rbi", "pib", "financial express", "cnbc tv18",
+        "reuters", "pti", "the hindu business", "ndtv profit", "bloomberg"
+    )
+
+    private val INDIA_FINANCE_RISK_RX = Regex(
+        "(loan|emi|credit\\s*card|cibil|mudra|pm\\s*mudra|kcc|kisan\\s*credit|pmegp|npa|foreclosure|prepayment|collateral|secured|unsecured|restructuring|moratorium|bima|insurance|term\\s*plan|lic|subsidy|invest|investing|mutual\\s*fund|sip|karz|udhaar|byaj|kist|किस्त|लोन|कर्ज|ब्याज|मुद्रा|क्रेडिट\\s*कार्ड|सिबिल|बीमा|निवेश)",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isLoanOrFinanceRiskQuery(query: String): Boolean {
+        val q = query.trim()
+        return q.length >= 4 && INDIA_FINANCE_RISK_RX.containsMatchIn(q)
+    }
+
+    const val INDIA_FINANCE_ANALYST_DIRECTIVE =
+        "INDIA FINANCE ANALYST DIRECTIVE (strictly English digits 0-9, direct, zero filler): " +
+        "When explaining any loan, government scheme (PM Mudra Yojana, KCC, PMEGP), EMI, credit card, insurance, or investment: " +
+        "1) Fayda & Hidden Costs: State real benefit, realistic interest rate range, processing fee, and foreclosure/prepayment charges. " +
+        "2) Asli Risk (Agar EMI miss hui to kya hoga?): Explain late fees, CIBIL score crash, 90-day NPA rule, Secured (collateral risk) vs Unsecured difference, RBI Fair Practice Code borrower rights, and practical legal steps if repayment gets tough (talking to the bank early for restructuring instead of ignoring notices). " +
+        "3) Kab lein vs Kab rukein: Give one clear practical rule on when taking it makes sense vs when waiting is smarter."
+
     private val FEEDS = listOf(
         FeedSpec(
             url = "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-IN&gl=IN&ceid=IN:en",
@@ -115,6 +156,109 @@ object HinataFinanceNewsManager {
             return collected.take(10)
         }
         return getCachedHeadlines(appCtx, allowStale = true)
+    }
+
+    private fun parseRssAgeHours(pubDateRaw: String): Long? {
+        val s = pubDateRaw.trim()
+        if (s.isEmpty()) return null
+        val patterns = listOf(
+            "EEE, dd MMM yyyy HH:mm:ss Z",
+            "EEE, d MMM yyyy HH:mm:ss Z",
+            "dd MMM yyyy HH:mm:ss Z",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pat in patterns) {
+            try {
+                val sdf = java.text.SimpleDateFormat(pat, Locale.ENGLISH)
+                val dt = sdf.parse(s) ?: continue
+                val diffMs = System.currentTimeMillis() - dt.time
+                if (diffMs >= 0L) return diffMs / (3600L * 1000L)
+                return 0L
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun isDuplicateHeadlineTitle(candidateTitle: String, existingNorms: List<String>, existingTokenSets: List<Set<String>>): Boolean {
+        val norm = candidateTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "").take(44)
+        if (norm.length < 8) return true
+        if (existingNorms.any { it == norm }) return true
+        val tokens = candidateTitle.lowercase(Locale.ROOT)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 }
+            .toSet()
+        if (tokens.size >= 3) {
+            for (prev in existingTokenSets) {
+                val inter = tokens.count { it in prev }
+                val union = tokens.size + prev.size - inter
+                if (union > 0 && (inter.toDouble() / union.toDouble()) >= 0.55) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun fetchHighImpactBriefCandidatesBlocking(context: Context, maxWallMs: Long = 8500L): List<FinanceHeadline> {
+        val appCtx = context.applicationContext
+        val rawCandidates = mutableListOf<FinanceHeadline>()
+        val started = SystemClock.elapsedRealtime()
+
+        for (feed in BRIEF_TRENDING_FEEDS) {
+            val rem = (maxWallMs - (SystemClock.elapsedRealtime() - started)).toInt()
+            if (rem < 900) break
+            val perTimeout = rem.coerceIn(1200, 4000)
+            val xml = downloadFeedXml(appCtx, feed.url, connectTimeoutMs = perTimeout, readTimeoutMs = perTimeout)
+            if (xml.isBlank()) continue
+            val parsed = parseRssXml(xml, feed.defaultSource, feed.region, maxItems = 8)
+            for (item in parsed) {
+                val ageHours = parseRssAgeHours(item.pubDate)
+                if (ageHours == null || ageHours <= 48L) {
+                    rawCandidates.add(item)
+                }
+            }
+        }
+
+        if (rawCandidates.size < 6) {
+            for (feed in FEEDS.take(3)) {
+                val rem = (maxWallMs - (SystemClock.elapsedRealtime() - started)).toInt()
+                if (rem < 900) break
+                val xml = downloadFeedXml(appCtx, feed.url, connectTimeoutMs = 3000, readTimeoutMs = 3500)
+                if (xml.isBlank()) continue
+                val parsed = parseRssXml(xml, feed.defaultSource, feed.region, maxItems = 5)
+                for (item in parsed) {
+                    val ageHours = parseRssAgeHours(item.pubDate)
+                    if (ageHours == null || ageHours <= 48L) {
+                        rawCandidates.add(item)
+                    }
+                }
+            }
+        }
+
+        // Prioritize credible Indian financial outlets and high-impact policy/market terms
+        val prioritized = rawCandidates.sortedByDescending { item ->
+            val srcLow = item.source.lowercase(Locale.ROOT)
+            val titleLow = item.title.lowercase(Locale.ROOT)
+            var score = 0
+            if (CREDIBLE_INDIA_OUTLETS.any { srcLow.contains(it) || titleLow.contains(it) }) score += 10
+            if (Regex("(rbi|sebi|ban|rule|circular|sensex|nifty|gold|silver|rupee|upi|tax|budget|gst|repo|inflation|tariff|govt|scheme)", RegexOption.IGNORE_CASE).containsMatchIn(titleLow)) score += 6
+            val age = parseRssAgeHours(item.pubDate)
+            if (age != null && age <= 24L) score += 4
+            score
+        }
+
+        val uniqueList = mutableListOf<FinanceHeadline>()
+        val seenNorms = mutableListOf<String>()
+        val seenTokenSets = mutableListOf<Set<String>>()
+        for (item in prioritized) {
+            if (!isDuplicateHeadlineTitle(item.title, seenNorms, seenTokenSets)) {
+                uniqueList.add(item)
+                seenNorms.add(item.title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "").take(44))
+                seenTokenSets.add(item.title.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet())
+                if (uniqueList.size >= 12) break
+            }
+        }
+        return uniqueList
     }
 
     private val PUBLIC_NEWS_CUE_RX = Regex(
@@ -240,14 +384,22 @@ object HinataFinanceNewsManager {
 
     fun buildDailyBriefBlocking(context: Context, forceRefresh: Boolean = true, aiBudgetMs: Long = 12000L): String {
         val appCtx = context.applicationContext
-        val headlines = fetchHeadlinesBlocking(appCtx, forceRefresh = forceRefresh).take(8)
-        if (headlines.isEmpty()) {
-            return "Abhi live finance headlines fetch nahi ho sakin (internet ya feed check karein). Offline finance concepts ke liye poochhein!"
+        val headlines = if (forceRefresh) {
+            fetchHighImpactBriefCandidatesBlocking(appCtx).ifEmpty {
+                fetchHeadlinesBlocking(appCtx, forceRefresh = true).take(12)
+            }
+        } else {
+            val cached = getCachedHeadlines(appCtx, allowStale = false)
+            if (cached.size >= 6) cached.take(12) else fetchHighImpactBriefCandidatesBlocking(appCtx)
         }
+        if (headlines.isEmpty()) {
+            return "Abhi live India finance headlines fetch nahi ho sakin (internet ya feed check karein). Offline finance concepts ya loan risk analysis ke liye poochhein!"
+        }
+        saveCachedHeadlines(appCtx, headlines.take(12))
 
         val rawList = StringBuilder()
-        headlines.forEachIndexed { idx, h ->
-            rawList.append("${idx + 1}. (${h.region} • ${h.source}${if (h.pubDate.isNotEmpty()) " • ${h.pubDate.take(16)}" else ""}) ${h.title}\n")
+        headlines.take(12).forEachIndexed { idx, h ->
+            rawList.append("${idx + 1}. (${h.source}${if (h.pubDate.isNotEmpty()) " • ${h.pubDate.take(16)}" else ""}) ${h.title}\n")
         }
 
         val apiKey = appCtx.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -255,14 +407,15 @@ object HinataFinanceNewsManager {
 
         var summary = ""
         if (apiKey.isNotEmpty()) {
-            val prompt = "You are Hinata AI, India & Global Personal Finance Brief specialist. " +
-                "Summarize ONLY the factual headlines listed below into a crisp 5-point morning finance briefing in clear, natural conversational Roman Hinglish (easy Hindi-English in Latin script).\n" +
-                "Cover whichever themes appear in the headlines (Market Mood, Gold/Rupee, RBI/Banking, Business/Tech, Personal Finance/Tax).\n" +
-                "STRICT RULES:\n" +
-                "- Output numbered 1 to 5 points (max 1-2 short sentences each, mention the source naturally inside the sentence like 'Economic Times ke mutabik...' without parentheses).\n" +
-                "- Strictly rely on the provided headlines; NEVER fabricate stock levels, exact NIFTY/Sensex points, or prices not present below.\n" +
-                "- Add 1 short educational takeaway line at the end (no guaranteed returns or stock tips).\n\n" +
-                "Headlines:\n$rawList"
+            val prompt = "You are Lucy, an India Finance & Policy Risk Analyst. " +
+                "From the ${headlines.take(12).size} fresh India headlines below, pick ONLY the TOP 3 to 4 truly HIGH-IMPACT trending stories (major Sensex/Nifty/Gold/Silver/Rupee moves, upcoming RBI/SEBI/government bans or rule changes, or big UPI/tax/scheme policy shifts). Skip minor fluff.\n" +
+                "Output cleanly in natural Hindi/Hinglish (Roman script) using strictly English digits (0-9) ONLY:\n" +
+                "For each selected story (numbered 1 to 3/4), output:\n" +
+                "- Headline + source name\n" +
+                "- Kya hua: 1 crisp factual sentence.\n" +
+                "- Asar & Risk: 1 to 2 clear lines explaining real impact on market, government policy, or common people (clear enough to share publicly).\n" +
+                "STRICT RULES: Rely ONLY on the facts below; NEVER invent NIFTY/Sensex points, rupee prices, or stats not given. ZERO filler intro ('Ji sir...' etc.).\n\n" +
+                "Fresh India Headlines:\n$rawList"
 
             val contents = JSONArray().put(
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
@@ -276,17 +429,17 @@ object HinataFinanceNewsManager {
                 overallBudgetMs = aiBudgetMs
             )
             if (aiRes.ok && aiRes.text.isNotBlank()) {
-                summary = aiRes.text.trim()
+                summary = CommandParser.normalizeDigitsToEnglish(aiRes.text.trim())
             }
         }
 
         if (summary.isEmpty()) {
-            val fb = StringBuilder("Aaj ki Top 5 Finance Headlines:\n")
-            headlines.take(5).forEachIndexed { i, h ->
+            val fb = StringBuilder("Aaj ki Top Trending India Finance Updates:\n")
+            headlines.take(4).forEachIndexed { i, h ->
                 val dateNote = if (h.pubDate.isNotEmpty()) " • ${h.pubDate.take(16)}" else ""
                 fb.append("${i + 1}. ${h.title} (${h.source}$dateNote)\n")
             }
-            summary = fb.toString().trim()
+            summary = CommandParser.normalizeDigitsToEnglish(fb.toString().trim())
         }
 
         val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -338,7 +491,7 @@ object HinataFinanceNewsManager {
             val activeConn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "HinataAI/54.0 (Android)")
+                setRequestProperty("User-Agent", "LucyApp/60.1 (Android)")
                 setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml")
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs

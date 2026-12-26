@@ -73,7 +73,7 @@ class HinataAudioService : Service() {
 
     private fun promoteForeground(title: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "Hinata Music Playback", NotificationManager.IMPORTANCE_LOW).apply {
+            val ch = NotificationChannel(CHANNEL_ID, "Lucy Music Playback", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
@@ -103,7 +103,7 @@ class HinataAudioService : Service() {
         val notif = builder
             .setSmallIcon(R.drawable.hinata_app_icon)
             .setContentTitle("Playing: $title")
-            .setContentText("Hinata Local Music")
+            .setContentText("Lucy Local Music")
             .setContentIntent(openPi)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Stop", stopPi).build())
             .setOngoing(true)

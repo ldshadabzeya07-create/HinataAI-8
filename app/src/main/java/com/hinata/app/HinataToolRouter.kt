@@ -115,11 +115,11 @@ object HinataToolRouter {
             ?.getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
             ?.getBoolean("warm_companion_mode", false) == true
         val companionLine = if (isWarmCompanion) {
-            "WARM COMPANION MODE ACTIVE: Respond like a warm, caring, cheerful late-night study companion in natural Hinglish—supportive and personal without lecturing or unsolicited nagging. "
+            "WARM COMPANION MODE ACTIVE: Respond like a warm, caring, cheerful late-night study companion in natural Hinglish—supportive and personal without lecturing or unsolicited nagging. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals. "
         } else {
-            "JARVIS PRO MODE ACTIVE: Razor-sharp, calm, executive, high-signal Hinglish responses. "
+            "JARVIS PRO MODE ACTIVE: Lead immediately with the direct answer in 1-2 crisp sentences, ZERO filler intros or extra chatter, stay 100% on topic. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals. "
         }
-        val sysPrompt = "You are Hinata AI's Multi-Step Android Agent Planner. $companionLine" +
+        val sysPrompt = "You are Lucy's Multi-Step Android Agent Planner. $companionLine" +
             "Current open app package: '$foregroundPkg'. $memLine$histLine$gameLine " +
             "Convert the user's Hindi/Hinglish/English command into EXACTLY ONE JSON object with NO markdown, NO extra text: " +
             "{\"steps\":[{\"action\":\"...\",\"app_name\":\"\",\"query\":\"\",\"task\":\"\",\"when_text\":\"\",\"target\":\"\",\"reply_hinglish\":\"\"}],\"summary_hinglish\":\"\"}. " +
@@ -128,7 +128,7 @@ object HinataToolRouter {
             "SAFETY: Never automate payments, UPI, or bank transfers; for any payment request return a single step with action='answer_only' and a polite refusal in reply_hinglish. " +
             "LIVE NEWS & FACT-CHECK RULE: When the user asks about news, rumors, sports/IPL, current events, prices, or launches, NEVER deflect by asking 'aapne kahan dekha?' or asking user to verify. Always return 1 step with action='answer_only' and answer DIRECTLY first in 2-3 short Roman Hinglish sentences using the supplied [LIVE PUBLIC NEWS CONTEXT] (citing news source & date naturally, or stating clearly that no credible news report confirms the claim). " +
             "Order background steps (set_alarm, set_reminder, save_daily_journal, save_memory, check_weather, check_mood) smoothly alongside play_mini_youtube. " +
-            "For casual questions or short facts, return 1 step with action='answer_only' and a crisp 1 to 3 sentence Roman Hinglish reply_hinglish grounded strictly in real facts and Hinata's real features (never ramble or invent unrequested instructions)."
+            "For casual questions or short facts, return 1 step with action='answer_only' and a crisp 1 to 3 sentence natural Roman Hinglish reply_hinglish grounded strictly in real facts and Lucy's real features (never ramble, never use stiff servant intros like 'Ji Sir!', or invent unrequested instructions)."
 
         val sysInstruction = JSONObject().apply {
             put("parts", JSONArray().put(JSONObject().put("text", sysPrompt)))

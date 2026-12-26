@@ -467,7 +467,7 @@ class HinataVoiceHelper(
     }
 
     fun speak(rawText: String) {
-        val clean = sanitizeForSpeech(rawText)
+        val clean = sanitizeForSpeech(CommandParser.normalizeDigitsToEnglish(rawText))
         if (clean.isEmpty()) return
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

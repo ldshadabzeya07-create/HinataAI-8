@@ -77,7 +77,7 @@ class HinataNotificationListener : NotificationListenerService() {
         fun readLatestMessages(context: Context): Pair<Boolean, String> {
             if (!isListenerEnabled(context)) {
                 openNotificationListenerSettings(context)
-                return false to "Notification Access ON nahi hai — Settings mein Hinata AI ko allow karein."
+                return false to "Notification Access ON nahi hai — Settings mein Lucy ko allow karein."
             }
             requestRebindIfNeeded(context)
             activeInstance?.refreshFromActiveNotifications()
@@ -96,7 +96,7 @@ class HinataNotificationListener : NotificationListenerService() {
         fun replyToLatest(context: Context, replyText: String): Pair<Boolean, String> {
             if (!isListenerEnabled(context)) {
                 openNotificationListenerSettings(context)
-                return false to "Reply bhejne ke liye Notification Access Settings mein Hinata AI ON karein."
+                return false to "Reply bhejne ke liye Notification Access Settings mein Lucy ON karein."
             }
             val cleanReply = replyText.trim()
             if (cleanReply.isEmpty()) {

@@ -55,7 +55,7 @@ class ExamCoachReceiver : BroadcastReceiver() {
         val contentTxt = if (remCount > 0) {
             "$remCount questions ready for revision • Mastered: ${subj.masteredCount}/${subj.totalCount}"
         } else {
-            "Aaj ka ${subj.name} revision time ho gaya Sir!"
+            "Aaj ka ${subj.name} revision time ho gaya!"
         }
 
         val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return

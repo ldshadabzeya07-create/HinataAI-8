@@ -64,10 +64,10 @@ class FinanceBriefReceiver : BroadcastReceiver() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Hinata Daily Finance Brief",
+                "Lucy Daily Finance Brief",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Daily morning India & Global finance and markets briefing"
+                description = "Daily morning high-impact India finance and trending alerts"
             }
             nm.createNotificationChannel(ch)
         }
@@ -85,11 +85,11 @@ class FinanceBriefReceiver : BroadcastReceiver() {
         )
 
         val previewLine = briefText.lineSequence().firstOrNull { it.isNotBlank() }?.take(120)
-            ?: "Tap karke aaj ki top 5 India & Global finance news sunein."
+            ?: "Tap karke aaj ki top high-impact India finance news sunein."
 
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.hinata_app_icon)
-            .setContentTitle("Hinata Daily Finance Brief")
+            .setContentTitle("Lucy Daily Finance Brief")
             .setContentText(previewLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(briefText.take(1200)))
             .setAutoCancel(true)

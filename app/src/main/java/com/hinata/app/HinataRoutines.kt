@@ -389,9 +389,9 @@ object HinataRoutines {
         val popup = "Focus Mode ON — music aur mini player band$timerPart"
         val speak = if (timerSeconds > 0) {
             val label = if (timerSeconds >= 60) "${(timerSeconds / 60).coerceAtLeast(1)} minute" else "$timerSeconds second"
-            "Focus mode chalu hai Sir! Music band kar diya hai aur $label ka study timer set ho gaya hai. Best of luck!"
+            "Focus mode chalu hai! Music band kar diya hai aur $label ka study timer set ho gaya hai. Best of luck!"
         } else {
-            "Focus mode chalu hai Sir! Music aur mini player band kar diya hai — aaram se padhai shuru karein."
+            "Focus mode chalu hai! Music aur mini player band kar diya hai — aaram se padhai shuru karein."
         }
 
         return RoutineOutcome(

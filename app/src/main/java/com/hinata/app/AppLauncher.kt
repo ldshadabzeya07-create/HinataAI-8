@@ -13,7 +13,7 @@ data class LaunchOutcome(
     val ok: Boolean,
     val packageName: String = "",
     val label: String = "",
-    val popupTitle: String = "Hinata AI",
+    val popupTitle: String = "Lucy",
     val popupText: String = "",
     val speakText: String = ""
 )
@@ -195,7 +195,7 @@ object AppLauncher {
                         packageName = pkg,
                         label = "Notes",
                         popupText = "Notes app khol rahi hoon.",
-                        speakText = "Ji Sir! Notes app khol diya hai."
+                        speakText = "Notes app khol diya hai."
                     )
                 }
             } catch (_: Exception) {}
@@ -218,7 +218,7 @@ object AppLauncher {
                         packageName = pkg,
                         label = label,
                         popupText = "$label khol rahi hoon.",
-                        speakText = "Ji Sir! Notes app khol diya hai."
+                        speakText = "Notes app khol diya hai."
                     )
                 }
             }
@@ -226,7 +226,7 @@ object AppLauncher {
         return LaunchOutcome(
             ok = false,
             popupText = "Notes app nahi mila.",
-            speakText = "Sir, phone par Notes app nahi mila."
+            speakText = "Phone par Notes app nahi mila."
         )
     }
 
@@ -236,7 +236,7 @@ object AppLauncher {
         }
         try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Hinata Note", noteText))
+            cm.setPrimaryClip(ClipData.newPlainText("Lucy Note", noteText))
         } catch (_: Exception) {}
 
         var opened = false
@@ -271,14 +271,14 @@ object AppLauncher {
                 ok = true,
                 packageName = "com.google.android.keep",
                 label = "Notes",
-                popupTitle = "Hinata Notes",
+                popupTitle = "Lucy Notes",
                 popupText = "Note taiyaar hai — bas Save dabayein.",
-                speakText = "Ji Sir! Note mein text daal diya hai, bas Save daba dijiye."
+                speakText = "Note mein text daal diya hai, bas Save daba do."
             )
         } else {
             LaunchOutcome(
                 ok = false,
-                popupTitle = "Hinata Notes",
+                popupTitle = "Lucy Notes",
                 popupText = "Note clipboard mein copy ho gaya hai."
             )
         }
@@ -296,9 +296,9 @@ object AppLauncher {
                 ok = true,
                 packageName = "com.google.android.apps.photos",
                 label = "Google Photos",
-                popupTitle = "Hinata Photos",
+                popupTitle = "Lucy Photos",
                 popupText = "Google Photos mein '$qUse' search kiya.",
-                speakText = "Ji Sir! Google Photos mein $qUse dhoond rahi hoon."
+                speakText = "Google Photos mein $qUse dhoond rahi hoon."
             )
         } catch (_: Exception) {
             try {
@@ -312,14 +312,14 @@ object AppLauncher {
                         ok = true,
                         packageName = "com.google.android.apps.photos",
                         label = "Gallery",
-                        popupTitle = "Hinata Photos",
+                        popupTitle = "Lucy Photos",
                         popupText = "Gallery khol rahi hoon (search karein).",
-                        speakText = "Ji Sir! Gallery khol di hai."
+                        speakText = "Gallery khol di hai."
                     )
                 }
             } catch (_: Exception) {}
         }
-        return LaunchOutcome(ok = false, popupTitle = "Hinata Photos", popupText = "Photos app nahi khula.")
+        return LaunchOutcome(ok = false, popupTitle = "Lucy Photos", popupText = "Photos app nahi khula.")
     }
 
     fun openYouTube(context: Context, query: String): LaunchOutcome {
@@ -385,7 +385,7 @@ object AppLauncher {
                     packageName = pkg,
                     label = label,
                     popupText = "$label ka Cart khol rahi hoon.",
-                    speakText = "Ji Sir! $label app ka cart khol rahi hoon."
+                    speakText = "$label app ka cart khol rahi hoon."
                 )
             } catch (_: Exception) {}
         }
@@ -399,7 +399,7 @@ object AppLauncher {
                     packageName = pkg,
                     label = label,
                     popupText = "$label app khol diya — Cart check karein.",
-                    speakText = "Ji Sir! $label app khol diya hai, upar Cart par tap karein."
+                    speakText = "$label app khol diya hai, upar Cart par tap karein."
                 )
             }
         } catch (_: Exception) {}
@@ -487,9 +487,9 @@ object AppLauncher {
         if (isPaymentOrBankingPackage(pkg) || isPaymentOrBankingPackage(displayName)) {
             return LaunchOutcome(
                 ok = false,
-                popupTitle = "Hinata Safety",
+                popupTitle = "Lucy Safety",
                 popupText = "Safety rule: Payment aur banking apps sirf aap khud open karein.",
-                speakText = "Maaf kijiye Sir, safety ke liye payment aur banking apps main open nahi karti."
+                speakText = "Safety ke liye payment aur banking apps main open nahi karti."
             )
         }
         return try {
@@ -652,9 +652,9 @@ object AppLauncher {
         if (isPaymentOrBankingPackage(needle) || isPaymentOrBankingPackage(latinNeedle)) {
             return LaunchOutcome(
                 ok = false,
-                popupTitle = "Hinata Safety",
+                popupTitle = "Lucy Safety",
                 popupText = "Safety rule: Payment aur banking apps sirf aap khud open karein.",
-                speakText = "Maaf kijiye Sir, safety ke liye payment aur banking apps main open nahi karti."
+                speakText = "Safety ke liye payment aur banking apps main open nahi karti."
             )
         }
 
@@ -749,10 +749,10 @@ object AppLauncher {
                 label = label,
                 popupTitle = "📞 Call Ready",
                 popupText = "Dialer: $label ($number)",
-                speakText = "Ji Sir! $label ka number dialer mein laga diya hai."
+                speakText = "$label ka number dialer mein laga diya hai."
             )
         } catch (_: Exception) {
-            LaunchOutcome(ok = false, popupTitle = "Hinata Dialer", popupText = "Dialer open nahi hua.")
+            LaunchOutcome(ok = false, popupTitle = "Lucy Dialer", popupText = "Dialer open nahi hua.")
         }
     }
 
@@ -763,7 +763,7 @@ object AppLauncher {
             val i = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                 putExtra(AlarmClock.EXTRA_HOUR, h)
                 putExtra(AlarmClock.EXTRA_MINUTES, m)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Hinata Alarm")
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Lucy Alarm")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -781,7 +781,7 @@ object AppLauncher {
         return try {
             val i = Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, seconds.coerceAtLeast(1))
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Hinata Timer")
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Lucy Timer")
                 putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -818,9 +818,9 @@ object AppLauncher {
                 LaunchOutcome(ok = false, popupText = "Storage settings nahi khul saki.")
             }
             "app_info" -> {
-                val pkg = if (cleanArg.isNotEmpty() && !cleanArg.equals("hinata", ignoreCase = true) && !cleanArg.equals("current", ignoreCase = true)) {
+                val pkg = if (cleanArg.isNotEmpty() && !cleanArg.equals("lucy", ignoreCase = true) && !cleanArg.equals("hinata", ignoreCase = true) && !cleanArg.equals("current", ignoreCase = true)) {
                     if (isPaymentOrBankingPackage(cleanArg)) {
-                        return LaunchOutcome(ok = false, popupTitle = "Hinata Safety", popupText = "Safety rule: Payment app settings khud kholein.", speakText = "Safety rule: Payment app settings aap khud kholein.")
+                        return LaunchOutcome(ok = false, popupTitle = "Lucy Safety", popupText = "Safety rule: Payment app settings khud kholein.", speakText = "Safety rule: Payment app settings aap khud kholein.")
                     }
                     findBestLaunchablePackage(context, cleanArg)?.first ?: context.packageName
                 } else {

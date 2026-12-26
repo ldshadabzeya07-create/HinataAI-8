@@ -126,7 +126,7 @@ class BubbleService : Service() {
                     } else {
                         val inGameNow = CommandParser.isGamePackage(HinataAccessibilityService.getCurrentForegroundPackage())
                         if (!inGameNow && !HinataTaskNotifier.isAnyHinataScreenActive()) {
-                            showPopup("Hinata AI", "Kuch sunai nahi diya, fir bolein.", autoHide = true, hideDelayMs = 2400L)
+                            showPopup("Lucy", "Kuch sunai nahi diya, fir bolein.", autoHide = true, hideDelayMs = 2400L)
                         } else {
                             removePopup(stopAudio = false)
                         }
@@ -389,7 +389,7 @@ class BubbleService : Service() {
     }
 
     private fun appendBubbleTurn(role: String, rawText: String) {
-        val clean = rawText.replace(Regex("\\s+"), " ").trim().take(260)
+        val clean = CommandParser.normalizeDigitsToEnglish(rawText).replace(Regex("\\s+"), " ").trim().take(260)
         if (clean.isEmpty()) return
         val now = System.currentTimeMillis()
         synchronized(bubbleChatLock) {
@@ -959,14 +959,14 @@ class BubbleService : Service() {
             scheduleOfflineWakeResume(280L)
             if (announce) {
                 showPopup("Hands-Free ON", "Silent offline wake active: \"$wakeWordName\"", autoHide = true, hideDelayMs = 2800L)
-                speakHindi("Ji Sir! Hands-free mode chalu hai. Bas $wakeWordName bolein.")
+                speakHindi("Hands-free mode chalu hai — bas $wakeWordName bolein.")
             }
         } else {
             hardStopAllMicAndLoops(stopServiceToo = false)
             startForegroundNotification()
             if (announce) {
                 showPopup("Hands-Free OFF", "Mic band hai — Bubble tap karke command dein.", autoHide = true, hideDelayMs = 2600L)
-                speakHindi("Hands-free mode band kar diya Sir.")
+                speakHindi("Hands-free mode band kar diya.")
             }
             val keepForBubble = prefs.getBoolean("floating_bubble_enabled", bubbleView != null)
             if (!keepForBubble && bubbleView == null) {
@@ -1199,8 +1199,8 @@ class BubbleService : Service() {
             if (tappedInsideHinata) MainActivity.notifyBubbleManualCaptureFinished()
             state = BubbleVoiceState.IDLE
             setBubbleListeningGlow(false)
-            showPopup("Mic Permission", "Settings mein Hinata AI ko Mic permission allow karein.", autoHide = true, hideDelayMs = 3200L)
-            speakHindi("Sir, mic permission allow kar dijiye.")
+            showPopup("Mic Permission", "Settings mein Lucy ko Mic permission allow karein.", autoHide = true, hideDelayMs = 3200L)
+            speakHindi("Mic permission allow kar dijiye.")
             return
         }
         ensureMicrophoneForegroundService()
@@ -1443,15 +1443,16 @@ class BubbleService : Service() {
                 )
             }
             startActivity(i)
-            if (speakStep) speakHindi("Ji Sir, apne home page par wapas aa gayi.")
+            if (speakStep) speakHindi("Apne home page par wapas aa gayi.")
         } catch (_: Exception) {
-            showPopup("Hinata AI", "${prefix}Home page open nahi ho saka.", autoHide = true)
+            showPopup("Lucy", "${prefix}Home page open nahi ho saka.", autoHide = true)
         }
     }
 
     private fun speakHindi(text: String) {
-        appendBubbleTurn("assistant", text)
-        voiceHelper?.speak(text)
+        val eng = CommandParser.normalizeDigitsToEnglish(text)
+        appendBubbleTurn("assistant", eng)
+        voiceHelper?.speak(eng)
     }
 
     private fun stopSpeaking() {
@@ -1463,7 +1464,7 @@ class BubbleService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             try { nm?.deleteNotificationChannel("hinata_bubble_channel") } catch (_: Exception) {}
-            val ch = NotificationChannel(channelId, "Hinata Background Service", NotificationManager.IMPORTANCE_MIN).apply {
+            val ch = NotificationChannel(channelId, "Lucy Background Service", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
@@ -1484,7 +1485,7 @@ class BubbleService : Service() {
             "Floating bubble active — tap to speak (long-press = Hands-Free)"
         }
         val notif = builder
-            .setContentTitle("Hinata AI")
+            .setContentTitle("Lucy")
             .setContentText(notifDesc)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
@@ -1776,13 +1777,13 @@ class BubbleService : Service() {
             isOwner -> "Main padh rahi hoon..."
             else -> "Main padh rahi hoon..."
         }
-        showPopup("Hinata AI", waitMsg, autoHide = true, hideDelayMs = 5000L)
+        showPopup("Lucy", waitMsg, autoHide = true, hideDelayMs = 5000L)
 
         ioExecutor.execute {
             val summary = callGeminiSummary(apiKey, screenTxt, isOwner, customCommand)
             mainHandler.post {
                 if (isServiceDestroyed) return@post
-                val title = if (customCommand.isNotBlank()) "Hinata • Focused Read" else "Hinata • Screen Summary"
+                val title = if (customCommand.isNotBlank()) "Lucy • Focused Read" else "Lucy • Screen Summary"
                 showPopup(title, summary, autoHide = true, hideDelayMs = 4500L)
                 speakHindi(summary)
             }
@@ -1800,10 +1801,10 @@ class BubbleService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             }
             startActivity(i)
-            showPopup("👁️ Camera Vision", "Camera khol rahi hoon...", autoHide = true, hideDelayMs = 2400L)
-            speakHindi("Ji Sir! Camera khol rahi hoon, object dikhaiye.")
+            showPopup("👁️ Lucy Camera", "Camera khol rahi hoon...", autoHide = true, hideDelayMs = 2400L)
+            speakHindi("Camera khol rahi hoon, dikhao kya dekhna hai.")
         } catch (_: Exception) {
-            showPopup("Hinata Camera", "Camera nahi khul saka.", autoHide = true)
+            showPopup("Lucy Camera", "Camera nahi khul saka.", autoHide = true)
         }
     }
 
@@ -1848,19 +1849,19 @@ class BubbleService : Service() {
         if (db == null) {
             val msg = "${prefix}Aaj ka din note save ho gaya."
             showPopup("📝 Daily Note Saved", msg, autoHide = true, hideDelayMs = 3600L)
-            if (speakStep) speakHindi("Ji Sir! Aaj ka din note save kar liya hai.")
+            if (speakStep) speakHindi("Aaj ka din note save kar liya hai.")
             return
         }
         db.saveTodayJournalAsync { journal ->
             if (isServiceDestroyed) return@saveTodayJournalAsync
             try {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Daily Note", journal))
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Lucy Daily Note", journal))
             } catch (_: Exception) {}
             val msg = "${prefix}Aaj ka din note save ho gaya (clipboard ready)."
             showPopup("📝 Daily Note Saved", msg, autoHide = true, hideDelayMs = 3600L)
             notifyDone(msg)
-            if (speakStep) speakHindi("Ji Sir! Aaj ki baatein aur din ka note background mein save kar liya hai.")
+            if (speakStep) speakHindi("Aaj ki baatein aur din ka note background mein save kar liya hai.")
         }
     }
 
@@ -1869,7 +1870,7 @@ class BubbleService : Service() {
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val city = prefs.getString("user_city", "Dhaka,Bihar")?.trim().orEmpty().ifEmpty { "Dhaka,Bihar" }
         if (wantsWeather) {
-            showPopup("🌤️ Hinata Weather", "${prefix}Mausam check kar rahi hoon...", autoHide = true, hideDelayMs = 3500L)
+            showPopup("🌤️ Lucy Weather", "${prefix}Mausam check kar rahi hoon...", autoHide = true, hideDelayMs = 3500L)
         }
         ioExecutor.execute {
             val moodLine = if (wantsMood) db?.analyzeRecentMood().orEmpty() else ""
@@ -1877,7 +1878,7 @@ class BubbleService : Service() {
                 val reply = prefix + moodLine.ifEmpty { "Aaj aapka mood kaafi achha lag raha hai!" }
                 mainHandler.post {
                     if (isServiceDestroyed) return@post
-                    showPopup("💜 Hinata Mood", reply, autoHide = true, hideDelayMs = 4500L)
+                    showPopup("💜 Lucy Mood", reply, autoHide = true, hideDelayMs = 4500L)
                     if (speakStep) speakHindi(reply)
                 }
                 return@execute
@@ -1888,7 +1889,7 @@ class BubbleService : Service() {
                 val url = URL("https://wttr.in/" + Uri.encode(city) + "?format=j1")
                 val activeConn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    setRequestProperty("User-Agent", "HinataAI/30.0")
+                    setRequestProperty("User-Agent", "LucyApp/60.1")
                     connectTimeout = 5000
                     readTimeout = 6000
                 }
@@ -1911,7 +1912,7 @@ class BubbleService : Service() {
             val combined = listOf(weatherPart, moodLine).filter { it.isNotBlank() }.joinToString(" ")
             mainHandler.post {
                 if (isServiceDestroyed) return@post
-                showPopup("🌤️ Hinata", prefix + combined, autoHide = true, hideDelayMs = 5000L)
+                showPopup("🌤️ Lucy", prefix + combined, autoHide = true, hideDelayMs = 5000L)
                 notifyDone(combined)
                 if (speakStep) speakHindi(combined)
             }
@@ -2102,11 +2103,11 @@ class BubbleService : Service() {
                 if (isServiceDestroyed) return@postDelayed
                 if (ok) {
                     val label = if (isUp) (if (gentle) "Thoda upar" else "Upar ho gaya") else (if (gentle) "Thoda neeche" else "Neeche ho gaya")
-                    showPopup("Hinata Gesture", "$prefix$label", autoHide = true, hideDelayMs = 900L)
+                    showPopup("Lucy Gesture", "$prefix$label", autoHide = true, hideDelayMs = 900L)
                     scheduleMediaAutoResumeIfNeeded()
                 } else {
                     val msg = "Scroll nahi ho saka"
-                    showPopup("Hinata Gesture", "$prefix$msg", autoHide = true, hideDelayMs = 1400L)
+                    showPopup("Lucy Gesture", "$prefix$msg", autoHide = true, hideDelayMs = 1400L)
                     scheduleMediaAutoResumeIfNeeded()
                 }
             }, 340L)
@@ -2117,13 +2118,13 @@ class BubbleService : Service() {
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
         if (HinataAccessibilityService.isPaymentOrBankingPackage(fgPkg)) {
             val msg = "Safety rule: Payment apps automate nahi karti."
-            showPopup("🛡️ Hinata Safety", "$prefix$msg", autoHide = true, hideDelayMs = 3000L)
+            showPopup("🛡️ Lucy Safety", "$prefix$msg", autoHide = true, hideDelayMs = 3000L)
             if (speakStep) speakHindi(msg)
             return
         }
         val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Back karne")
         if (accErr.isNotEmpty()) {
-            showPopup("Hinata Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
+            showPopup("Lucy Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
             if (speakStep) speakHindi(accErr)
             return
         }
@@ -2131,7 +2132,7 @@ class BubbleService : Service() {
         mainHandler.postDelayed({
             if (isServiceDestroyed) return@postDelayed
             val ok = HinataAccessibilityService.performBack()
-            showPopup("Hinata Navigation", if (ok) "${prefix}Back" else "${prefix}Back nahi hua", autoHide = true, hideDelayMs = 900L)
+            showPopup("Lucy Navigation", if (ok) "${prefix}Back" else "${prefix}Back nahi hua", autoHide = true, hideDelayMs = 900L)
             scheduleMediaAutoResumeIfNeeded()
         }, 60L)
     }
@@ -2139,7 +2140,7 @@ class BubbleService : Service() {
     private fun executePerformHome(prefix: String = "", speakStep: Boolean = true) {
         val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Home jaane")
         if (accErr.isNotEmpty()) {
-            showPopup("Hinata Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
+            showPopup("Lucy Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
             if (speakStep) speakHindi(accErr)
             return
         }
@@ -2147,14 +2148,14 @@ class BubbleService : Service() {
         mainHandler.postDelayed({
             if (isServiceDestroyed) return@postDelayed
             val ok = HinataAccessibilityService.performHome()
-            showPopup("Hinata Navigation", if (ok) "${prefix}Home" else "${prefix}Home nahi hua", autoHide = true, hideDelayMs = 900L)
+            showPopup("Lucy Navigation", if (ok) "${prefix}Home" else "${prefix}Home nahi hua", autoHide = true, hideDelayMs = 900L)
         }, 45L)
     }
 
     private fun executePerformRecents(prefix: String = "", speakStep: Boolean = true) {
         val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Recent apps kholne")
         if (accErr.isNotEmpty()) {
-            showPopup("Hinata Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
+            showPopup("Lucy Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
             if (speakStep) speakHindi(accErr)
             return
         }
@@ -2162,7 +2163,7 @@ class BubbleService : Service() {
         mainHandler.postDelayed({
             if (isServiceDestroyed) return@postDelayed
             val ok = HinataAccessibilityService.performRecents()
-            showPopup("Hinata Navigation", if (ok) "${prefix}Recents" else "${prefix}Recents nahi khula", autoHide = true, hideDelayMs = 900L)
+            showPopup("Lucy Navigation", if (ok) "${prefix}Recents" else "${prefix}Recents nahi khula", autoHide = true, hideDelayMs = 900L)
             scheduleMediaAutoResumeIfNeeded()
         }, 45L)
     }
@@ -2170,7 +2171,7 @@ class BubbleService : Service() {
     private fun executeToggleMediaPlayPause(prefix: String = "", speakStep: Boolean = true) {
         val ok = HinataAccessibilityService.toggleMediaPlayPause(this)
         val msg = if (ok) "⏯️ Play / Pause toggle kar diya." else "Media control kaam nahi kiya."
-        showPopup("Hinata Media", "$prefix$msg", autoHide = true, hideDelayMs = 1800L)
+        showPopup("Lucy Media", "$prefix$msg", autoHide = true, hideDelayMs = 1800L)
         if (!ok && speakStep) speakHindi(msg)
     }
 
@@ -2184,7 +2185,7 @@ class BubbleService : Service() {
         }
         showPopup("🌙 Universal Sleep Timer", "$prefix$msg", autoHide = true, hideDelayMs = 3800L)
         if (ok) notifyDone(msg)
-        if (speakStep) speakHindi(if (ok) "Ji Sir! $msg" else msg)
+        if (speakStep) speakHindi(msg)
     }
 
     private fun executeCancelUniversalSleepTimer(prefix: String = "", speakStep: Boolean = true) {
@@ -2195,13 +2196,13 @@ class BubbleService : Service() {
 
     private fun executeReadNotifications(prefix: String = "", speakStep: Boolean = true) {
         val (_, msg) = HinataNotificationListener.readLatestMessages(this)
-        showPopup("💬 Hinata Messages", "$prefix$msg", autoHide = true, hideDelayMs = 4800L)
+        showPopup("💬 Lucy Messages", "$prefix$msg", autoHide = true, hideDelayMs = 4800L)
         if (speakStep) speakHindi(msg)
     }
 
     private fun executeReplyNotification(replyText: String, prefix: String = "", speakStep: Boolean = true) {
         val (ok, msg) = HinataNotificationListener.replyToLatest(this, replyText)
-        showPopup(if (ok) "✅ Reply Sent" else "💬 Hinata Reply", "$prefix$msg", autoHide = true, hideDelayMs = 3800L)
+        showPopup(if (ok) "✅ Reply Sent" else "💬 Lucy Reply", "$prefix$msg", autoHide = true, hideDelayMs = 3800L)
         if (ok) notifyDone(msg)
         if (speakStep) speakHindi(msg)
     }
@@ -2324,7 +2325,7 @@ class BubbleService : Service() {
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
         if (AppLauncher.isPaymentOrBankingPackage(fgPkg) || HinataAccessibilityService.hasSensitivePasswordOrPaymentUi()) {
             val msg = "Safety rule: Banking, UPI ya OTP screen par reply type nahi karti Boss."
-            showPopup("🛡️ Hinata Safety", "$prefix$msg", autoHide = true, hideDelayMs = 3500L)
+            showPopup("🛡️ Lucy Safety", "$prefix$msg", autoHide = true, hideDelayMs = 3500L)
             if (speakStep) speakHindi(msg)
             return
         }
@@ -2370,7 +2371,7 @@ class BubbleService : Service() {
         }
         val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Gmail inbox padhne")
         if (accErr.isNotEmpty()) {
-            showPopup("Hinata Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3600L)
+            showPopup("Lucy Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3600L)
             if (speakStep) speakHindi(accErr)
             return
         }
@@ -2427,9 +2428,10 @@ class BubbleService : Service() {
             val finalMsg = if (apiKey.isBlank()) {
                 offlineDigest
             } else {
-                val prompt = "You are Hinata triage assistant. Look at these scanned Gmail inbox lines. " +
+                val prompt = "You are Lucy, sharp personal triage assistant. Look at these scanned Gmail inbox lines. " +
                     "IGNORE promotions, spam, sales/discount newsletters, social notifications, and OTP/banking alerts. " +
-                    "Identify ONLY genuinely important personal, work, academic, bill, or reply-needed emails, and summarize them in 2 to 3 crisp Roman Hinglish sentences:\n\n$combined"
+                    "Identify ONLY genuinely important personal, work, academic, bill, or reply-needed emails. " +
+                    "Lead directly in 1 to 3 crisp Roman Hinglish sentences (NO filler intro like 'Ji sir maine dekha...'). Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9):\n\n$combined"
                 val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
                 val res = HinataAiRouter.generateContentWithFallback(
                     context = this@BubbleService,
@@ -2497,7 +2499,7 @@ class BubbleService : Service() {
                 return@execute
             }
             val finalRead = if (apiKey.isNotBlank()) {
-                val prompt = "Read and summarize this opened email clearly in 2 to 4 concise Roman Hinglish sentences (sender, main point, and any deadline/action; skip footers & signatures):\n\n$bodyRaw"
+                val prompt = "Read and summarize this opened email directly in 1 to 3 crisp Roman Hinglish sentences (sender, key point, deadline/action; ZERO filler intro, skip signatures). Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9):\n\n$bodyRaw"
                 val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
                 val res = HinataAiRouter.generateContentWithFallback(this@BubbleService, apiKey, contents, connectTimeoutMs = 4500, readTimeoutMs = 7500, overallBudgetMs = 11500L)
                 if (res.ok && res.text.isNotBlank()) res.text.trim() else bodyRaw.take(360)
@@ -2539,9 +2541,9 @@ class BubbleService : Service() {
             }
             val finalOut = if (apiKey.isNotBlank()) {
                 val styleAsk = if (summarize) {
-                    "Summarize the main visible post or article below in 2 to 4 crisp Roman Hinglish sentences. Ignore nav buttons, like/share counts, and chrome."
+                    "Summarize ONLY the main visible post or article below directly in 1 to 3 crisp Roman Hinglish sentences (ZERO filler intros, ignore nav/chrome). Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9)."
                 } else {
-                    "Read/explain the main visible post or article below cleanly in natural spoken Hindi/Hinglish (max 5 sentences). Skip menus, timestamps, and buttons."
+                    "Read/explain the main visible post or article below directly in 1 to 3 crisp Roman Hinglish sentences (or compact list if bill/notes). ZERO filler intros. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9)."
                 }
                 val prompt = "$styleAsk\n\nVisible Page Text:\n$rawArticle"
                 val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
@@ -2612,6 +2614,82 @@ class BubbleService : Service() {
                         if (speakStep) speakHindi(m)
                     }
                 }
+            }
+        }
+    }
+
+    private fun executeReadSocialFeedPost(
+        summarize: Boolean,
+        zoneHint: String,
+        topicHint: String,
+        apiKey: String,
+        prefix: String = "",
+        speakStep: Boolean = true
+    ) {
+        if (HinataAccessibilityService.hasSensitivePasswordOrPaymentUi()) {
+            val m = "Safety rule: Banking, UPI ya password screen read nahi karti."
+            showPopup("Hinata Safety", "$prefix$m", autoHide = true, hideDelayMs = 3500L)
+            if (speakStep) speakHindi(m)
+            return
+        }
+        val zoneLabel = when (zoneHint) {
+            "top" -> "Upar Wala Post"
+            "bottom" -> "Niche Wala Post"
+            "topic" -> "Post: ${topicHint.take(24)}"
+            else -> "Center Post"
+        }
+        showPopup("Feed Reader", "$prefix$zoneLabel read kar rahi hoon Boss...", autoHide = false)
+        ioExecutor.execute {
+            val rawPost = stripOtpOrSensitiveLines(
+                HinataAccessibilityService.readSocialFeedPostByZone(
+                    zoneHint = zoneHint,
+                    topicHint = topicHint,
+                    maxChars = 3800
+                )
+            )
+            if (rawPost == "__TOPIC_NOT_FOUND__") {
+                mainHandler.post {
+                    if (isServiceDestroyed) return@post
+                    val m = "Screen par '$topicHint' wala post nahi dikha Boss — upar, beech ya niche wala bolkar poochhein."
+                    showPopup("Post Not Found", "$prefix$m", autoHide = true, hideDelayMs = 3800L)
+                    if (speakStep) speakHindi(m)
+                }
+                return@execute
+            }
+            if (rawPost.length < 15) {
+                mainHandler.post {
+                    if (isServiceDestroyed) return@post
+                    val m = "Screen par koi post ya article clearly read nahi hua Boss — thoda scroll karke try karein."
+                    showPopup("Feed Reader", "$prefix$m", autoHide = true, hideDelayMs = 3600L)
+                    if (speakStep) speakHindi(m)
+                }
+                return@execute
+            }
+            val finalRead = if (apiKey.isNotBlank()) {
+                val styleInstr = if (summarize) {
+                    "Summarize ONLY this single isolated post in 2 to 3 crisp bullet lines in Roman Hinglish (ZERO filler intro, NEVER blend other posts)."
+                } else {
+                    "Read/explain ONLY this single isolated post cleanly in 2 to 4 crisp Roman Hinglish sentences for voice playback (ZERO filler intro)."
+                }
+                val prompt = "$styleInstr Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9). Focus strictly on this isolated post text:\n\n$rawPost"
+                val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
+                val res = HinataAiRouter.generateContentWithFallback(
+                    this@BubbleService,
+                    apiKey,
+                    contents,
+                    connectTimeoutMs = 4500,
+                    readTimeoutMs = 7500,
+                    overallBudgetMs = 11500L
+                )
+                if (res.ok && res.text.isNotBlank()) res.text.trim() else rawPost.take(380)
+            } else {
+                rawPost.take(380)
+            }
+            val cleanFinal = CommandParser.normalizeDigitsToEnglish(finalRead)
+            mainHandler.post {
+                if (isServiceDestroyed) return@post
+                showPopup(zoneLabel, "$prefix$cleanFinal", autoHide = true, hideDelayMs = 9500L)
+                if (speakStep) speakHindi(cleanFinal)
             }
         }
     }
@@ -2797,27 +2875,27 @@ class BubbleService : Service() {
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
         if (HinataAccessibilityService.isPaymentOrBankingPackage(fgPkg)) {
             val msg = "Safety rule: Payment ya banking screen read ya translate nahi karti."
-            showPopup("🛡️ Hinata Safety", "$prefix$msg", autoHide = true, hideDelayMs = 3200L)
+            showPopup("🛡️ Lucy Safety", "$prefix$msg", autoHide = true, hideDelayMs = 3200L)
             if (speakStep) speakHindi(msg)
             return
         }
         val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Screen translate karne")
         if (accErr.isNotEmpty()) {
-            showPopup("Hinata Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
+            showPopup("Lucy Accessibility", "$prefix$accErr", autoHide = true, hideDelayMs = 3800L)
             if (speakStep) speakHindi(accErr)
             return
         }
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
         val isOwner = prefs.getBoolean("owner_mode", false)
-        showPopup("🌐 Hinata Summary", "${prefix}Screen dekh rahi hoon...", autoHide = true, hideDelayMs = 3200L)
+        showPopup("🌐 Lucy Summary", "${prefix}Screen dekh rahi hoon...", autoHide = true, hideDelayMs = 3200L)
         ioExecutor.execute {
             val screenTxt = HinataAccessibilityService.readLiveScreenStrict()
             if (!HinataAccessibilityService.hasReadableScreenText(screenTxt)) {
                 val emptyMsg = "Abhi screen par padhne layak koi text nahi dikh raha."
                 mainHandler.post {
                     if (isServiceDestroyed) return@post
-                    showPopup("🌐 Hinata Screen", "$prefix$emptyMsg", autoHide = true, hideDelayMs = 3200L)
+                    showPopup("🌐 Lucy Screen", "$prefix$emptyMsg", autoHide = true, hideDelayMs = 3200L)
                     if (speakStep) speakHindi(emptyMsg)
                 }
                 return@execute
@@ -2849,7 +2927,7 @@ class BubbleService : Service() {
                 )
             }
             startActivity(i)
-            if (speakStep) speakHindi("Ji Sir! Document ya PDF chunein, main padh kar suna dungi.")
+            if (speakStep) speakHindi("Document ya PDF chuno, main padh kar suna dungi.")
         } catch (_: Exception) {
             showPopup("📄 Document Reader", "${prefix}Document reader open nahi ho saka.", autoHide = true)
         }
@@ -3227,12 +3305,12 @@ class BubbleService : Service() {
     private fun executePlayVisibleScreenVideo(fgPkg: String) {
         if (AppLauncher.isPaymentOrBankingPackage(fgPkg) || CommandParser.isGamePackage(fgPkg)) {
             val msg = "Safety rule: Payment ya game screen par auto-click disabled hai."
-            showPopup("Hinata Safety", msg, autoHide = true, hideDelayMs = 3000L)
+            showPopup("Lucy Safety", msg, autoHide = true, hideDelayMs = 3000L)
             return
         }
         val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Video play karne")
         if (accErr.isNotEmpty()) {
-            showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3800L)
+            showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3800L)
             speakHindi(accErr)
             return
         }
@@ -3253,8 +3331,8 @@ class BubbleService : Service() {
 
         if (Regex("(?:nayi\\s+baat\\s+shuru\\s+karo|new\\s+topic|context\\s+clear\\s+karo|fresh\\s+chat|\\u0928\\u0908\\s+\\u092C\\u093E\\u0924\\s+\\u0936\\u0941\\u0930\\u0942)", RegexOption.IGNORE_CASE).containsMatchIn(raw)) {
             clearBubbleChatHistory()
-            val msg = "Ji Sir! Nayi baat shuru karte hain — bataiye kya madad karoon?"
-            showPopup("Hinata Context Cleared", msg, autoHide = true, hideDelayMs = 2800L)
+            val msg = "Nayi baat shuru karte hain — batao kya scene hai?"
+            showPopup("Lucy Context Cleared", msg, autoHide = true, hideDelayMs = 2800L)
             speakHindi(msg)
             return
         }
@@ -3297,8 +3375,8 @@ class BubbleService : Service() {
         if (dictationText != null) {
             if (AppLauncher.isPaymentOrBankingPackage(fgPkg)) {
                 val msg = "Safety rule: Payment apps mein type nahi karti."
-                showPopup("Hinata Safety", msg, autoHide = true, hideDelayMs = 3200L)
-                speakHindi("Maaf kijiye Sir, safety ke liye payment apps mein type nahi karti.")
+                showPopup("Lucy Safety", msg, autoHide = true, hideDelayMs = 3200L)
+                speakHindi("Safety ke liye payment apps mein type nahi karti.")
                 return
             }
             lastUndoAction = UndoAction.EditableText(HinataAccessibilityService.readFocusedEditableText())
@@ -3306,7 +3384,7 @@ class BubbleService : Service() {
             if (!typed) {
                 try {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Text", dictationText))
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Lucy Text", dictationText))
                 } catch (_: Exception) {}
             }
             keepCustomBubblePill = true
@@ -3321,33 +3399,33 @@ class BubbleService : Service() {
             is ParsedCommand.OpenNotifications -> {
                 val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Notification panel kholne")
                 if (accErr.isNotEmpty()) {
-                    showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
                     speakHindi(accErr)
                 } else {
                     removePopup(stopAudio = false)
                     val ok = HinataAccessibilityService.performOpenNotifications()
-                    val msg = if (ok) "Notification panel khol diya Sir." else "Notification panel nahi khula."
-                    showPopup("Hinata Notification Shade", msg, autoHide = true, hideDelayMs = 2000L)
+                    val msg = if (ok) "Notification panel khol diya." else "Notification panel nahi khula."
+                    showPopup("Lucy Notification Shade", msg, autoHide = true, hideDelayMs = 2000L)
                     if (!ok) speakHindi(msg)
                 }
             }
             is ParsedCommand.OpenQuickSettings -> {
                 val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Quick Settings kholne")
                 if (accErr.isNotEmpty()) {
-                    showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
                     speakHindi(accErr)
                 } else {
                     removePopup(stopAudio = false)
                     val ok = HinataAccessibilityService.performQuickSettings()
-                    val msg = if (ok) "Quick Settings khol diya Sir." else "Quick Settings nahi khula."
-                    showPopup("Hinata Control Panel", msg, autoHide = true, hideDelayMs = 2000L)
+                    val msg = if (ok) "Quick Settings khol diya." else "Quick Settings nahi khula."
+                    showPopup("Lucy Control Panel", msg, autoHide = true, hideDelayMs = 2000L)
                     if (!ok) speakHindi(msg)
                 }
             }
             is ParsedCommand.YouTubeSeek -> {
                 val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Video seek karne")
                 if (accErr.isNotEmpty()) {
-                    showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
                     speakHindi(accErr)
                 } else {
                     removePopup(stopAudio = false)
@@ -3360,7 +3438,7 @@ class BubbleService : Service() {
             is ParsedCommand.YouTubeNextPrev -> {
                 val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Video badalne")
                 if (accErr.isNotEmpty()) {
-                    showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
                     speakHindi(accErr)
                 } else {
                     removePopup(stopAudio = false)
@@ -3377,7 +3455,7 @@ class BubbleService : Service() {
             is ParsedCommand.ClickByText -> {
                 val accErr = HinataAccessibilityService.getAccessibilityProblemMessage(this, "Click karne")
                 if (accErr.isNotEmpty()) {
-                    showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
                     speakHindi(accErr)
                 } else {
                     removePopup(stopAudio = false)
@@ -3389,17 +3467,17 @@ class BubbleService : Service() {
             is ParsedCommand.AutoScrollReels -> {
                 val accErr = if (cmd.enable) HinataAccessibilityService.getAccessibilityProblemMessage(this, "Auto scroll chalane") else ""
                 if (accErr.isNotEmpty()) {
-                    showPopup("Hinata Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("Lucy Accessibility", accErr, autoHide = true, hideDelayMs = 3500L)
                     speakHindi(accErr)
                 } else if (cmd.enable) {
                     removePopup(stopAudio = false)
                     HinataAccessibilityService.startAutoScrollReels()
-                    val msg = "Ji Sir! Auto-scroll shuru kar diya hai."
+                    val msg = "Auto-scroll shuru kar diya hai."
                     showPopup("🎬 Auto-Scroll ON", msg, autoHide = true, hideDelayMs = 2200L)
                     speakHindi(msg)
                 } else {
                     HinataAccessibilityService.stopAutoScrollReels()
-                    val msg = "Auto-scroll band kar diya Sir."
+                    val msg = "Auto-scroll band kar diya."
                     showPopup("🎬 Auto-Scroll OFF", msg, autoHide = true, hideDelayMs = 2000L)
                     speakHindi(msg)
                 }
@@ -3420,8 +3498,8 @@ class BubbleService : Service() {
             }
             is ParsedCommand.SafetyPaymentRefusal -> {
                 val msg = "Safety rule: Payment sirf aap khud karein."
-                showPopup("Hinata Safety", msg, autoHide = true, hideDelayMs = 3500L)
-                speakHindi("Maaf kijiye Sir, safety ke liye main payment ya paise transfer nahi karti.")
+                showPopup("Lucy Safety", msg, autoHide = true, hideDelayMs = 3500L)
+                speakHindi("Safety ke liye main payment ya paise transfer nahi karti.")
             }
             is ParsedCommand.SetUniversalSleepTimer -> {
                 executeSetUniversalSleepTimer(cmd.minutes)
@@ -3453,7 +3531,7 @@ class BubbleService : Service() {
                 executeReadNamedEmail(cmd.query, apiKey, inGame)
             }
             is ParsedCommand.ReadSocialOrWebArticle -> {
-                executeReadSocialOrWebArticle(cmd.summarize, apiKey)
+                executeReadSocialFeedPost(cmd.summarize, cmd.zoneHint, cmd.topicHint, apiKey)
             }
             is ParsedCommand.CleanComposeReply -> {
                 executeCleanComposeReply(raw)
@@ -3547,7 +3625,7 @@ class BubbleService : Service() {
                 val t = HinataRoutines.formatTime12h(cmd.hour, cmd.minute)
                 val msg = "Default morning alarm saved: $t"
                 showPopup("⏰ Default Alarm", msg, autoHide = true, hideDelayMs = 3400L)
-                speakHindi("Ji Sir! Roz ka default morning alarm $t save kar diya hai.")
+                speakHindi("Roz ka default morning alarm $t save kar diya hai.")
             }
             is ParsedCommand.SwipeUpScroll -> {
                 executeSwipeGesture(isUp = true, gentle = cmd.gentle || hasShortStepCue(raw))
@@ -3574,7 +3652,7 @@ class BubbleService : Service() {
                 miniPlayer?.close()
                 val msg = "Mini player band kar diya."
                 showPopup("🎵 Mini Player", msg, autoHide = true, hideDelayMs = 2400L)
-                speakHindi("Mini player band kar diya Sir.")
+                speakHindi("Mini player band kar diya.")
             }
             is ParsedCommand.ReturnToHinataApp -> {
                 returnToHinataHome()
@@ -3605,7 +3683,7 @@ class BubbleService : Service() {
                     val msg = "Mini window: ${cmd.query}"
                     showPopup("🎵 Mini YouTube", msg, autoHide = true, hideDelayMs = 3000L)
                     notifyDone(msg)
-                    speakHindi("Ji Sir! Chhote window mein ${cmd.query} chala rahi hoon.")
+                    speakHindi("Chhote window mein ${cmd.query} chala rahi hoon.")
                 } else {
                     executePlayVisibleScreenVideo(fgPkg)
                 }
@@ -3621,14 +3699,14 @@ class BubbleService : Service() {
                     memoryDb?.clearAllMemoriesAsync { cnt ->
                         if (isServiceDestroyed) return@clearAllMemoriesAsync
                         val msg = if (cnt > 0) "$cnt memories saaf kar di gayi." else "Koi saved memory nahi thi."
-                        showPopup("🧠 Hinata Memory", msg, autoHide = true, hideDelayMs = 3200L)
+                        showPopup("🧠 Lucy Memory", msg, autoHide = true, hideDelayMs = 3200L)
                         speakHindi(msg)
                     }
                 } else {
                     memoryDb?.deleteMatchingMemoryAsync(cmd.keyword) { removed ->
                         if (isServiceDestroyed) return@deleteMatchingMemoryAsync
                         val msg = if (removed != null) "Memory hata di: ${removed.content}" else "'${cmd.keyword}' se judi memory nahi mili."
-                        showPopup("🧠 Hinata Memory", msg, autoHide = true, hideDelayMs = 3500L)
+                        showPopup("🧠 Lucy Memory", msg, autoHide = true, hideDelayMs = 3500L)
                         speakHindi(msg)
                     }
                 }
@@ -3645,10 +3723,10 @@ class BubbleService : Service() {
                     } else {
                         saved.joinToString(" | ") { it.content }
                     }
-                    showPopup("🧠 Hinata Memory", msg, autoHide = true, hideDelayMs = 4500L)
+                    showPopup("🧠 Lucy Memory", msg, autoHide = true, hideDelayMs = 4500L)
                     speakHindi(
-                        if (saved.isEmpty()) "Abhi is baare mein koi save memory nahi hai Sir."
-                        else "Ji Sir! Mujhe yaad hai: " + saved.take(2).joinToString(", ") { it.content }
+                        if (saved.isEmpty()) "Abhi is baare mein koi saved memory nahi hai."
+                        else "Haan yaad hai: " + saved.take(2).joinToString(", ") { it.content }
                     )
                 }
             }
@@ -3662,7 +3740,7 @@ class BubbleService : Service() {
                     val msg = if (isNew) "Memory save: $displayFact" else "Pehle se saved tha (updated): $displayFact"
                     showPopup("🧠 Saved to Memory", msg, autoHide = true, hideDelayMs = 3500L)
                     notifyDone(msg)
-                    speakHindi(if (isNew) "Ji Sir! Maine memory mein save kar liya hai: $displayFact" else "Ji Sir! Yeh memory pehle se thi, maine update kar di hai.")
+                    speakHindi(if (isNew) "Memory mein save kar liya: $displayFact" else "Yeh memory pehle se thi, update kar di hai.")
                 }
             }
             is ParsedCommand.CopyNumber -> {
@@ -3688,14 +3766,14 @@ class BubbleService : Service() {
                             presentLaunchOutcome(AppLauncher.openDialer(this, dialPair.first, dialPair.second), hideDelayMs = 3500L)
                         } else {
                             val msg = "Contact nahi mila — naam ya number bolein."
-                            showPopup("Hinata Dialer", msg, autoHide = true, hideDelayMs = 3200L)
-                            speakHindi("Sir, ${cmd.targetName} naam ka contact nahi mila.")
+                            showPopup("Lucy Dialer", msg, autoHide = true, hideDelayMs = 3200L)
+                            speakHindi("${cmd.targetName} naam ka contact nahi mila.")
                         }
                     }
                 } else {
                     val msg = "Contact nahi mila — naam ya number bolein."
-                    showPopup("Hinata Dialer", msg, autoHide = true, hideDelayMs = 3200L)
-                    speakHindi("Sir, naam ya number saaf bolein.")
+                    showPopup("Lucy Dialer", msg, autoHide = true, hideDelayMs = 3200L)
+                    speakHindi("Naam ya number thoda saaf bolo.")
                 }
             }
             is ParsedCommand.ListReminders -> showRemindersListPopup()
@@ -3706,7 +3784,7 @@ class BubbleService : Service() {
                         val msg = if (cnt > 0) "$cnt reminders hata diye gaye." else "Koi pending reminder nahi tha."
                         mainHandler.post {
                             if (isServiceDestroyed) return@post
-                            showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3000L)
+                            showPopup("Lucy Reminders", msg, autoHide = true, hideDelayMs = 3000L)
                             speakHindi(msg)
                         }
                     } else {
@@ -3714,7 +3792,7 @@ class BubbleService : Service() {
                         val msg = if (removed != null) "Hata diya: ${removed.title}" else "'${cmd.keyword}' naam ka reminder nahi mila."
                         mainHandler.post {
                             if (isServiceDestroyed) return@post
-                            showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3500L)
+                            showPopup("Lucy Reminders", msg, autoHide = true, hideDelayMs = 3500L)
                             speakHindi(msg)
                         }
                     }
@@ -3731,16 +3809,16 @@ class BubbleService : Service() {
                         val msg = "Reminder set: $taskTitle ($whenStr)"
                         mainHandler.post {
                             if (isServiceDestroyed) return@post
-                            showPopup("Hinata Reminder", msg, autoHide = true, hideDelayMs = 4500L)
+                            showPopup("Lucy Reminder", msg, autoHide = true, hideDelayMs = 4500L)
                             notifyDone(msg)
-                            speakHindi("Ji Sir! Maine apne reminder mein set kar diya hai: $taskTitle, $whenStr par. Main khud yaad dila dungi!")
+                            speakHindi("Reminder set ho gaya: $taskTitle, $whenStr par. Main khud yaad dila dungi!")
                         }
                     } else {
                         mainHandler.post {
                             if (isServiceDestroyed) return@post
                             val msg = "Time bolein, jaise: kal 2:30 baje yaad dilana"
-                            showPopup("Hinata Reminder", msg, autoHide = true, hideDelayMs = 3800L)
-                            speakHindi("Sir, kripya time bhi bataiye, jaise kal 2:30 baje test ka yaad dilana.")
+                            showPopup("Lucy Reminder", msg, autoHide = true, hideDelayMs = 3800L)
+                            speakHindi("Time bhi batao, jaise kal 2:30 baje test ka yaad dilana.")
                         }
                     }
                 }
@@ -3750,21 +3828,21 @@ class BubbleService : Service() {
                     memoryDb?.rememberWithStatusAsync("note", cmd.text)
                     try {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Note", cmd.text))
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Lucy Note", cmd.text))
                     } catch (_: Exception) {}
                     val msg = "Game-Safe Note saved: ${cmd.text}"
                     showPopup("📝 Note Saved", msg, autoHide = true, hideDelayMs = 3400L)
-                    speakHindi("Ji Sir! Game se bahar nikale bina note save kar diya hai.")
+                    speakHindi("Game se bahar nikale bina note save kar diya hai.")
                 } else {
                     presentLaunchOutcome(AppLauncher.openNotePreFill(this, cmd.text), hideDelayMs = 3500L)
                 }
             }
             is ParsedCommand.DailyFinanceBrief -> {
-                showPopup("Hinata Finance Brief", "Live India & Global finance news la rahi hoon...", autoHide = false)
+                showPopup("Lucy Finance Brief", "High-impact trending India finance news la rahi hoon...", autoHide = false)
                 HinataFinanceNewsManager.fetchAndSummarizeBriefAsync(this, forceRefresh = true) { brief ->
                     mainHandler.post {
                         if (isServiceDestroyed) return@post
-                        showPopup("📈 Hinata Daily Finance Brief", brief, autoHide = true, hideDelayMs = 11000L)
+                        showPopup("📈 Lucy Daily Finance Brief", brief, autoHide = true, hideDelayMs = 11000L)
                         speakHindi(brief)
                     }
                 }
@@ -3789,7 +3867,7 @@ class BubbleService : Service() {
                     val msg = scheduleBackgroundAlarm(cmd.hour, cmd.minute)
                     showPopup("⏰ Game-Safe Alarm", msg, autoHide = true, hideDelayMs = 3400L)
                     notifyDone(msg)
-                    speakHindi("Ji Sir! $msg")
+                    speakHindi(msg)
                 } else {
                     presentLaunchOutcome(AppLauncher.setAlarm(this, cmd.hour, cmd.minute))
                 }
@@ -3833,7 +3911,7 @@ class BubbleService : Service() {
                     HinataAccessibilityService.performInAppSearch(cmd.query) { ok, info ->
                         mainHandler.post {
                             if (isServiceDestroyed) return@post
-                            showPopup("Hinata AI", info, autoHide = true)
+                            showPopup("Lucy", info, autoHide = true)
                             if (ok) speakHindi("Search kar diya.")
                         }
                     }
@@ -3872,11 +3950,11 @@ class BubbleService : Service() {
             } catch (_: Exception) {}
             val msg = "Copied: ${found.first} — ${found.second}"
             showPopup("📋 Number Copied", msg, autoHide = true, hideDelayMs = 4500L)
-            speakHindi("Ji Sir! ${found.first} ka number copy kar diya hai: ${found.second}.")
+            speakHindi("${found.first} ka number copy kar diya hai: ${found.second}.")
         } else {
             val msg = "Number nahi mila — naam ya screen saaf rakhein."
-            showPopup("Hinata Contacts", msg, autoHide = true, hideDelayMs = 3500L)
-            speakHindi("Sir, mujhe woh number nahi mila. Naam thoda saaf boliye.")
+            showPopup("Lucy Contacts", msg, autoHide = true, hideDelayMs = 3500L)
+            speakHindi("Woh number nahi mila — naam thoda saaf bolo.")
         }
     }
 
@@ -3896,8 +3974,8 @@ class BubbleService : Service() {
         if (isServiceDestroyed) return
         if (idx >= clauses.size) {
             val combined = summaries.filter { it.isNotBlank() }.distinct().joinToString(", aur ")
-            val finalSpeak = if (combined.isNotEmpty()) "Ji Sir! $combined." else "Ji Sir! Saare kaam ho gaye."
-            showPopup("✅ Hinata Multi-Task", combined.ifEmpty { "Saare steps poore ho gaye" }, autoHide = true, hideDelayMs = 4200L)
+            val finalSpeak = if (combined.isNotEmpty()) "$combined." else "Saare kaam ho gaye."
+            showPopup("✅ Lucy Multi-Task", combined.ifEmpty { "Saare steps poore ho gaye" }, autoHide = true, hideDelayMs = 4200L)
             notifyDone(combined.ifEmpty { "Multi-task complete" })
             speakHindi(finalSpeak)
             return
@@ -4073,7 +4151,7 @@ class BubbleService : Service() {
     private fun routeViaAiPlannerOrFallback(apiKey: String, raw: String, inGame: Boolean) {
         if (apiKey.isNotEmpty()) {
             val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
-            showPopup("Hinata AI", if (inGame) "Game-Safe mode: samajh rahi hoon..." else "Samajh rahi hoon...", autoHide = true, hideDelayMs = 4500L)
+            showPopup("Lucy", if (inGame) "Game-Safe mode: samajh rahi hoon..." else "Samajh rahi hoon...", autoHide = true, hideDelayMs = 4500L)
             val db = memoryDb
             val habitHint = BossHabitEngine.buildPromptContext(this, raw)
             val histCtx = listOf(habitHint, buildBubbleHistoryContext()).filter { it.isNotBlank() }.joinToString("\n")
@@ -4131,19 +4209,14 @@ class BubbleService : Service() {
     }
 
     private fun callGeminiSummary(apiKey: String, screenTxt: String, isOwner: Boolean, userCommand: String): String {
-        val prefixRule = if (isOwner) {
-            "You are Hinata, LD Sir's caring best friend. Start with 'Ji LD Sir,' and"
-        } else {
-            "You are Hinata AI, a friendly assistant. Start with 'Ji,' and"
-        }
-
+        val warmCompanion = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("warm_companion_mode", false)
         val focusRule = if (userCommand.isNotBlank()) {
-            "STRICT RULE: The user asked: \"$userCommand\". Read and explain ONLY that exact requested part from the visible screen text below in 1 to 2 very short Roman Hinglish sentences. Do NOT read or mention any other text, menus, or sections on the screen."
+            "The user asked: \"$userCommand\". Answer ONLY that exact requested part directly in 1 to 3 crisp Roman Hinglish sentences (or compact numbered list if bills/notes). ZERO filler intro."
         } else {
-            "Read ONLY the main visible foreground content (like the main message, article, or price) in 2 short Roman Hinglish sentences (max 30 words). Ignore navigation bars, menus, buttons, timestamps, and sidebars."
+            "Lead directly with the main foreground content (message, article, or price) in 1 to 3 crisp Roman Hinglish sentences. ZERO filler intro, ignore menus/buttons."
         }
-
-        val prompt = "$prefixRule write ONLY in very short, natural Roman Hinglish (English alphabet letters, Hindi words — NEVER Devanagari script) without any markdown or symbols. $focusRule\n\nVisible Screen Text:\n$screenTxt"
+        val toneNote = if (warmCompanion) "Warm Companion style." else "Strict zero-rambling executive mode."
+        val prompt = "$toneNote Write in natural Roman Hinglish without markdown stars. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals. $focusRule\n\nVisible Screen Text:\n$screenTxt"
         val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
         val res = HinataAiRouter.generateContentWithFallback(
             context = this@BubbleService,
@@ -4237,15 +4310,17 @@ class BubbleService : Service() {
         onPopupClick: (() -> Unit)? = null
     ) {
         if (!Settings.canDrawOverlays(this)) return
+        val safeTitle = CommandParser.normalizeDigitsToEnglish(title)
+        val safeBody = CommandParser.normalizeDigitsToEnglish(bodyText)
         val inGameNow = CommandParser.isGamePackage(HinataAccessibilityService.getCurrentForegroundPackage())
         val effectiveAutoHide = if (inGameNow) true else autoHide
         val effectiveDelay = if (inGameNow) hideDelayMs.coerceAtMost(4500L) else hideDelayMs
         mainHandler.removeCallbacks(autoHideRunnable)
-        if (popupView != null && popupTitleView?.text == title && popupTitleView != null && popupBodyView != null) {
+        if (popupView != null && popupTitleView?.text == safeTitle && popupTitleView != null && popupBodyView != null) {
             try { popupView?.animate()?.cancel() } catch (_: Exception) {}
             popupView?.alpha = 1f
             popupView?.translationY = 0f
-            popupBodyView?.text = bodyText
+            popupBodyView?.text = safeBody
             if (onPopupClick != null) {
                 popupView?.setOnClickListener { onPopupClick() }
                 popupBodyView?.setOnClickListener { onPopupClick() }
@@ -4286,13 +4361,13 @@ class BubbleService : Service() {
         }
 
         val titleView = TextView(this).apply {
-            text = title
+            text = safeTitle
             visibility = View.GONE
         }
 
         val dm = resources.displayMetrics
         val bodyView = TextView(this).apply {
-            text = bodyText
+            text = safeBody
             textSize = 13f
             maxLines = 2
             maxWidth = (dm.widthPixels * 0.72f).toInt()
@@ -4346,7 +4421,7 @@ class BubbleService : Service() {
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val isOwner = prefs.getBoolean("owner_mode", false)
         val def = if (isOwner) {
-            "Namaste! LD Sir abhi busy hain, thodi der mein call karenge. — Hinata AI"
+            "Namaste! Abhi busy hain, thodi der mein call karenge. — Lucy"
         } else {
             "Namaste! Main abhi busy hoon, thodi der mein call karunga."
         }
@@ -4357,7 +4432,7 @@ class BubbleService : Service() {
         val low = raw.lowercase()
         if (low.contains("screen") || low.contains("स्क्रीन") || low.contains("padho") || low.contains("पढ़ो")) {
             val msg = "Abhi screen par padhne layak koi text nahi dikh raha."
-            showPopup("Hinata Screen", msg, autoHide = true, hideDelayMs = 3000L)
+            showPopup("Lucy Screen", msg, autoHide = true, hideDelayMs = 3000L)
             speakHindi(msg)
             return
         }
@@ -4367,10 +4442,13 @@ class BubbleService : Service() {
                 val memCtx = memoryDb?.buildAiRecallContext(raw).orEmpty()
                 val histCtx = buildBubbleHistoryContext()
                 val nowClock = java.text.SimpleDateFormat("EEEE, dd MMM yyyy hh:mm a", java.util.Locale.US).format(java.util.Date())
-                val sysText = "You are Hinata AI, a warm, smart companion. Live Clock: $nowClock. " +
+                val finRule = if (HinataFinanceNewsManager.isLoanOrFinanceRiskQuery(raw)) {
+                    "\n" + HinataFinanceNewsManager.INDIA_FINANCE_ANALYST_DIRECTIVE
+                } else ""
+                val sysText = "You are Lucy (also recognize Hinata or Lusi if spoken by mistake), a sharp, warm, perceptive human peer. Live Clock: $nowClock. " +
                     (if (memCtx.isNotBlank()) "USER MEMORIES:\n$memCtx\n" else "") +
                     (if (histCtx.isNotBlank()) "RECENT CONTEXT:\n$histCtx\n" else "") +
-                    "Reply in 1 to 3 crisp, natural Roman Hinglish sentences. Ground answers strictly in saved memories, recent context, and real facts."
+                    "Understand Hinglish voice-to-text typos silently. Lead directly in 1 to 3 crisp, natural Roman Hinglish sentences (NO stiff servant openings like 'Ji sir...'). Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9).$finRule"
                 val sysInstruction = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysText)))
                 val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", raw))))
                 val res = HinataAiRouter.generateContentWithFallback(
@@ -4385,14 +4463,14 @@ class BubbleService : Service() {
                 mainHandler.post {
                     if (isServiceDestroyed) return@post
                     if (res.ok && res.text.isNotBlank()) {
-                        val reply = res.text.trim()
-                        showPopup("Hinata AI", reply, autoHide = true, hideDelayMs = 5200L)
+                        val reply = CommandParser.normalizeDigitsToEnglish(res.text.trim())
+                        showPopup("Lucy", reply, autoHide = true, hideDelayMs = 6500L)
                         speakHindi(reply)
                     } else if (low.contains("google") || low.contains("search") || low.contains("सर्च") || low.contains("youtube")) {
                         presentLaunchOutcome(AppLauncher.openGoogleSearch(this@BubbleService, raw))
                     } else {
                         val msg = "Abhi jawab nahi mil saka — network check karke dobara poochhein."
-                        showPopup("Hinata AI", msg, autoHide = true, hideDelayMs = 3200L)
+                        showPopup("Lucy", msg, autoHide = true, hideDelayMs = 3200L)
                         speakHindi(msg)
                     }
                 }
@@ -4403,7 +4481,7 @@ class BubbleService : Service() {
             presentLaunchOutcome(AppLauncher.openGoogleSearch(this, raw))
         } else {
             val msg = "API key ya internet check karein — abhi offline local commands hi chal sakte hain."
-            showPopup("Hinata AI", msg, autoHide = true, hideDelayMs = 3200L)
+            showPopup("Lucy", msg, autoHide = true, hideDelayMs = 3200L)
             speakHindi(msg)
         }
     }
@@ -4414,7 +4492,7 @@ class BubbleService : Service() {
             val curPkg = HinataAccessibilityService.getCurrentForegroundPackage().lowercase()
             val hint = expectedHint.lowercase()
             if (curPkg.isNotEmpty() && !curPkg.contains(hint) && !hint.contains(curPkg)) {
-                showPopup("Hinata Check", "$label check karein — screen par confirm nahi hua.", autoHide = true, hideDelayMs = 3000L)
+                showPopup("Lucy Check", "$label check karein — screen par confirm nahi hua.", autoHide = true, hideDelayMs = 3000L)
             }
         }, 1200L)
     }
@@ -4488,7 +4566,7 @@ class BubbleService : Service() {
                     if (inGame) {
                         val msg = scheduleBackgroundAlarm(h, m)
                         showPopup("⏰ Game-Safe Alarm", prefix + msg, autoHide = true, hideDelayMs = 3400L)
-                        if (speakStep) speakHindi("Ji Sir! $msg")
+                        if (speakStep) speakHindi(msg)
                     } else {
                         val out = AppLauncher.setAlarm(this, h, m)
                         showPopup(out.popupTitle, prefix + out.popupText, autoHide = true)
@@ -4497,10 +4575,10 @@ class BubbleService : Service() {
                 } else {
                     val parsed = HinataReminderManager.parseNaturalReminder(src)
                     if (parsed != null) {
-                        HinataReminderManager.scheduleReminder(this, "Hinata Alarm", parsed.first)
+                        HinataReminderManager.scheduleReminder(this, "Lucy Alarm", parsed.first)
                         val whenStr = HinataReminderManager.formatReadableTime(parsed.first)
                         showPopup("⏰ Alarm Set", "${prefix}Alarm ($whenStr)", autoHide = true, hideDelayMs = 3500L)
-                        if (speakStep) speakHindi("Ji Sir! $whenStr ka alarm set kar diya hai.")
+                        if (speakStep) speakHindi("$whenStr ka alarm set kar diya hai.")
                     }
                 }
             }
@@ -4619,7 +4697,7 @@ class BubbleService : Service() {
                 if (explicitMini && !isFallbackFakeMiniQuery(cleanQ)) {
                     miniPlayer?.show(cleanQ)
                     showPopup("🎵 Mini YouTube", "${prefix}Chhote window mein: $cleanQ", autoHide = true, hideDelayMs = 3000L)
-                    if (speakStep) speakHindi("Ji Sir! Chhote window mein $cleanQ chala rahi hoon.")
+                    if (speakStep) speakHindi("Chhote window mein $cleanQ chala rahi hoon.")
                 } else {
                     val fgNow = HinataAccessibilityService.getCurrentForegroundPackage()
                     executePlayVisibleScreenVideo(fgNow)
@@ -4628,7 +4706,7 @@ class BubbleService : Service() {
             "close_mini_player" -> {
                 miniPlayer?.close()
                 showPopup("🎵 Mini Player", "${prefix}Mini player band kar diya.", autoHide = true, hideDelayMs = 2400L)
-                if (speakStep) speakHindi("Mini player band kar diya Sir.")
+                if (speakStep) speakHindi("Mini player band kar diya.")
             }
             "return_to_hinata" -> {
                 returnToHinataHome(prefix, speakStep)
@@ -4664,7 +4742,7 @@ class BubbleService : Service() {
                 val kw = d.query.ifEmpty { d.task }
                 val rem = HinataReminderManager.deleteMatching(this, kw)
                 val msg = if (rem != null) "${prefix}Hata diya: ${rem.title}" else "${prefix}Reminder nahi mila."
-                showPopup("Hinata Reminders", msg, autoHide = true, hideDelayMs = 3200L)
+                showPopup("Lucy Reminders", msg, autoHide = true, hideDelayMs = 3200L)
                 if (speakStep) speakHindi(msg)
             }
             "set_reminder" -> {
@@ -4675,11 +4753,11 @@ class BubbleService : Service() {
                     val finalTask = d.task.ifEmpty { t }
                     HinataReminderManager.scheduleReminder(this, finalTask, ms)
                     val whenStr = HinataReminderManager.formatReadableTime(ms)
-                    showPopup("Hinata Reminder", "$prefix$finalTask ($whenStr)", autoHide = true, hideDelayMs = 4200L)
-                    if (speakStep) speakHindi("Ji Sir! Reminder set ho gaya: $finalTask, $whenStr par.")
+                    showPopup("Lucy Reminder", "$prefix$finalTask ($whenStr)", autoHide = true, hideDelayMs = 4200L)
+                    if (speakStep) speakHindi("Reminder set ho gaya: $finalTask, $whenStr par.")
                 } else {
-                    showPopup("Hinata Reminder", "${prefix}Time thoda saaf bolein.", autoHide = true, hideDelayMs = 3200L)
-                    if (speakStep) speakHindi("Sir, kripya time bhi bataiye.")
+                    showPopup("Lucy Reminder", "${prefix}Time thoda saaf bolein.", autoHide = true, hideDelayMs = 3200L)
+                    if (speakStep) speakHindi("Time bhi batao.")
                 }
             }
             "save_memory" -> {
@@ -4689,7 +4767,7 @@ class BubbleService : Service() {
                     val isNew = res.second
                     val label = if (isNew) "${prefix}Memory save: $fact" else "${prefix}Memory updated: $fact"
                     showPopup("🧠 Memory Saved", label, autoHide = true, hideDelayMs = 3500L)
-                    if (speakStep) speakHindi("Ji Sir! Maine yeh apni permanent memory mein save kar liya hai.")
+                    if (speakStep) speakHindi("Yeh memory mein save kar liya hai.")
                 }
             }
             "search_memory" -> {
@@ -4697,8 +4775,8 @@ class BubbleService : Service() {
                 memoryDb?.searchOrRecentAsync(q, 5) { saved ->
                     if (isServiceDestroyed) return@searchOrRecentAsync
                     val msg = if (saved.isEmpty()) "${prefix}Koi matching memory nahi mili." else prefix + saved.joinToString(" | ") { it.content }
-                    showPopup("🧠 Hinata Memory", msg, autoHide = true, hideDelayMs = 4500L)
-                    if (speakStep) speakHindi(if (saved.isEmpty()) "Is baare mein koi memory nahi mili Sir." else "Ji Sir! Mujhe yaad hai: " + saved.first().content)
+                    showPopup("🧠 Lucy Memory", msg, autoHide = true, hideDelayMs = 4500L)
+                    if (speakStep) speakHindi(if (saved.isEmpty()) "Is baare mein koi memory nahi mili." else "Haan yaad hai: " + saved.first().content)
                 }
             }
             "delete_memory" -> {
@@ -4706,7 +4784,7 @@ class BubbleService : Service() {
                 memoryDb?.deleteMatchingMemoryAsync(q) { rem ->
                     if (isServiceDestroyed) return@deleteMatchingMemoryAsync
                     val msg = if (rem != null) "${prefix}Memory hata di: ${rem.content}" else "${prefix}Matching memory nahi mili."
-                    showPopup("🧠 Hinata Memory", msg, autoHide = true, hideDelayMs = 3500L)
+                    showPopup("🧠 Lucy Memory", msg, autoHide = true, hideDelayMs = 3500L)
                     if (speakStep) speakHindi(msg)
                 }
             }
@@ -4725,8 +4803,8 @@ class BubbleService : Service() {
                             showPopup(out.popupTitle, prefix + out.popupText, autoHide = true, hideDelayMs = 3500L)
                             if (speakStep && out.speakText.isNotEmpty()) speakHindi(out.speakText)
                         } else {
-                            showPopup("Hinata Dialer", "${prefix}Contact nahi mila.", autoHide = true)
-                            if (speakStep) speakHindi("Sir, contact nahi mila.")
+                            showPopup("Lucy Dialer", "${prefix}Contact nahi mila.", autoHide = true)
+                            if (speakStep) speakHindi("Contact nahi mila.")
                         }
                     }
                 }
@@ -4741,10 +4819,10 @@ class BubbleService : Service() {
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("Phone Number", pair.second))
                         } catch (_: Exception) {}
                         showPopup("📋 Number Copied", "$prefix${pair.first} — ${pair.second}", autoHide = true, hideDelayMs = 4500L)
-                        if (speakStep) speakHindi("Ji Sir! ${pair.first} ka number copy kar diya hai: ${pair.second}.")
+                        if (speakStep) speakHindi("${pair.first} ka number copy kar diya hai: ${pair.second}.")
                     } else {
-                        showPopup("Hinata Contacts", "${prefix}Number nahi mila.", autoHide = true)
-                        if (speakStep) speakHindi("Sir, number nahi mila.")
+                        showPopup("Lucy Contacts", "${prefix}Number nahi mila.", autoHide = true)
+                        if (speakStep) speakHindi("Number nahi mila.")
                     }
                 }
             }
@@ -4754,10 +4832,10 @@ class BubbleService : Service() {
                     memoryDb?.rememberWithStatus("note", txtNote)
                     try {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Hinata Note", txtNote))
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Lucy Note", txtNote))
                     } catch (_: Exception) {}
                     showPopup("📝 Note Saved", "${prefix}Game-Safe Note saved.", autoHide = true, hideDelayMs = 3200L)
-                    if (speakStep) speakHindi("Ji Sir! Note background mein save kar diya hai.")
+                    if (speakStep) speakHindi("Note background mein save kar diya hai.")
                 } else {
                     val out = AppLauncher.openNotePreFill(this, txtNote)
                     showPopup(out.popupTitle, prefix + out.popupText, autoHide = true, hideDelayMs = 3500L)
@@ -4782,7 +4860,7 @@ class BubbleService : Service() {
                     if (inGame) {
                         miniPlayer?.show(q)
                         showPopup("🎵 Mini YouTube", "${prefix}Chhote window mein: $q", autoHide = true)
-                        if (speakStep) speakHindi("Ji Sir! Chhote window mein $q chala rahi hoon.")
+                        if (speakStep) speakHindi("Chhote window mein $q chala rahi hoon.")
                         return ""
                     }
                     val out = AppLauncher.openYouTube(this, q)
@@ -4801,7 +4879,7 @@ class BubbleService : Service() {
                 if (!inGame && HinataAccessibilityService.instance != null && !AppLauncher.isPaymentOrBankingPackage(fgPkg)) {
                     HinataAccessibilityService.performInAppSearch(q) { ok, info ->
                         mainHandler.post {
-                            showPopup("Hinata AI", prefix + info, autoHide = true)
+                            showPopup("Lucy", prefix + info, autoHide = true)
                             if (ok && speakStep) speakHindi("Search kar diya.")
                         }
                     }
@@ -4817,9 +4895,9 @@ class BubbleService : Service() {
                     if (hasExplicitMiniPlayerTrigger(raw) && !isFallbackFakeMiniQuery(cleanQ)) {
                         miniPlayer?.show(cleanQ)
                         showPopup("🎵 Mini YouTube", "${prefix}Mini YouTube khol diya.", autoHide = true)
-                        if (speakStep) speakHindi("Ji Sir! Mini YouTube chalu kar diya hai.")
+                        if (speakStep) speakHindi("Mini YouTube chalu kar diya hai.")
                     } else {
-                        showPopup("Hinata Game-Safe", "${prefix}Game chalu hai — mini window ke liye 'mini window mein <song>' bolein.", autoHide = true)
+                        showPopup("Lucy Game-Safe", "${prefix}Game chalu hai — mini window ke liye 'mini window mein <song>' bolein.", autoHide = true)
                     }
                     return ""
                 }
@@ -4838,13 +4916,13 @@ class BubbleService : Service() {
             "open_notifications" -> {
                 val ok = HinataAccessibilityService.performOpenNotifications()
                 val msg = if (ok) "Notification panel khol diya." else "Notification panel nahi khula."
-                showPopup("Hinata Notification Shade", prefix + msg, autoHide = true, hideDelayMs = 2000L)
+                showPopup("Lucy Notification Shade", prefix + msg, autoHide = true, hideDelayMs = 2000L)
                 if (speakStep && !ok) speakHindi(msg)
             }
             "open_quick_settings" -> {
                 val ok = HinataAccessibilityService.performQuickSettings()
                 val msg = if (ok) "Quick Settings khol diya." else "Quick Settings nahi khula."
-                showPopup("Hinata Control Panel", prefix + msg, autoHide = true, hideDelayMs = 2000L)
+                showPopup("Lucy Control Panel", prefix + msg, autoHide = true, hideDelayMs = 2000L)
                 if (speakStep && !ok) speakHindi(msg)
             }
             "youtube_seek" -> {
@@ -4866,21 +4944,21 @@ class BubbleService : Service() {
                 if (!off) {
                     HinataAccessibilityService.startAutoScrollReels()
                     showPopup("🎬 Auto-Scroll ON", "${prefix}Auto-scroll shuru kar diya.", autoHide = true, hideDelayMs = 2000L)
-                    if (speakStep) speakHindi("Auto scroll shuru kar diya Sir.")
+                    if (speakStep) speakHindi("Auto scroll shuru kar diya.")
                 } else {
                     HinataAccessibilityService.stopAutoScrollReels()
                     showPopup("🎬 Auto-Scroll OFF", "${prefix}Auto-scroll band kar diya.", autoHide = true, hideDelayMs = 2000L)
-                    if (speakStep) speakHindi("Auto scroll band kar diya Sir.")
+                    if (speakStep) speakHindi("Auto scroll band kar diya.")
                 }
             }
             "click_text" -> {
                 val lbl = d.target.ifEmpty { d.query }
                 val ok = HinataAccessibilityService.clickNodeByText(lbl)
-                showPopup("Hinata Tap", prefix + (if (ok) "Tapped $lbl" else "$lbl nahi mila"), autoHide = true, hideDelayMs = 1800L)
+                showPopup("Lucy Tap", prefix + (if (ok) "Tapped $lbl" else "$lbl nahi mila"), autoHide = true, hideDelayMs = 1800L)
             }
             "answer_only" -> {
-                val reply = d.replyHinglish.ifEmpty { "Ji Sir! Samajh gayi." }
-                showPopup("Hinata AI", prefix + reply, autoHide = true, hideDelayMs = 4500L)
+                val reply = d.replyHinglish.ifEmpty { "Samajh gayi." }
+                showPopup("Lucy", prefix + reply, autoHide = true, hideDelayMs = 4500L)
                 if (speakStep) speakHindi(reply)
             }
             else -> {

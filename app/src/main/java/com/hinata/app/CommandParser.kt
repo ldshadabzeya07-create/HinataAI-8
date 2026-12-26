@@ -38,7 +38,11 @@ sealed class ParsedCommand {
     object RunSelfAudit : ParsedCommand()
     object GmailSmartTriage : ParsedCommand()
     data class ReadNamedEmail(val query: String) : ParsedCommand()
-    data class ReadSocialOrWebArticle(val summarize: Boolean) : ParsedCommand()
+    data class ReadSocialOrWebArticle(
+        val summarize: Boolean,
+        val zoneHint: String = "center",
+        val topicHint: String = ""
+    ) : ParsedCommand()
     data class CleanComposeReply(val rawMessage: String, val targetHint: String = "") : ParsedCommand()
     data class SetCompanionMode(val enableWarmCompanion: Boolean) : ParsedCommand()
     data class ClipboardVaultCommand(val action: String, val index: Int = 1) : ParsedCommand()
@@ -350,7 +354,11 @@ object CommandParser {
     private val CLIPBOARD_PASTE_NUM_RX = Regex("(?:clipboard\\s*(?:se|mein\\s*se)?\\s*(?:number|item|#)?\\s*(\\d{1,2})\\s*(?:paste|likho|type)?|paste\\s+clipboard\\s*(\\d{1,2}))", RegexOption.IGNORE_CASE)
     private val GMAIL_TRIAGE_RX = Regex("(?:(?:mera\\s+)?(?:e?mail|gmail)\\s*(?:kholo|open|check)\\s*(?:karo|karke)?.*?(?:important|naya|new|unread|batao|summary)|naya\\s+e?mail\\s+check|important\\s+e?mail\\s+batao|gmail\\s*(?:inbox\\s*)?(?:check|triage|scan)|ईमेल\\s*(?:खोलो|चेक)\\s*.*?(?:इंपॉर्टेंट|जरूरी|नया))", RegexOption.IGNORE_CASE)
     private val NAMED_EMAIL_RX = Regex("(.+?)\\s+(?:wala|wali|ka|ki|ke)\\s+(?:e?mail|gmail|mail)\\s*(?:kholo|open|padho|read|batao).*$", RegexOption.IGNORE_CASE)
-    private val SOCIAL_READ_RX = Regex("^(?:(?:hinata|lucy|jarvis|hey)[\\s,]+)*(?:(?:is|yeh|ye)\\s+(?:post|article|email|mail|page|tweet|news)\\s+(?:ko\\s+)?)?(?:isko\\s+|iska\\s+)?(?:padho|padh\\s*ke\\s*sunao|summary\\s+batao|summarize\\s*(?:it|this)?|read\\s+(?:this|it)|इसको\\s*पढ़ो|इसका\\s*समरी\\s*बताओ)$", RegexOption.IGNORE_CASE)
+    private val SOCIAL_READ_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(?:(?:is|yeh|ye|this|the)\\s+(?:post|article|email|mail|page|tweet|news|\\u092A\\u094B\\u0938\\u094D\\u091F)(?:\\s+ko)?\\s+|(?:post|article|tweet|feed|\\u092A\\u094B\\u0938\\u094D\\u091F)(?:\\s+ko)?\\s+|(?:beech|bich|middle|center|centre|\\u092C\\u0940\\u091A)\\s*(?:wala|wali|wale|\\u0935\\u093E\\u0932\\u093E|\\u0935\\u093E\\u0932\\u0940)?(?:\\s*(?:post|article|tweet|feed|\\u092A\\u094B\\u0938\\u094D\\u091F))?(?:\\s+(?:ko|ka|ki))?\\s+|(?:isko|iska|\\u0907\\u0938\\u0915\\u094B|\\u0907\\u0938\\u0915\\u093E)\\s+)?(?:padho|padh\\s*ke\\s*sunao|summary\\s+batao|summarize(?:\\s*(?:it|this|karo))?|read(?:\\s+(?:this|it|karo))?|\\u092A\\u0922\\u093C\\u094B|\\u092A\\u0922\\u093C\\s*\\u0915\\u0947\\s*\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913|\\u0907\\u0938\\u0915\\u093E\\s*\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913)[.!\\s]*$", RegexOption.IGNORE_CASE)
+    private val SOCIAL_FEED_EXCLUDE_RX = Regex("(?:email|gmail|mail|message|msg|notification|notif|whatsapp|sms|telegram|pdf|notes?|document|gaana|song|songs|music|video|screen|screenshot|kahani|story|joke|shayari|मैसेज|नोटिफिकेशन|ईमेल|मेल|पीडीएफ|गाना|वीडियो|कहानी|जोक|शायरी)", RegexOption.IGNORE_CASE)
+    private val SOCIAL_TOP_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(?:(?:sabse|ekdum)\\s+)?(?:upar|top|first|\\u090A\\u092A\\u0930|\\u092A\\u0939\\u0932\\u093E|\\u092A\\u0939\\u0932\\u0940)\\s*(?:wala|wali|wale|ka|ki|post|article|tweet|news|feed|\\u0935\\u093E\\u0932\\u093E|\\u0935\\u093E\\u0932\\u0940)?(?:\\s*(?:post|article|tweet|news|feed|\\u092A\\u094B\\u0938\\u094D\\u091F))?(?:\\s*(?:ko|ki|ka))?\\s*(?:padho|padh\\s*ke\\s*sunao|read(?:\\s*karo)?|sunao|summary\\s+batao|summarize(?:\\s*(?:it|this|karo))?|\\u092A\\u0922\\u093C\\u094B|\\u092A\\u0922\\u093C\\s*\\u0915\\u0947\\s*\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913)[.!\\s]*$", RegexOption.IGNORE_CASE)
+    private val SOCIAL_BOTTOM_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(?:(?:sabse|ekdum)\\s+)?(?:niche|neeche|nichle|bottom|last|\\u0928\\u0940\\u091A\\u0947|\\u0906\\u0916\\u093F\\u0930\\u0940|\\u0928\\u093F\\u091A\\u0932\\u093E|\\u0928\\u093F\\u091A\\u0932\\u0940)\\s*(?:wala|wali|wale|ka|ki|post|article|tweet|news|feed|\\u0935\\u093E\\u0932\\u093E|\\u0935\\u093E\\u0932\\u0940)?(?:\\s*(?:post|article|tweet|news|feed|\\u092A\\u094B\\u0938\\u094D\\u091F))?(?:\\s*(?:ko|ki|ka))?\\s*(?:padho|padh\\s*ke\\s*sunao|read(?:\\s*karo)?|sunao|summary\\s+batao|summarize(?:\\s*(?:it|this|karo))?|\\u092A\\u0922\\u093C\\u094B|\\u092A\\u0922\\u093C\\s*\\u0915\\u0947\\s*\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913)[.!\\s]*$", RegexOption.IGNORE_CASE)
+    private val SOCIAL_TOPIC_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(.+?)\\s+(?:(?:wala|wali|wale|\\u0935\\u093E\\u0932\\u093E|\\u0935\\u093E\\u0932\\u0940|\\u0935\\u093E\\u0932\\u0947)(?:\\s+(?:post|article|tweet|feed|news|\\u092A\\u094B\\u0938\\u094D\\u091F))?|(?:post|article|tweet|\\u092A\\u094B\\u0938\\u094D\\u091F))(?:\\s+(?:ko|ka|ki))?\\s+(?:padho|padh\\s*ke\\s*sunao|summary\\s+batao|summarize(?:\\s*(?:it|this|karo))?|read(?:\\s*(?:this|it|karo))?|sunao|\\u092A\\u0922\\u093C\\u094B|\\u092A\\u0922\\u093C\\s*\\u0915\\u0947\\s*\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913)[.!\\s]*$", RegexOption.IGNORE_CASE)
     private val CLEAN_COMPOSE_RX = Regex("(?:reply\\s+box\\s+(?:kholo|open)|(?:is\\s+)?(?:email|mail|post|tweet|page)\\s+(?:mein|me|par|pe)\\s+(?:reply|comment)|(?:isme|is\\s+mein|is\\s+me)\\s+comment\\s+(?:likho|likh\\s+do|type)|(?:reply|comment)\\s+(?:likho|likh\\s+do|type\\s+karo)(?:\\s+ki|\\s+ke)?\\s+.+)", RegexOption.IGNORE_CASE)
     private val FINANCE_BRIEF_RX = Regex("((aaj\\s*ki|aaj\\s*ka|today'?s?|daily|morning|latest)?\\s*(finance|market|stock\\s*market|share\\s*market|business|economy|nifty|sensex)\\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\\s*news\\s*(batao|sunao|padho|dikhao|do)|आज\\s*(?:की|का)?\\s*(?:फाइनेंस|मार्केट|शेयर\\s*बाजार|बिजनेस)\\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))", RegexOption.IGNORE_CASE)
     private val TURN_OFF_RX = Regex("(off|band|stop|disable|बंद|ऑफ)", RegexOption.IGNORE_CASE)
@@ -397,25 +405,20 @@ object CommandParser {
         return candWords.size in 1..3
     }
 
-    private fun normalizeHindiDigits(s: String): String {
-        val sb = StringBuilder(s.length)
-        for (ch in s) {
-            when (ch) {
-                '०' -> sb.append('0')
-                '१' -> sb.append('1')
-                '२' -> sb.append('2')
-                '३' -> sb.append('3')
-                '४' -> sb.append('4')
-                '५' -> sb.append('5')
-                '६' -> sb.append('6')
-                '७' -> sb.append('7')
-                '८' -> sb.append('8')
-                '९' -> sb.append('9')
-                else -> sb.append(ch)
+    fun normalizeDigitsToEnglish(text: String): String {
+        if (text.none { it in '\u0966'..'\u096F' }) return text
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            if (ch in '\u0966'..'\u096F') {
+                sb.append(('0'.code + (ch.code - '\u0966'.code)).toChar())
+            } else {
+                sb.append(ch)
             }
         }
         return sb.toString()
     }
+
+    private fun normalizeHindiDigits(s: String): String = normalizeDigitsToEnglish(s)
 
     fun extractProductQuery(src: String): String {
         return src
@@ -484,6 +487,9 @@ object CommandParser {
             CLEAN_COMPOSE_RX.containsMatchIn(raw) ||
             GMAIL_TRIAGE_RX.containsMatchIn(raw) ||
             NAMED_EMAIL_RX.containsMatchIn(raw) ||
+            SOCIAL_TOP_RX.containsMatchIn(raw) ||
+            SOCIAL_BOTTOM_RX.containsMatchIn(raw) ||
+            SOCIAL_TOPIC_RX.containsMatchIn(raw) ||
             EXAM_MASTERED_RX.containsMatchIn(raw) ||
             CAMERA_VISION_RX.containsMatchIn(raw) ||
             (EXPLICIT_SLEEP_LOCK_RX.containsMatchIn(raw) && LOCAL_MUSIC_KEYWORD_RX.containsMatchIn(raw)) ||
@@ -594,9 +600,39 @@ object CommandParser {
                 .trim(' ', ',', '"', '\'')
             if (q.length >= 2) return ParsedCommand.ReadNamedEmail(q)
         }
+        if (!SOCIAL_FEED_EXCLUDE_RX.containsMatchIn(l)) {
+            if (SOCIAL_TOP_RX.containsMatchIn(l)) {
+                val sum = l.contains("summary") || l.contains("summarize") || l.contains("समरी")
+                return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "top")
+            }
+            if (SOCIAL_BOTTOM_RX.containsMatchIn(l)) {
+                val sum = l.contains("summary") || l.contains("summarize") || l.contains("समरी")
+                return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "bottom")
+            }
+            val topicM = SOCIAL_TOPIC_RX.find(normalizedRaw)
+            if (topicM != null) {
+                val topic = topicM.groupValues[1]
+                    .replace(Regex("^(?:hinata|lucy|jarvis|ld|hey|ye|yeh|is|woh|vo|about)[\\s,]+", RegexOption.IGNORE_CASE), "")
+                    .trim('"', '\'', ' ', ',', '.', '?', '!')
+                val lowT = topic.lowercase()
+                val sum = l.contains("summary") || l.contains("summarize") || l.contains("समरी")
+                if (lowT == "upar" || lowT == "top" || lowT == "first" || lowT == "\u090A\u092A\u0930") {
+                    return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "top")
+                }
+                if (lowT == "niche" || lowT == "neeche" || lowT == "bottom" || lowT == "last" || lowT == "\u0928\u0940\u091A\u0947") {
+                    return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "bottom")
+                }
+                if (lowT in setOf("beech", "bich", "middle", "center", "centre", "is", "ye", "yeh", "\u092C\u0940\u091A")) {
+                    return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "center")
+                }
+                if (topic.length >= 2 && !SOCIAL_FEED_EXCLUDE_RX.containsMatchIn(lowT)) {
+                    return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "topic", topicHint = topic)
+                }
+            }
+        }
         if (SOCIAL_READ_RX.containsMatchIn(l)) {
             val sum = l.contains("summary") || l.contains("summarize") || l.contains("समरी")
-            return ParsedCommand.ReadSocialOrWebArticle(summarize = sum)
+            return ParsedCommand.ReadSocialOrWebArticle(summarize = sum, zoneHint = "center")
         }
 
         // Jarvis House Party Protocols ("Protocol Study" / "Protocol Game" / "Protocol Sleep")

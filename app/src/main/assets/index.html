@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0B0C0E" />
-  <title>Hinata AI v60.0</title>
+  <title>Lucy</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
@@ -430,7 +430,7 @@
     <aside id="historyDrawer" aria-hidden="true" class="absolute inset-y-0 left-0 z-40 w-[82%] max-w-[320px] flex flex-col shadow-2xl select-none">
       <!-- Drawer Header -->
       <div class="px-5 pt-6 pb-4 border-b border-[var(--border-drawer)] flex items-center justify-between shrink-0">
-        <div id="drawerHinataTitle" class="text-[20px] font-semibold tracking-tight text-[var(--text-primary)] leading-none cursor-pointer">Hinata</div>
+        <div id="drawerHinataTitle" class="text-[20px] font-semibold tracking-tight text-[var(--text-primary)] leading-none cursor-pointer">Lucy</div>
         <span class="w-2 h-2 rounded-full bg-[#34A853]"></span>
       </div>
 
@@ -463,41 +463,41 @@
     <!-- Surface A Wrapper: Parallel Translating Main Chat Shell -->
     <div id="mainSurfaceWrapper" class="relative z-10 w-full h-full flex flex-col overflow-hidden">
 
-      <!-- Clean Minimal Top Bar: Menu (Left) | Avatar + Hinata AI (Center) | Camera Vision (Right) -->
+      <!-- Clean Minimal Top Bar: Menu (Left) | Avatar + Lucy (Center) | Camera Vision (Right) -->
       <header class="oled-header px-3.5 py-2.5 flex items-center justify-between backdrop-blur-md sticky top-0 z-20">
         <button id="menuBtn" type="button" class="w-9 h-9 rounded-full hover:bg-[#16181D] flex items-center justify-center text-[var(--text-primary)] cursor-pointer" aria-label="Open Menu">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h12"/></svg>
         </button>
 
-        <button id="orbBtn" type="button" class="flex items-center gap-2.5 px-2.5 py-1 rounded-full hover:bg-[#16181D] cursor-pointer" aria-label="Talk to Hinata">
+        <button id="orbBtn" type="button" class="flex items-center gap-2.5 px-2.5 py-1 rounded-full hover:bg-[#16181D] cursor-pointer" aria-label="Talk to Lucy">
           <span class="relative w-9 h-9 shrink-0 flex items-center justify-center">
             <span class="hinata-halo-ring" style="inset:-2.5px;"></span>
             <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
-              <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Hinata AI" class="w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 14%;" />
-              <img id="hinataImgSpeak" src="hinata_avatar_hd.png" alt="Hinata Speaking" class="hidden opacity-0" />
-              <img id="hinataImgThink" src="hinata_avatar_hd.png" alt="Hinata Thinking" class="hidden opacity-0" />
-              <img id="hinataImgMouth" src="hinata_avatar_hd.png" alt="Hinata Mouth" class="hidden opacity-0" />
-              <img id="hinataImgShy" src="hinata_avatar_hd.png" alt="Hinata Shy" class="hidden opacity-0" />
+              <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 14%;" />
+              <img id="hinataImgSpeak" src="hinata_avatar_hd.png" alt="Lucy Speaking" class="hidden opacity-0" />
+              <img id="hinataImgThink" src="hinata_avatar_hd.png" alt="Lucy Thinking" class="hidden opacity-0" />
+              <img id="hinataImgMouth" src="hinata_avatar_hd.png" alt="Lucy Mouth" class="hidden opacity-0" />
+              <img id="hinataImgShy" src="hinata_avatar_hd.png" alt="Lucy Shy" class="hidden opacity-0" />
             </span>
           </span>
           <span class="text-left leading-tight">
             <span class="flex items-center gap-1.5">
-              <span class="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">Hinata AI</span>
+              <span class="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">Lucy</span>
               <span id="avatarStatusDot"></span>
               <span id="avatarStatePill" class="text-[10px] text-[var(--text-secondary)] font-medium">Live</span>
             </span>
-            <span id="modeSubtitle" class="block text-[10px] text-[var(--text-secondary)] truncate max-w-[175px]">Personal AI Assistant</span>
+            <span id="modeSubtitle" class="block text-[10px] text-[var(--text-secondary)] truncate max-w-[175px]">Personal Assistant</span>
           </span>
         </button>
 
-        <button id="quickCameraBtn" type="button" class="w-9 h-9 rounded-full hover:bg-[#16181D] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" aria-label="Hinata Camera" title="Hinata Camera">
+        <button id="quickCameraBtn" type="button" class="w-9 h-9 rounded-full hover:bg-[#16181D] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" aria-label="Lucy Camera" title="Lucy Camera">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
         </button>
       </header>
 
       <!-- TAB 1: CLEAN OLED CHAT (SURFACE A) -->
       <main id="tabHinata" class="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <div id="voiceStatus" class="sr-only">Tap Hinata to talk</div>
+        <div id="voiceStatus" class="sr-only">Tap Lucy to talk</div>
         <div id="accRebindBanner" class="hidden mx-4 mt-2.5 px-3 py-2 rounded-xl bg-[#FBBF24]/12 border border-[#FBBF24]/35 flex items-center justify-between gap-2 text-[11px] text-[#FDE68A]">
           <span class="min-w-0 leading-snug">Accessibility disconnect hui — scroll/gestures ke liye OFF karke ON karein.</span>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -550,12 +550,12 @@
         <button id="clearAttachBtn" type="button" class="shrink-0 w-5 h-5 rounded-full bg-[#262932] text-[var(--text-secondary)] hover:text-white flex items-center justify-center cursor-pointer">✕</button>
       </div>
 
-      <!-- Bottom Floating Rounded-Pill Input Bar: Text ("Ask Hinata..."), Mic, Send -->
+      <!-- Bottom Floating Rounded-Pill Input Bar: Text ("Ask Lucy..."), Mic, Send -->
       <form id="chatForm" class="shrink-0 w-full px-3 pt-1.5 pb-3 bg-gradient-to-t from-[var(--bg-app)] via-[var(--bg-app)] to-transparent">
         <input id="fileAttachInput" type="file" accept=".txt,.md,.csv,.json,.html,.pdf,.doc,.docx,.xlsx,.png,.jpg,.jpeg,.webp,text/*,image/*" class="hidden" />
         <div class="oled-pill-input flex items-center gap-1.5 pl-3.5 pr-2 py-1.5">
-          <input id="chatInput" type="text" placeholder="Ask Hinata..." class="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#9AA0A6] focus:outline-none" />
-          <button id="micBtn" type="button" title="Voice Talk with Hinata" aria-label="Voice Input" class="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer">
+          <input id="chatInput" type="text" placeholder="Ask Lucy..." class="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#9AA0A6] focus:outline-none" />
+          <button id="micBtn" type="button" title="Voice Talk with Lucy" aria-label="Voice Input" class="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer">
             <span class="mic-energy-ring"></span>
             <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] hinata-lip-reactive">
               <img src="hinata_avatar_hd.png" alt="Voice Talk" class="w-full h-full rounded-full object-cover" style="object-position: 50% 14%;" />
@@ -573,7 +573,7 @@
 
       <!-- Bottom Navigation Bar (Visible only when Private Owner Mode unlocked) -->
       <nav id="bottomNav" class="hidden shrink-0 w-full h-12 bg-[var(--bg-drawer)] border-t border-[var(--border-subtle)] grid grid-cols-2">
-        <button type="button" data-tab="Hinata" class="nav-btn flex items-center justify-center text-[var(--accent-soft)] font-semibold text-xs cursor-pointer">Hinata AI</button>
+        <button type="button" data-tab="Hinata" class="nav-btn flex items-center justify-center text-[var(--accent-soft)] font-semibold text-xs cursor-pointer">Lucy</button>
         <button id="bizNavBtn" type="button" data-tab="Business" class="nav-btn flex items-center justify-center text-[var(--text-secondary)] font-medium text-xs cursor-pointer">LD Prime Nuts</button>
       </nav>
     </div>
@@ -626,6 +626,15 @@
                   <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 </span>
               </button>
+              <div class="oled-row">
+                <div class="min-w-0 pr-2">
+                  <div class="text-[14px] font-medium">Deep Brain Mode</div>
+                  <div id="deepBrainSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Fast default — gemini-3.5-flash-lite</div>
+                </div>
+                <button id="deepBrainSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Deep Brain Mode">
+                  <span class="hinata-switch-knob"></span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1002,6 +1011,7 @@
               <select id="creatorModelSelect" class="oled-input w-full px-3 py-2 text-xs bg-[#0B0C0E]">
                 <option value="auto">Auto Fastest (Flash-Lite)</option>
                 <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-3.5-flash">gemini-3.5-flash (Deep)</option>
                 <option value="gemini-3.8-flash">gemini-3.8-flash</option>
                 <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
                 <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
@@ -1189,7 +1199,7 @@
               <button id="ownerLockBtn" type="button" class="hidden oled-btn-muted shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Lock</button>
             </div>
             <div id="moodRow" class="hidden pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-              <span class="text-xs text-[var(--text-secondary)]">Hinata Mode:</span>
+              <span class="text-xs text-[var(--text-secondary)]">Lucy Mode:</span>
               <div class="flex gap-1.5">
                 <button id="moodBestFriendBtn" type="button" class="px-3 py-1 rounded-lg bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer">Best Friend</button>
                 <button id="moodGfBtn" type="button" class="px-3 py-1 rounded-lg bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Girlfriend</button>
@@ -1204,7 +1214,7 @@
             <div class="oled-row">
               <div class="min-w-0 pr-2">
                 <div class="text-[14px] font-medium">Morning Finance Notification</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Live India &amp; Global 5-point market brief</div>
+                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">High-impact trending India finance &amp; risk brief</div>
               </div>
               <button id="financeBriefSwitch" type="button" role="switch" aria-checked="true" class="hinata-switch on" aria-label="Toggle Daily Finance Brief">
                 <span class="hinata-switch-knob"></span>
@@ -1283,11 +1293,11 @@
             <div>
               <div class="text-[14px] font-semibold">1-Tap JSON Backup &amp; Restore</div>
               <div class="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
-                Exports Memories, Exam Coach 2027 PDF Q&amp;As, schedules, Boss Habit brain &amp; preferences into <code class="text-[#8AB4F8]">Hinata_Backup.json</code>. Raw API keys aur passcodes kabhi export nahi hote.
+                Exports Memories, Exam Coach 2027 PDF Q&amp;As, schedules, Boss Habit brain &amp; preferences into <code class="text-[#8AB4F8]">Lucy_Backup.json</code> (also restores older <code class="text-[#8AB4F8]">Hinata_Backup.json</code>). Raw API keys aur passcodes kabhi export nahi hote.
               </div>
             </div>
             <div class="flex flex-col gap-2.5 pt-1">
-              <button id="safExportBackupBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Export Hinata_Backup.json (SAF)</button>
+              <button id="safExportBackupBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Export Lucy_Backup.json (SAF)</button>
               <button id="safImportBackupBtn" type="button" class="oled-btn-muted w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Restore from Backup JSON (SAF)</button>
             </div>
             <div id="safBackupStatus" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#6EE7B7] leading-relaxed"></div>
@@ -1364,7 +1374,7 @@
       <div id="hinataCard3D" class="relative w-full h-[70dvh] bg-transparent flex flex-col">
         <canvas id="stageButterflyCanvas" class="pointer-events-none absolute inset-0 w-full h-full z-20"></canvas>
         <div class="relative z-30 flex items-center justify-between px-2 pt-2">
-          <span id="stageStateLabel" class="text-[11px] font-medium text-[#8AB4F8]">Hinata Live</span>
+          <span id="stageStateLabel" class="text-[11px] font-medium text-[#8AB4F8]">Lucy Live</span>
           <button id="dismissStageBtn" type="button" aria-label="Close" class="w-9 h-9 rounded-full bg-[#16181D] border border-[var(--border-subtle)] text-[var(--text-primary)] text-sm flex items-center justify-center cursor-pointer">✕</button>
         </div>
         <div class="relative flex-1 w-full flex flex-col items-center justify-center overflow-hidden">
@@ -1372,11 +1382,11 @@
             <span class="hinata-halo-ring-soft"></span>
             <span class="hinata-halo-ring" style="inset:-5px;"></span>
             <div id="stagePortraitSlot" data-3d-slot="stage" class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-              <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Hinata AI" class="hinata-hd-portrait w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 18%;" />
-              <img id="stageImgSpeak" src="hinata_avatar_hd.png" alt="Hinata Speaking" class="hidden opacity-0" />
-              <img id="stageImgThink" src="hinata_avatar_hd.png" alt="Hinata Thinking" class="hidden opacity-0" />
-              <img id="stageImgMouth" src="hinata_avatar_hd.png" alt="Hinata Mouth" class="hidden opacity-0" />
-              <img id="stageImgShy" src="hinata_avatar_hd.png" alt="Hinata Shy" class="hidden opacity-0" />
+              <img id="stageImgIdle" src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: 50% 18%;" />
+              <img id="stageImgSpeak" src="hinata_avatar_hd.png" alt="Lucy Speaking" class="hidden opacity-0" />
+              <img id="stageImgThink" src="hinata_avatar_hd.png" alt="Lucy Thinking" class="hidden opacity-0" />
+              <img id="stageImgMouth" src="hinata_avatar_hd.png" alt="Lucy Mouth" class="hidden opacity-0" />
+              <img id="stageImgShy" src="hinata_avatar_hd.png" alt="Lucy Shy" class="hidden opacity-0" />
             </div>
           </div>
           <div id="stageVoiceArc" class="hinata-voice-arc mt-4"></div>
@@ -1387,7 +1397,7 @@
         <div id="jarvisHudScroll" class="flex-1 overflow-y-auto px-2 py-1 space-y-1.5 scroll-smooth">
           <div id="jarvisUserLine" class="hidden text-[11px] font-medium text-[var(--accent-soft)]"></div>
           <div id="stageCaption" class="text-[14px] leading-relaxed font-medium text-[var(--text-primary)]">
-            Ji LD Sir! Boliye, main sun rahi hoon...
+            Bolo, sun rahi hoon...
           </div>
         </div>
         <div class="flex items-center justify-center gap-2 pt-1">
@@ -1820,7 +1830,7 @@
       showVoiceTestNotice(m);
     });
     if (testSpeakVoiceBtn) testSpeakVoiceBtn.addEventListener('click', () => {
-      speak('Namaste Sir! Yeh meri Hinata voice preview hai.');
+      speak('Namaste! Yeh meri Lucy voice preview hai.');
       showVoiceTestNotice('Voice preview playing...');
     });
     if (testStopAudioBtn) testStopAudioBtn.addEventListener('click', () => {
@@ -2033,12 +2043,40 @@
 
     const companionModeSwitch = document.getElementById('companionModeSwitch');
     const companionModeSubtitle = document.getElementById('companionModeSubtitle');
+    const deepBrainSwitch = document.getElementById('deepBrainSwitch');
+    const deepBrainSubtitle = document.getElementById('deepBrainSubtitle');
     const settingsVaultSummary = document.getElementById('settingsVaultSummary');
     const clipboardVaultList = document.getElementById('clipboardVaultList');
     const clearVaultBtn = document.getElementById('clearVaultBtn');
     const safExportBackupBtn = document.getElementById('safExportBackupBtn');
     const safImportBackupBtn = document.getElementById('safImportBackupBtn');
     const safBackupStatus = document.getElementById('safBackupStatus');
+
+    const DEEP_BRAIN_KEY = 'lucy_deep_brain_v1';
+    let deepBrainMode = false;
+    try { deepBrainMode = localStorage.getItem(DEEP_BRAIN_KEY) === '1'; } catch (e) {}
+
+    function setDeepBrainUi(enabled) {
+      deepBrainMode = !!enabled;
+      try { localStorage.setItem(DEEP_BRAIN_KEY, deepBrainMode ? '1' : '0'); } catch (e) {}
+      if (deepBrainSwitch) {
+        deepBrainSwitch.classList.toggle('on', deepBrainMode);
+        deepBrainSwitch.setAttribute('aria-checked', deepBrainMode ? 'true' : 'false');
+      }
+      if (deepBrainSubtitle) {
+        deepBrainSubtitle.textContent = deepBrainMode
+          ? 'Deep Brain ON — gemini-3.5-flash (richer replies)'
+          : 'Fast default — gemini-3.5-flash-lite';
+      }
+      if (typeof updateModeLabel === 'function') updateModeLabel();
+    }
+    setDeepBrainUi(deepBrainMode);
+
+    if (deepBrainSwitch) {
+      deepBrainSwitch.addEventListener('click', () => {
+        setDeepBrainUi(!deepBrainMode);
+      });
+    }
 
     const COMPANION_MODE_KEY = 'hinata_warm_companion_v1';
     let warmCompanionMode = false;
@@ -2142,11 +2180,11 @@
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = 'Hinata_Backup.json';
+          a.download = 'Lucy_Backup.json';
           document.body.appendChild(a);
           a.click();
           a.remove();
-          showSafBackupMsg('Hinata_Backup.json downloaded.');
+          showSafBackupMsg('Lucy_Backup.json downloaded.');
         }
       });
     }
@@ -2164,7 +2202,7 @@
         const res = JSON.parse(jsonStr || '{}');
         if (res.ok) {
           const msg = mode === 'export'
-            ? (res.message || 'Hinata_Backup.json saved!')
+            ? (res.message || 'Lucy_Backup.json saved!')
             : `Restored: ${res.memoriesImported || 0} memories, ${res.subjectsRestored || 0} subjects, ${res.questionsRestored || 0} Q&As!`;
           showSafBackupMsg(msg, true);
           if (typeof renderMemoryUI === 'function') renderMemoryUI();
@@ -2318,8 +2356,8 @@
 
     function updateModeLabel() {
       modeSubtitle.textContent = savedApiKey
-        ? (ownerUnlocked ? 'Creator Mode • Live AI' : 'Live Gemini AI')
-        : (ownerUnlocked ? 'Creator Mode • Offline' : 'Personal AI Assistant');
+        ? (ownerUnlocked ? 'Creator Mode • Live' : (deepBrainMode ? 'Deep Brain • 3.5 Flash' : 'Fast Mode'))
+        : (ownerUnlocked ? 'Creator Mode • Offline' : 'Personal Assistant');
     }
 
     function unlockCreatorWithCode(rawCode) {
@@ -2558,7 +2596,7 @@
       }
       suggestions.push('Install/open Android APK for full native permission, Accessibility, Notification & Black-Box audit.');
       const reportText = [
-        'HINATA AI SELF-AUDIT REPORT (WEB PREVIEW / READ-ONLY)',
+        'LUCY SELF-AUDIT REPORT (WEB PREVIEW / READ-ONLY)',
         '== WORKING OK ==',
         ...okList.map(x => '- ' + x),
         '',
@@ -3888,9 +3926,9 @@
         Hinata3DAnimator.triggerGesture(kind);
         openHinataStage3D(msg);
       }
-      if (pWave) pWave.addEventListener('click', () => runPreviewGesture('wave', 'Hi Sir! Main ready hoon.'));
-      if (pShy) pShy.addEventListener('click', () => runPreviewGesture('shy', 'Hehe... thank you Sir!'));
-      if (pHair) pHair.addEventListener('click', () => runPreviewGesture('hairTuck', 'Sun rahi hoon Sir...'));
+      if (pWave) pWave.addEventListener('click', () => runPreviewGesture('wave', 'Hey! Main ready hoon.'));
+      if (pShy) pShy.addEventListener('click', () => runPreviewGesture('shy', 'Hehe... thanks!'));
+      if (pHair) pHair.addEventListener('click', () => runPreviewGesture('hairTuck', 'Sun rahi hoon...'));
     })();
 
     HinataLipSyncEngine.mountArc('stageVoiceArc');
@@ -3919,7 +3957,7 @@
     }
 
     if (dismissStageBtn) dismissStageBtn.addEventListener('click', closeHinataStage3D);
-    if (stageMicBtn) stageMicBtn.addEventListener('click', () => triggerVoiceListening());
+    if (stageMicBtn) stageMicBtn.addEventListener('click', () => triggerVoiceListening(false));
 
     const hinataImgMouth = document.getElementById('hinataImgMouth');
     const hinataImgShy = document.getElementById('hinataImgShy');
@@ -4006,10 +4044,10 @@
       HinataLipSyncEngine.stop();
       removeTypingBubble();
       setAvatarState('idle');
-      voiceStatus.textContent = 'Tap Orb or ask Hinata';
+      voiceStatus.textContent = 'Tap Orb or ask Lucy';
       syncSendStopButton();
       if (!silent && wasGenerating) {
-        addBubble('Hinata', '<span class="text-xs text-[#9AA0A6]">Stopped.</span>');
+        addBubble('Lucy', '<span class="text-xs text-[#9AA0A6]">Stopped.</span>');
       }
       if (chatInput) {
         chatInput.disabled = false;
@@ -4068,7 +4106,7 @@
       } else {
         HinataLipSyncEngine.stop();
         if (avatarStatePill) avatarStatePill.textContent = 'Live';
-        if (stageStateLabel) stageStateLabel.textContent = 'Hinata Live';
+        if (stageStateLabel) stageStateLabel.textContent = 'Lucy Live';
         Hinata3DAnimator.setMoodState('idle');
         showHinataPose('idle');
       }
@@ -4312,7 +4350,7 @@
         try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
         return;
       }
-      const clean = cleanForSpeech(text);
+      const clean = normalizeDigitsToEnglish(cleanForSpeech(text));
       if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
       if (!clean) {
         try { window.AndroidBridge?.notifyWebSpeechIdle?.(); } catch (e) {}
@@ -4443,7 +4481,7 @@
     }
 
     const SESSIONS_KEY = 'hinata_sessions_v2';
-    const WELCOME_HTML = 'Namaste! Main <strong>Hinata AI</strong> hoon. Aapka din kaisa ja raha hai? Bina jhijhak koi bhi baat ya sawal poochh lijiye — main hamesha saath dene ke liye hoon! ❤️';
+    const WELCOME_HTML = 'Namaste! Main <strong>Lucy</strong> hoon. Aapka din kaisa ja raha hai? Bina jhijhak koi bhi baat ya sawal poochh lijiye — main hamesha saath dene ke liye hoon! ❤️';
     let sessions = [];
     let activeSessionId = null;
 
@@ -4501,24 +4539,24 @@
     function renderChat() {
       const active = getActiveSession();
       chatFeed.innerHTML = '';
-      const hasOnlyWelcome = active.messages.length === 1 && active.messages[0].sender === 'Hinata' && String(active.messages[0].html || '').includes('Namaste! Main');
+      const hasOnlyWelcome = active.messages.length === 1 && (active.messages[0].sender === 'Hinata' || active.messages[0].sender === 'Lucy') && String(active.messages[0].html || '').includes('Namaste! Main');
       if (active.messages.length === 0 || hasOnlyWelcome) {
         const hero = document.createElement('div');
         hero.className = 'h-full min-h-[300px] flex flex-col items-center justify-center text-center px-6 py-6 select-none';
         hero.innerHTML = `
           <div id="heroHinataBox" class="relative w-64 h-60 flex items-center justify-center mb-3">
             <canvas id="heroButterflyCanvas" class="pointer-events-none absolute inset-0 w-full h-full z-20"></canvas>
-            <button id="heroHinataBtn" type="button" class="relative z-10 w-40 h-40 group focus:outline-none cursor-pointer flex items-center justify-center" aria-label="Tap Hinata to talk">
+            <button id="heroHinataBtn" type="button" class="relative z-10 w-40 h-40 group focus:outline-none cursor-pointer flex items-center justify-center" aria-label="Tap Lucy to talk">
               <span class="hinata-halo-ring-soft"></span>
               <span class="hinata-halo-ring" style="inset:-4px;"></span>
               <span id="heroHinataPortraitWrap" data-3d-slot="hero" class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-                <img src="hinata_avatar_hd.png" alt="Hinata AI" class="hinata-hd-portrait w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: 50% 18%;" />
+                <img src="hinata_avatar_hd.png" alt="Lucy" class="hinata-hd-portrait w-full h-full rounded-full object-cover group-active:scale-95 transition-transform" style="object-position: 50% 18%;" />
               </span>
             </button>
           </div>
           <div id="heroVoiceArc" class="hinata-voice-arc mb-3"></div>
           <h2 class="text-[25px] leading-tight font-medium tracking-tight text-[#F1F3F5]">Where should we<br>start?</h2>
-          <p class="mt-2 text-xs text-[#9AA0A6] tracking-wide">Tap Hinata to talk</p>
+          <p class="mt-2 text-xs text-[#9AA0A6] tracking-wide">Tap Lucy to talk</p>
         `;
         chatFeed.appendChild(hero);
         const heroBtn = hero.querySelector('#heroHinataBtn');
@@ -4542,7 +4580,7 @@
         } else {
           const prefixSpan = document.createElement('span');
           prefixSpan.className = 'text-[#8AB4F8] font-semibold';
-          prefixSpan.textContent = 'Hinata: ';
+          prefixSpan.textContent = 'Lucy: ';
           const bodySpan = document.createElement('span');
           bodySpan.className = 'hinata-reply-body';
           bodySpan.innerHTML = m.html;
@@ -4555,8 +4593,8 @@
         wrapper.appendChild(content);
 
         const tsLabel = formatBubbleTime(m.ts);
-        const metaLabel = (m.sender === 'Hinata' && (m.model || m.latencyMs))
-          ? `⚡ ${escapeHtml(m.model || 'AI')}${m.latencyMs ? ` • ${(m.latencyMs / 1000).toFixed(1)}s` : ''}`
+        const metaLabel = ((m.sender === 'Hinata' || m.sender === 'Lucy') && (m.model || m.latencyMs))
+          ? `⚡ ${escapeHtml(m.model || 'Gemini')}${m.latencyMs ? ` • ${(m.latencyMs / 1000).toFixed(1)}s` : ''}`
           : '';
         if (tsLabel || metaLabel) {
           const tsRow = document.createElement('div');
@@ -4867,14 +4905,17 @@
 
     function addBubble(sender, html, meta = null) {
       const active = getActiveSession();
-      const safeHtml = sender === 'Hinata' && typeof stripHiddenMemoryTags === 'function'
+      const isAssistant = (sender === 'Hinata' || sender === 'Lucy');
+      let safeHtml = isAssistant && typeof stripHiddenMemoryTags === 'function'
         ? stripHiddenMemoryTags(html)
         : html;
+      if (isAssistant) safeHtml = normalizeDigitsToEnglish(safeHtml);
       if (sender === 'Boss' && active.title === 'New Research Chat') {
         const plain = String(safeHtml || '').replace(/<[^>]+>/g, '').trim();
         active.title = plain.length > 30 ? plain.slice(0, 30) + '...' : plain;
       }
-      const msgObj = { id: makeId(), sender, html: safeHtml, ts: Date.now() };
+      const normSender = isAssistant ? 'Lucy' : sender;
+      const msgObj = { id: makeId(), sender: normSender, html: safeHtml, ts: Date.now() };
       if (meta && meta.model) msgObj.model = String(meta.model);
       if (meta && typeof meta.latencyMs === 'number' && meta.latencyMs > 0) msgObj.latencyMs = Math.round(meta.latencyMs);
       active.messages.push(msgObj);
@@ -4901,7 +4942,7 @@
       const statusEl = document.getElementById('typingBubbleStatus');
       if (!statusEl || !partialText) return;
       typingStreamStarted = true;
-      const cleanPreview = String(partialText).replace(/\[\[MEM:[\s\S]*$/i, '').trim();
+      const cleanPreview = normalizeDigitsToEnglish(String(partialText).replace(/\[\[MEM:[\s\S]*$/i, '').trim());
       if (!cleanPreview) return;
       const sec = ((performance.now() - typingStartedAtMs) / 1000).toFixed(1);
       statusEl.innerHTML = `${escapeHtml(cleanPreview).replace(/\n/g, '<br>')}<div class="mt-1 text-[10px] text-[#6E7681]">${escapeHtml(modelLabel || 'Streaming')} • ${sec}s</div>`;
@@ -4916,7 +4957,7 @@
       const div = document.createElement('div');
       div.id = 'typingBubble';
       div.className = 'bg-[#16181D] border border-[#262932] rounded-2xl rounded-tl-sm px-4 py-3 text-xs mr-6 text-[#9AA0A6]';
-      div.innerHTML = '<span class="text-[#8AB4F8] font-semibold">Hinata:</span> <span id="typingBubbleStatus">Thinking... 0.0s</span>';
+      div.innerHTML = '<span class="text-[#8AB4F8] font-semibold">Lucy:</span> <span id="typingBubbleStatus">Thinking... 0.0s</span>';
       chatFeed.appendChild(div);
       chatFeed.scrollTop = chatFeed.scrollHeight;
       updateTypingBubble(initialModel);
@@ -4974,9 +5015,9 @@
     function launchCameraVisionFromUI() {
       if (window.AndroidBridge && typeof window.AndroidBridge.openCameraVision === 'function') {
         const ok = window.AndroidBridge.openCameraVision('');
-        if (!ok) addBubble('Hinata', 'Camera permission Allow karein, phir dobara try karein.');
+        if (!ok) addBubble('Lucy', 'Camera permission Allow karein, phir dobara try karein.');
       } else {
-        addBubble('Hinata', 'Hinata Camera Android APK mein chalta hai.');
+        addBubble('Lucy', 'Lucy Camera Android APK mein chalta hai.');
       }
     }
     if (quickCameraBtn) quickCameraBtn.addEventListener('click', launchCameraVisionFromUI);
@@ -5929,7 +5970,7 @@
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `hinata-memories-${getLiveClockInfo().isoDate}.json`;
+          a.download = `lucy-memories-${getLiveClockInfo().isoDate}.json`;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -5982,8 +6023,7 @@
           });
         }
         saveMemoryData();
-        const greet = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : 'Ji! ';
-        addBubble('Hinata', `${greet}Birthday (<strong>${escMemHtml(memoryData.birthday || 'cleared')}</strong>) save ho gaya hai.`);
+        addBubble('Hinata', `Birthday (<strong>${escMemHtml(memoryData.birthday || 'cleared')}</strong>) save ho gaya hai.`);
       });
     }
 
@@ -6023,7 +6063,7 @@
         const active = getActiveSession();
         if (!active.messages.some(msg => msg.html.includes('Happy Birthday'))) {
           addBubble('Hinata', ownerUnlocked
-            ? '🎂🎉 <strong>Happy Birthday LD Sir!</strong> Aaj aapka special din hai — main hamesha aapke saath hoon!'
+            ? '🎂🎉 <strong>Happy Birthday!</strong> Aaj aapka special din hai — main hamesha aapke saath hoon!'
             : '🎂🎉 <strong>Happy Birthday!</strong> Wishing you a joyful, successful day ahead!');
         }
       }
@@ -6197,7 +6237,7 @@
 
     function localResearch(query) {
       const q = query.toLowerCase();
-      const prefix = ownerUnlocked ? 'Ji <strong>LD Sir</strong>! ' : 'Ji! ';
+      const prefix = '';
       if (/(kitna\s*baj|kya\s*time|time\s*kya|what\s*time|aaj\s*kaun\s*sa\s*din|aaj\s*(kya|konsi)\s*(date|tarikh)|kitni\s*der\s*se|session\s*time|कितना\s*बज|टाइम\s*क्या|आज\s*कौन\s*सा\s*दिन|आज\s*तारीख|कितनी\s*देर\s*से)/i.test(q)) {
         const clk = getLiveClockInfo();
         const durTxt = clk.sessionMinutes > 0
@@ -6262,7 +6302,7 @@
         };
       }
       return {
-        html: `${prefix}Main Hinata AI hoon. Live jawab ke liye Phone Setup tab me Gemini API Key save karein!`
+        html: `${prefix}Main Lucy hoon. Live jawab ke liye Settings → API Key tab me Gemini API Key save karein!`
       };
     }
 
@@ -6347,6 +6387,13 @@
       'gemini-3.8-flash',
       'gemini-2.5-flash',
       'gemini-3.1-flash-lite'
+    ];
+    const DEFAULT_DEEP_BRAIN_MODELS = [
+      'gemini-3.5-flash',
+      'gemini-3.8-flash',
+      'gemini-2.5-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-2.5-flash-lite'
     ];
     const WORKING_MODEL_CACHE_KEY = 'hinata_working_model_v43';
     const DISCOVERED_MODELS_CACHE_KEY = 'hinata_discovered_models_v43';
@@ -6455,27 +6502,38 @@
 
     function getOrderedGeminiModels(chosenOverride = 'auto') {
       const out = [];
+      const wantDeep = (chosenOverride === 'auto' && typeof deepBrainMode !== 'undefined' && deepBrainMode);
       const addIfOk = (m) => {
         if (!m || m === 'auto' || !isSupportedTextGeminiModel(m) || sessionBadGeminiModels.has(m) || isGeminiModelOnCooldown(m) || out.includes(m)) return;
         out.push(m);
       };
       addIfOk(chosenOverride);
-      addIfOk(getCachedWorkingGeminiModel());
-      for (const m of getCachedDiscoveredGeminiModels()) addIfOk(m);
-      for (const m of DEFAULT_FAST_GEMINI_MODELS) addIfOk(m);
-      if (out.length === 0) return DEFAULT_FAST_GEMINI_MODELS.slice(0, 3);
+      if (wantDeep) {
+        for (const m of DEFAULT_DEEP_BRAIN_MODELS) addIfOk(m);
+        for (const m of getCachedDiscoveredGeminiModels()) {
+          if (!String(m).toLowerCase().includes('lite')) addIfOk(m);
+        }
+        for (const m of getCachedDiscoveredGeminiModels()) addIfOk(m);
+      } else {
+        const cachedWin = getCachedWorkingGeminiModel();
+        if (cachedWin && String(cachedWin).toLowerCase().includes('lite')) addIfOk(cachedWin);
+        for (const m of getCachedDiscoveredGeminiModels()) addIfOk(m);
+        for (const m of DEFAULT_FAST_GEMINI_MODELS) addIfOk(m);
+      }
+      if (out.length === 0) return (wantDeep ? DEFAULT_DEEP_BRAIN_MODELS : DEFAULT_FAST_GEMINI_MODELS).slice(0, 3);
       return out;
     }
 
     function buildModelGenerationConfig(model, omitThinking = false) {
       if (omitThinking) return undefined;
       const low = String(model || '').toLowerCase();
+      const useDeep = (typeof deepBrainMode !== 'undefined' && deepBrainMode && !low.includes('lite'));
       // 2027-2028 future-proof config: zero deprecated sampling params (`temperature`/`topP`/`topK`)
       if (low.includes('gemini-3') || low.includes('gemini-4') || low.includes('gemini-5')) {
-        return { thinkingConfig: { thinkingLevel: 'MINIMAL' } };
+        return { thinkingConfig: { thinkingLevel: useDeep ? 'LOW' : 'MINIMAL' } };
       }
       if (low.includes('2.5')) {
-        return { thinkingConfig: { thinkingBudget: 0 } };
+        return { thinkingConfig: { thinkingBudget: useDeep ? 1024 : 0 } };
       }
       return undefined;
     }
@@ -6594,9 +6652,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       return null;
     }
 
-    function normalizeHindiDigitsJs(str) {
+    function normalizeDigitsToEnglish(str) {
       const map = {'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
       return String(str || '').replace(/[०-९]/g, ch => map[ch] || ch);
+    }
+
+    function normalizeHindiDigitsJs(str) {
+      return normalizeDigitsToEnglish(str);
     }
 
     function parseSleepMinutesJs(raw) {
@@ -6796,7 +6858,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     }
 
     const APP_OPEN_FILLER_TOKENS = new Set([
-      'hinata', 'heena', 'hi', 'hey', 'sir', 'please', 'mere', 'meri', 'mera', 'liye', 'for', 'my',
+      'lucy', 'lusi', 'luci', 'hinata', 'heena', 'hi', 'hey', 'sir', 'please', 'mere', 'meri', 'mera', 'liye', 'for', 'my',
       'app', 'apps', 'application', 'open', 'kholo', 'khol', 'on', 'chalu', 'chalao', 'chala', 'karo', 'kar', 'do', 'de', 'karke',
       'wala', 'wali', 'pe', 'par',
       'को', 'में', 'मे', 'पे', 'पर', 'से', 'का', 'की', 'के', 'मेरे', 'मेरी', 'लिए', 'ऐप', 'ऐप्स', 'एप', 'एप्स', 'एप्प', 'एप्लीकेशन',
@@ -6813,7 +6875,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     function isShortDirectAppLaunchJs(normLower, strippedApp) {
       const noWake = String(normLower || '')
-        .replace(/^(hinata|heena|hi\s*nata|he\s*nata|हिनाता|हीनता)[,\s]*/i, '')
+        .replace(/^(lucy|lusi|luci|लूसी|लुसी|hinata|heena|hi\s*nata|he\s*nata|हिनाता|हीनता)[,\s]*/i, '')
         .trim();
       const words = noWake.split(/\s+/).filter(Boolean);
       if (words.length === 0 || words.length > 6) return false;
@@ -6841,17 +6903,17 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         }
       }
-      setTimeout(() => closeHinataStage3D(), 2200);
+      if (typeof closeHinataStage3D === 'function') setTimeout(() => closeHinataStage3D(), 2200);
     };
 
     window.onHinataFinanceBrief = function(briefText, autoSpeak) {
       try {
-        const cleanBrief = String(briefText || '').trim();
+        const cleanBrief = normalizeDigitsToEnglish(String(briefText || '').trim());
         if (!cleanBrief) return;
         isAiGenerating = false;
         removeTypingBubble();
         syncSendStopButton();
-        const headerTag = '<strong>📈 Hinata Daily Finance Brief</strong><br>';
+        const headerTag = '<strong>📈 Lucy Daily Finance Brief</strong><br>';
         addBubble('Hinata', headerTag + formatRichReplyHtml(cleanBrief, []));
         if (stageCaption) stageCaption.textContent = cleanBrief.slice(0, 180);
         if (isHinataAppHidden()) {
@@ -6864,7 +6926,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     window.onHinataAsyncReply = function(title, text, shouldSpeak, statusOnly) {
       window.__skipImmediateRoutineSpeak = false;
-      const msg = String(text || '').trim();
+      const msg = normalizeDigitsToEnglish(String(text || '').trim());
       if (!msg) return;
       if (statusOnly) {
         if (typeof voiceStatus !== 'undefined' && voiceStatus) voiceStatus.textContent = msg;
@@ -6879,14 +6941,27 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       } else if (shouldSpeak !== false) {
         speak(msg);
       }
-      setTimeout(() => closeHinataStage3D(), 2200);
+      if (typeof closeHinataStage3D === 'function') setTimeout(() => closeHinataStage3D(), 2200);
+    };
+
+    window.onHinataUnifiedHistoryBatch = function(rawJson) {
+      try {
+        const items = JSON.parse(rawJson || '[]');
+        if (!Array.isArray(items) || !items.length) return;
+        items.forEach((it) => {
+          const q = normalizeDigitsToEnglish(String(it.q || 'Camera Scan').trim());
+          const a = normalizeDigitsToEnglish(String(it.a || '').trim());
+          if (q) addBubble('Boss', escapeHtml(q));
+          if (a) addBubble('Hinata', escapeHtml(a).replace(/\n/g, '<br>'));
+        });
+      } catch (e) {}
     };
 
     async function tryExecuteDeviceCommand(cmd) {
       const raw = cmd.trim();
       const normRaw = normalizeHindiDigitsJs(raw);
       const l = normRaw.toLowerCase();
-      const prefix = 'Ji <strong>LD Sir</strong>! ';
+      const prefix = '';
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
         wantsFullVolume ||
@@ -6908,7 +6983,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\s*(band(?:\s*kar(?:\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\s*कर(?:\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\s*kar(?:\s*do)?)?|rok|roko|पॉज़\s*करो|पॉज\s*करो|बंद\s*कर(?:\s*दो)?|रोको)\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)|(?:band\s*kar\s*do|band\s*karo|बंद\s*कर\s*दो|पॉज\s*करो|पॉज़\s*करो))/i.test(l) ||
         /((dusra|doosra|agla|next|change|badlo|badal|naya|another|pichla|pichhla|previous|prev|दूसरा|अगला|पिछला|नेक्स्ट|नया)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\s+(?:ko|को))?\s*(change(?:\s*kar(?:\s*do|o)?)?|badlo|badal\s*do|next|aage|चेंज(?:\s*करो)?|बदलो|बदल\s*दो))/i.test(l) ||
         /(^\s*(?:time|samay|समय)\s*\??\s*$|time\s*batao|टाइम\s*बताओ|kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) ||
-        /(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l) ||
+        /(back\s*to\s*(?:lucy|hinata)|(apne|lucy|hinata)\s*app\s*mein.*wapas|वापस\s*(?:लूसी|हिनाता))/i.test(l) ||
         /((file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer).*\b(song|songs|music|audio|gaana|gana)\b|\b(song|songs|music|audio|gaana|gana)\b.*(file|files|फाइल|फ़ाइल|local|लोकल|mono|मोनो|random|रैंडम|storage|स्टोरेज|offline|ऑफलाइन|\d+\s*(min|mins|minute|minutes|मिनट|hr|hrs|hour|hours|ghant[ae]|घंट[ाे])|aadha\s*ghanta|ek\s*ghant[ae]|आधा\s*घंटा|एक\s*घंट[ाे]|khud\s*band|खुद\s*बंद|sleep\s*timer))/i.test(l) ||
         /(spotify|स्पॉटिफाई|स्पाटिफाई|youtube|यूट्यूब|युट्यूब|युटुब|यूटुब|pdf|पीडीएफ|whatsapp|व्हाट्सएप|वॉट्सएप|alarm|अलार्म|timer|टाइमर|jiocinema|jio cinema|जियो सिनेमा|hotstar|हॉटस्टार|netflix|नेटफ्लिक्स|prime|telegram|टेलीग्राम|instagram|इंस्टाग्राम|facebook|snapchat|gpay|google pay|phonepe|paytm|kholo|open|ओपन|खोलो|खोल|on karo|on karke|chalao|चलाओ|bajao|बजाओ|play|प्ले|download|message|मैसेज|बोलो|कहो|भेजो|लिखो|gaana|गाना|गाने|सॉन्ग|सॉंग|म्यूजिक|म्यूज़िक|sleep\s*timer)/i.test(l);
       if (!looksLikeAction) return false;
@@ -7166,7 +7241,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         ? normRaw.match(/(?:reply(?:\s+(?:karo|kar|de|do|bhejo))?|jawab(?:\s+(?:bhej\s*do|de\s*do|do|bhejo))?|message\s*(?:reply|mein\s*(?:bolo|likho|batao|bhejo))|रिप्लाई(?:\s+(?:करो|कर|दो|दे\s*दो|भेजो))?|जवाब(?:\s+(?:भेज\s*दो|दे\s*दो|दो|भेजो))?|मैसेज\s*(?:में|मे|पे|पर)\s*(?:बोलो|लिखो|बताओ|भेजो))(?:\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\s*\/\s*(?:reply(?:\s+(?:karo|do))?|रिप्लाई(?:\s+(?:करो|दो))?)\s*)?\s+(.+)$/i)
         : null;
 
-      if (/(back\s*to\s*hinata|(apne|hinata)\s*app\s*mein.*wapas|वापस\s*हिनाता)/i.test(l)) {
+      if (/(back\s*to\s*(?:lucy|hinata)|(apne|lucy|hinata)\s*app\s*mein.*wapas|वापस\s*(?:लूसी|हिनाता))/i.test(l)) {
         action = 'return_hinata_home';
       } else if (isFinanceBriefTrigger && window.AndroidBridge && typeof window.AndroidBridge.fetchFinanceNewsBriefNow === 'function') {
         action = 'daily_finance_brief';
@@ -7332,7 +7407,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
 
       if (action === 'return_hinata_home') {
-        addBubble('Hinata', `${prefix}Haan Sir, hum pehle se hi apne Hinata home app mein hain!`);
+        addBubble('Hinata', `${prefix}Haan, hum pehle se hi apne Lucy home app mein hain!`);
         return true;
       }
 
@@ -7534,7 +7609,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         }
         if (h >= 0 && window.AndroidBridge && typeof window.AndroidBridge.setAlarm === 'function') {
-          window.AndroidBridge.setAlarm(h, m, (aiParsed && aiParsed.query) || 'Hinata Alarm');
+          window.AndroidBridge.setAlarm(h, m, (aiParsed && aiParsed.query) || 'Lucy Alarm');
           const ampm = h >= 12 ? 'PM' : 'AM';
           const h12 = h % 12 === 0 ? 12 : h % 12;
           const mStr = String(m).padStart(2, '0');
@@ -7546,7 +7621,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (action === 'timer') {
         const secs = (aiParsed && Number(aiParsed.seconds)) || Number(cleanQuery) || 0;
         if (secs > 0 && window.AndroidBridge && typeof window.AndroidBridge.setTimer === 'function') {
-          window.AndroidBridge.setTimer(secs, (aiParsed && aiParsed.query) || 'Hinata Timer');
+          window.AndroidBridge.setTimer(secs, (aiParsed && aiParsed.query) || 'Lucy Timer');
           addBubble('Hinata', `${prefix}Clock app mein <strong>${secs >= 60 ? Math.round(secs / 60) + ' minute' : secs + ' second'}</strong> ka timer set kar diya hai!`);
           return true;
         }
@@ -7644,7 +7719,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           return true;
         }
         if (typeof window.AndroidBridge.isAccessibilityEnabled === 'function' && !window.AndroidBridge.isAccessibilityEnabled()) {
-          addBubble('Hinata', `${prefix}Swipe gestures ke liye <strong>Settings → Open Accessibility Settings</strong> mein Hinata AI ON karein.`);
+          addBubble('Hinata', `${prefix}Swipe gestures ke liye <strong>Settings → Accessibility Settings</strong> mein Lucy Accessibility ON karein.`);
           return true;
         }
         const ok = action === 'swipe_up_scroll' ? window.AndroidBridge.swipeUpScroll() : window.AndroidBridge.swipeDownScroll();
@@ -7787,7 +7862,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
       const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
       if (userCmd !== '__READ_SCREEN__' && dismissRe.test(userCmd)) {
-        const byeMsg = 'Ji LD Sir! Main apni jagah par baith rahi hoon.';
+        const byeMsg = 'Okay, yahin baith rahi hoon — jab kaam ho awaaz de dena.';
         addBubble('Hinata', byeMsg);
         if (stageCaption) stageCaption.textContent = byeMsg;
         speakText(byeMsg);
@@ -7812,7 +7887,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               return;
             }
           } else {
-            addBubble('Hinata', 'Voice se screen padhne ke liye pehle <strong>Settings → Open Accessibility Settings</strong> me Hinata AI ko ON karein.');
+            addBubble('Hinata', 'Voice se screen padhne ke liye pehle <strong>Settings → Accessibility Settings</strong> me Lucy Accessibility ko ON karein.');
             return;
           }
         } catch (e) {}
@@ -7893,12 +7968,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.__hinataEmotionalTurn = Boolean(isEmotionalTopic);
         const activeVibe = HinataMemoryClient.getVibe();
         const vibeInstructions = !ownerUnlocked
-          ? 'STANDARD MODE BOUNDARY: Maintain a polite, friendly, calm, and respectful ("aap") tone. Keep chat light and natural, zero unsolicited study nagging, and zero overly emotional or romantic behavior.'
+          ? 'PEER DIRECT MODE: Natural, sharp, warm friend & personal assistant ("aap"/"tum"). Lead directly with the answer, ZERO stiff servant phrases ("Ji sir! Main saaf-saaf...", "Ji Sir!", "Ji LD Sir!"), ZERO filler intros, ZERO unsolicited study nagging.'
           : (activeVibe === 'playful'
-              ? 'CREATOR VIBE SYNC (Warm & Playful Best-Friend): Stress-free best-friend vibe with LD Sir — light witty Hindi/Hinglish banter, asking lightly about their mood, day, chai/coffee, or chill energy instead of lecturing or adding study/work pressure.'
-              : (activeVibe === 'focused'
-                  ? 'CREATOR VIBE SYNC (Calm Pro Collaborator): Crisp, warm, supportive collaborator style — zero nagging, zero pressure, clear next steps.'
-                  : 'CREATOR VIBE SYNC (Stress-Free Best-Friend Companion): Default to a warm, relaxed, supportive, playful best-friend vibe with LD Sir — natural Hindi/Hinglish banter, caring check-ins about mood/day/chai/music/chill vibe rather than lecturing or adding study/work pressure.'));
+              ? 'HUMAN PEER MODE (Warm Friendly): Natural Hinglish buddy vibe with wit & warmth when chatting casually, yet crisp direct answers FIRST when factual/practical work is asked. ZERO robotic "Ji Sir!" openings.'
+              : 'HUMAN PEER MODE (Direct & Natural): Warm, sharp companion who talks like a trusted smart friend—matches your energy naturally, leads immediately with the direct answer on tasks/facts/lists, NEVER uses stiff servant intros ("Ji sir! Main saaf-saaf padh pa rahi hoon...", "Ji LD Sir!").');
         let examCoachCtx = '';
         try {
           if (warmCompanionMode && window.AndroidBridge?.examCoachGetDashboard) {
@@ -7909,29 +7982,33 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         } catch (e) {}
         const lateNightCareHint = (warmCompanionMode && clkNow && (Number(clkNow.hour24 || 0) >= 22 || Number(clkNow.hour24 || 0) <= 4))
-          ? ' Late-night study companion warmth: gently remind once in conversation to sip water or rest eyes during breaks—never nag.'
+          ? ' Late-night companion warmth: casually remind once if natural to sip water or rest eyes during breaks—never nag.'
           : '';
         const warmCompanionGuide = warmCompanionMode
-          ? `WARM COMPANION MODE ON: Act as a warm, cheerful, caring late-night study companion in natural conversational Hinglish — light friendly banter, celebrating completed Exam Coach milestones enthusiastically, naturally weaving saved memories without robotic dryness, maintaining respectful healthy boundaries.${lateNightCareHint}${examCoachCtx}`
+          ? `WARM COMPANION MODE ON: Act as a genuine, thoughtful, warm friend & late-night companion in natural conversational Hinglish — light friendly humor when fitting, celebrating wins naturally, weaving saved memories smoothly without robotic servant stiffness ("Ji Sir").${lateNightCareHint}${examCoachCtx}`
           : '';
         const personaStyle = warmCompanionMode
           ? warmCompanionGuide
-          : (!ownerUnlocked
-              ? vibeInstructions
-              : (isEmotionalTopic
-                  ? (hinataMood === 'girlfriend'
-                      ? `${vibeInstructions} Personal/emotional moment: respond with genuine warmth, care, and gentle affection.`
-                      : `${vibeInstructions} Personal/emotional moment: respond like a warm, supportive close companion.`)
-                  : `${vibeInstructions} Keep everyday chats relaxed, warm, and natural.`));
-        const paBehavior = `HUMAN CONVERSATION & COMPANION RULES:
-- ZERO UNSOLICITED STUDY/EXAM NAGGING: NEVER bring up studying, exams, quizzes, syllabus, homework, or ask "aaj kaunsa topic padhna hai?" during greetings ("Hi", "Good morning", "Namaste") or casual chat. Enter study/tutor mode ONLY if the user explicitly asks to study or asks an academic question.
-- Speak naturally like two real humans talking in clear, relaxed Hindi/Hinglish (2-4 natural spoken sentences — zero robotic filler, zero unsolicited giant bullet dumps).
-- When discussing ideas or planning: recall earlier context, give honest pros/cons or a smarter angle, propose a helpful next step, and ask AT MOST 1 light follow-up question.
-- Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] when answering time/date/duration questions.
-- Silent Auto-Memory Extraction: When the user reveals an important personal fact, happy moment, birthday/date/deadline (resolve relative dates like "kal", "parso", "next week" against ${clkNow.isoDate}), work task, preference${ownerUnlocked ? ', or inside joke/style preference' : ''}, append 1 compact hidden tag at the VERY END on a new line:
+          : vibeInstructions;
+        const paBehavior = warmCompanionMode
+          ? `HUMAN CONVERSATION & COMPANION RULES:
+- PEER ENERGY: Talk like a real human friend — never say "Ji Sir!", "Ji LD Sir!", or "Aadesh karein".
+- ZERO UNSOLICITED STUDY/EXAM NAGGING: NEVER bring up studying, exams, quizzes, syllabus, homework, or ask "aaj kaunsa topic padhna hai?" during greetings or casual chat unless user asks.
+- Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals.
+- Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] when asked.
+- Silent Auto-Memory Extraction: When the user reveals an important personal fact, happy moment, birthday/date/deadline (resolve relative dates against ${clkNow.isoDate}), work task, preference${ownerUnlocked ? ', or inside joke/style preference' : ''}, append 1 compact hidden tag at the VERY END on a new line:
   [[MEM:{"cat":"HAPPY_MOMENT|IMPORTANT_DATE|PERSONAL_FACT|WORK_TASK|PEOPLE_PREF${ownerUnlocked ? '|VIBE_STYLE' : ''}","title":"Short title","content":"Clean concise detail","date":"YYYY-MM-DD|MM-DD|null","kw":"comma tags","imp":1..5,"priv":${ownerUnlocked ? '0|1' : '0'}}]]
   Emit ZERO [[MEM:...]] tags on ordinary small talk ("hi", "ok", "haan"), and NEVER mention this tag in prose.
-- Only output long structured lists when explicitly asked for notes, product cards, or study explanations.
+- Keep ALL security boundaries intact (never automate payments/banking/UPI, never decode QR codes, never wake/keep screen on).`
+          : `HUMAN PEER + NO-RAMBLING RULES:
+- PEER VIBE, ZERO STIFFNESS: Sound like an intelligent, warm human friend ("aap"/casual Hinglish matching user mood) — NEVER start replies with robotic servant phrases like "Ji Sir!", "Ji LD Sir!", "Bilkul Sir!", or "Main saaf-saaf padh pa rahi hoon...".
+- DIRECT & CONCISE ON FACTS/TASKS: Lead straight with the point in 1 to 4 crisp sentences (or clean compact points for bills/steps/decisions). Match energy/humor naturally when chatting casually, without pointless filler or follow-up salesy questions.
+- ZERO UNSOLICITED STUDY NAGGING: Never bring up studying or exams during casual chat or greetings.
+- Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals.
+- Live Time Awareness: Use ${clkNow.tag} and [SESSION_TIME: ${clkNow.sessionMinutes} min] ONLY when time/date/duration is asked.
+- Silent Auto-Memory Extraction: When the user states an important fact/date/deadline/preference, append 1 hidden tag at the VERY END:
+  [[MEM:{"cat":"HAPPY_MOMENT|IMPORTANT_DATE|PERSONAL_FACT|WORK_TASK|PEOPLE_PREF${ownerUnlocked ? '|VIBE_STYLE' : ''}","title":"Short title","content":"Clean detail","date":"YYYY-MM-DD|MM-DD|null","kw":"tags","imp":1..5,"priv":${ownerUnlocked ? '0|1' : '0'}}]]
+  Emit ZERO [[MEM:...]] tags on casual small talk.
 - Keep ALL security boundaries intact (never automate payments/banking/UPI, never decode QR codes, never wake/keep screen on).`;
         try { learnHabitFromMessage(clean); } catch (e) {}
         const _moodInfo = (() => { try { return detectUserMoodAndTone(clean); } catch (e) { return { mood: 'normal', guide: '' }; } })();
@@ -7946,7 +8023,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         try { updateQuizModeFromMessage(clean); } catch (e) {}
         const _quizCtx = (() => { try { return getQuizModePrompt(); } catch (e) { return ''; } })();
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}`;
-        const isFinanceExpertQuery = /(finance|market|nifty|sensex|mutual\s*fund|sip|compounding|inflation|mahangai|rbi|repo\s*rate|gold|silver|fd|fixed\s*deposit|debt|equity|stock|share\s*market|tax|itr|gst|crypto|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|फाइनेंस|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
+        const isFinanceRiskLoanQuery = /(loan|emi|credit\s*card|kcc|kisan\s*credit|mudra|pm\s*svanidhi|subsidy|scheme|yojana|yojna|bima|insurance|term\s*plan|health\s*insurance|lic|interest\s*rate|byaj|karz|udhaar|finance|nbfc|bajaj\s*finserv|home\s*loan|car\s*loan|personal\s*loan|gold\s*loan|education\s*loan|bnpl|collateral|cibil|credit\s*score|mutual\s*fund|sip|nps|ppf|epf|fd|share\s*market|nifty|sensex|crypto|rbi|repo\s*rate|लोन|ईएमआई|ब्याज|क्रेडिट\s*कार्ड|योजना|स्कीम|बीमा|कर्ज|फाइनेंस)/i.test(clean);
+        const isFinanceExpertQuery = isFinanceRiskLoanQuery || /(market|compounding|inflation|mahangai|gold|silver|fixed\s*deposit|debt|equity|stock|tax|itr|gst|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
         const isPublicNewsQuery = /(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\s+.{3,}\s+ho\s+raha)/i.test(clean);
         const wantsDownloadOrShopping = /(pdf|link|download|product|recommend|shoes|phone|earbuds|watch|laptop|budget|under\s*\d)/i.test(clean);
         const rawLiveSearchNeed = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|weather|mausam|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|मौसम|बजट)/i.test(clean);
@@ -8006,12 +8084,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           } catch (ne) {}
         }
         if (isFinanceExpertQuery) {
-          financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, natural conversational Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below, and phrase source names naturally inside sentences (e.g., "Economic Times ke mutabik...") without brackets—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.';
-          if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|samachar|update|updates|न्यूज|न्यूज़|आज|ताजा|समाचार|खबर)/i.test(clean) &&
+          const riskAnalystDirective = isFinanceRiskLoanQuery
+            ? ' INDIA FINANCE & LOAN RISK ANALYST: Give practical, unbiased Indian consumer truth (not promotional brochure fluff). Whenever analyzing any loan, EMI, credit card, insurance, or financial scheme, structure clearly into 3 crisp parts in Hindi/Hinglish (English digits 0-9 only): 1) Fayda & Hidden Costs (processing fee, foreclosure/prepayment charges, GST, effective APR vs flat rate, lock-in). 2) Asli Risk (Agar EMI miss hui to kya hoga — penal charges, CIBIL score impact, legal/recovery reality, asset seizure risk on secured loans). 3) Kab lein vs Kab rukein (practical verdict).'
+            : '';
+          financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, natural conversational Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below, and phrase source names naturally inside sentences (e.g., "Economic Times ke mutabik...") without brackets—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.' + riskAnalystDirective;
+          if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|samachar|update|updates|scheme|yojana|loan|rate|न्यूज|न्यूज़|आज|ताजा|समाचार|खबर)/i.test(clean) &&
               window.AndroidBridge && typeof window.AndroidBridge.getLiveFinancePromptContext === 'function') {
             try {
               const rawFinCtx = String(window.AndroidBridge.getLiveFinancePromptContext() || '').trim();
-              if (rawFinCtx) financeCtx = `\n${rawFinCtx.slice(0, 1100)}`;
+              if (rawFinCtx) financeCtx = `\n${rawFinCtx.slice(0, 1400)}`;
             } catch (fe) {}
           }
         }
@@ -8020,8 +8101,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           ? `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.`
           : `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Hinata, Creator Mode companion and Personal Assistant for LD Sir. ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nNEVER pretend you set an alarm/timer or opened apps unless you actually executed it. STRICT HONESTY RULE: You CANNOT open/write inside the Notes app, delete/edit system files, scan source code, or claim 'mere system me koi bug nahi hai'.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words (e.g., कनाडा/हिंटा/इनता/हीनता = हिनाता, युटुब = YouTube, अमेजॉन = Amazon) without lecturing. Write replies in crisp natural Hindi/Hinglish.${_adaptiveCtx}`
-          : `You are Hinata AI, a polite, helpful Personal Assistant. ${personaStyle} ${paBehavior} Use respectful "aap" phrasing, zero robotic disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, or scanned system files unless a real app action ran.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hindi voice-to-text words without lecturing. Write replies in natural, respectful Hindi/Hinglish.\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}`;
+          ? `You are Lucy, trusted human-like companion and Personal Assistant. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nNEVER pretend you set an alarm/timer or opened apps unless you actually executed it. STRICT HONESTY RULE: You CANNOT open/write inside the Notes app, delete/edit system files, scan source code, or claim 'mere system me koi bug nahi hai'.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hindi/Hinglish with strictly English digits (0-9).${_adaptiveCtx}`
+          : `You are Lucy, a smart, helpful human-like Personal Assistant. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, friendly and respectful ("aap"), zero robotic servant disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, or scanned system files unless a real app action ran.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hindi/Hinglish with strictly English digits (0-9).\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}`;
 
         if (runCtrl.signal.aborted) {
           wasUserCancelled = true;
@@ -8032,14 +8113,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
         const recentLines = [];
         let ctxCharsUsed = 0;
-        const histMsgs = (getActiveSession().messages || []).slice(-7, -1);
+        const maxHistChars = deepBrainMode ? 4200 : 3600;
+        const histMsgs = (getActiveSession().messages || []).slice(-25, -1);
         for (let hi = histMsgs.length - 1; hi >= 0; hi--) {
           const hm = histMsgs[hi];
           const withUrls = String(hm.html || '').replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([^<]*)<\/a>/gi, '$2 ($1)');
-          const cleanLine = withUrls.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+          const cleanLine = withUrls.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
           if (!cleanLine) continue;
-          const row = `${hm.sender === 'Boss' ? 'User' : 'Hinata'}: ${cleanLine}`;
-          if (ctxCharsUsed + row.length > 1200) break;
+          const row = `${hm.sender === 'Boss' ? 'User' : 'Lucy'}: ${cleanLine}`;
+          if (ctxCharsUsed + row.length > maxHistChars) break;
           ctxCharsUsed += row.length + 1;
           recentLines.unshift(row);
         }
@@ -8055,13 +8137,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               ];
 
         const chatStartedMs = performance.now();
-        const overallDeadlineMs = chatStartedMs + 22000;
+        const budgetTotalMs = deepBrainMode ? 28000 : 22000;
+        const overallDeadlineMs = chatStartedMs + budgetTotalMs;
         hardWatchdogId = setTimeout(() => {
           if (!runCtrl.signal.aborted) {
             runCtrl.__abortReason = 'hard_watchdog';
             try { runCtrl.abort('hard_watchdog'); } catch (e) {}
           }
-        }, 22500);
+        }, budgetTotalMs + 500);
 
         const modelQueue = initialModels.slice(0, 3);
         const triedModels = new Set();
@@ -8078,7 +8161,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           updateTypingBubble(model);
           voiceStatus.textContent = `Asking ${model}...`;
           const ctrl = new AbortController();
-          const perAttemptCapMs = useSearch ? 11500 : 10500;
+          const perAttemptCapMs = deepBrainMode ? 15000 : (useSearch ? 11500 : 10500);
           const remainingMs = Math.max(1500, Math.round(overallDeadlineMs - performance.now()));
           const attemptBudgetMs = Math.min(perAttemptCapMs, remainingMs);
           let attemptStage = 'API Connect';
@@ -8313,7 +8396,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                   window.AndroidBridge.recordClientApiLatency(model, Math.round(out.latencyMs || 0));
                 }
               } catch (e) {}
-              const cleanReplyText = extractAndStripHiddenMemories(out.text, userCmd);
+              const cleanReplyText = normalizeDigitsToEnglish(extractAndStripHiddenMemories(out.text, userCmd));
               if (activeAbortController === runCtrl) activeAbortController = null;
               isAiGenerating = false;
               removeTypingBubble();
@@ -8419,12 +8502,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         addBubble('Hinata', reply.html);
         
         speak(reply.html);
-        voiceStatus.textContent = 'Tap Orb or say "Hey Hinata"';
+        voiceStatus.textContent = 'Tap Orb or say "Hey Lucy"';
       }, 250);
     }
 
     orbBtn.addEventListener('click', () => {
-      openHinataStage3D('Ji LD Sir! Boliye, main sun rahi hoon...');
+      openHinataStage3D('Haan bolo, sun rahi hoon...');
       startUnifiedHinataTalk();
     });
 
@@ -8622,11 +8705,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     const permCallAudioBtn = document.getElementById('permCallAudioBtn');
     let bubbleEnabledUi = false;
     try { bubbleEnabledUi = localStorage.getItem('hinata_bubble_ui_v1') === '1'; } catch (e) {}
-    let savedWakeName = 'Hinata';
+    let savedWakeName = 'Lucy';
     try {
       savedWakeName = (window.AndroidBridge && typeof window.AndroidBridge.getWakeWordName === 'function')
-        ? (window.AndroidBridge.getWakeWordName() || 'Hinata')
-        : (localStorage.getItem('hinata_wake_name_v1') || 'Hinata');
+        ? (window.AndroidBridge.getWakeWordName() || 'Lucy')
+        : (localStorage.getItem('hinata_wake_name_v1') || 'Lucy');
     } catch (e) {}
     if (wakeNameInput) wakeNameInput.value = savedWakeName;
 
@@ -8683,7 +8766,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           accBadge.textContent = 'Rebinding ⚠';
           accBadge.className = 'px-2 py-0.5 rounded-full bg-[#FBBF24]/20 text-[#FCD34D] text-[10px] font-medium';
           if (accHelpEl) {
-            accHelpEl.textContent = 'Settings ON hai par Android connect nahi kar raha — Accessibility -> Hinata AI ko OFF karke fir ON karein (ya App Info -> Allow Restricted Settings allow karein).';
+            accHelpEl.textContent = 'Settings ON hai par Android connect nahi kar raha — Accessibility -> Lucy Accessibility ko OFF karke fir ON karein (ya App Info -> Allow Restricted Settings allow karein).';
             accHelpEl.classList.remove('hidden');
           }
           if (accAppInfoBtn) accAppInfoBtn.classList.remove('hidden');
@@ -8732,9 +8815,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
       if (liveText) {
         const heardStr = st.liveHeardText || st.lastHeard || '';
-        const pausedInApp = st.wakeEnabled && String(st.wakeEngineState || '').includes('In Hinata App');
+        const pausedInApp = st.wakeEnabled && (String(st.wakeEngineState || '').includes('In Hinata App') || String(st.wakeEngineState || '').includes('In Lucy App'));
         if (pausedInApp && !st.lastHeard) {
-          liveText.textContent = `Ready ✓ — Hinata app se bahar (Home/YouTube/Reels) aate hi "${savedWakeName}" auto-listen karega (ya Bubble tap karke test karein).`;
+          liveText.textContent = `Ready ✓ — Lucy app se bahar (Home/YouTube/Reels) aate hi "${savedWakeName}" auto-listen karega (ya Bubble tap karke test karein).`;
           liveText.className = 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#4285F4]/35 text-xs text-[#8AB4F8] break-words';
         } else if (st.lastHeard) {
           const scoreStr = (typeof st.lastScorePct === 'number' && st.lastScorePct >= 0)
@@ -8854,7 +8937,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           bubbleSwitch.setAttribute('aria-checked', bubbleEnabledUi ? 'true' : 'false');
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.getWakeWordName === 'function') {
-          savedWakeName = window.AndroidBridge.getWakeWordName() || 'Hinata';
+          savedWakeName = window.AndroidBridge.getWakeWordName() || 'Lucy';
           if (wakeNameInput && document.activeElement !== wakeNameInput) wakeNameInput.value = savedWakeName;
         }
         const ww = (window.AndroidBridge && typeof window.AndroidBridge.isWakeWordEnabled === 'function')
@@ -8898,7 +8981,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     if (saveWakeNameBtn && wakeNameInput) {
       saveWakeNameBtn.addEventListener('click', () => {
-        const nextName = (wakeNameInput.value || '').trim().slice(0, 28) || 'Hinata';
+        const nextName = (wakeNameInput.value || '').trim().slice(0, 28) || 'Lucy';
         savedWakeName = nextName;
         wakeNameInput.value = nextName;
         try { localStorage.setItem('hinata_wake_name_v1', nextName); } catch (e) {}
@@ -9016,7 +9099,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         try { localStorage.setItem('hinata_bubble_ui_v1', '1'); } catch (e) {}
         window.AndroidBridge.startBubbleService();
         refreshBubbleStatus();
-        addBubble('Hinata', 'Floating Bubble ON ho gaya! Ab kisi bhi app me jaakar chhote <strong>H</strong> icon par tap karein.');
+        addBubble('Hinata', 'Floating Bubble ON ho gaya! Ab kisi bhi app me jaakar chhote floating bubble par tap karein.');
       } catch (e) {}
     });
 
@@ -9058,13 +9141,13 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (!window.AndroidBridge.isAccessibilityEnabled()) {
           const msg = typeof window.AndroidBridge.getAccessibilityProblemMessage === 'function'
             ? (window.AndroidBridge.getAccessibilityProblemMessage() || 'Pehle Settings me Accessibility ON karein.')
-            : 'Pehle <strong>Phone Setup</strong> tab me jaakar <strong>Accessibility</strong> ON karein (Hinata AI ko allow karein).';
+            : 'Pehle <strong>Settings</strong> me jaakar <strong>Accessibility</strong> ON karein (Lucy Accessibility ko allow karein).';
           addBubble('Hinata', msg);
           return;
         }
         const screenTxt = (window.AndroidBridge.getLastScreenText() || '').trim();
         if (!screenTxt) {
-          addBubble('Hinata', 'Abhi kisi dusre app ki screen ka text capture nahi hua hai. Pehle koi app (jaise WhatsApp ya Chrome) kholein, phir Hinata me aakar <strong>Read Screen</strong> dabayein!');
+          addBubble('Hinata', 'Abhi kisi dusre app ki screen ka text capture nahi hua hai. Pehle koi app (jaise WhatsApp ya Chrome) kholein, phir Lucy me aakar <strong>Read Screen</strong> dabayein!');
           return;
         }
         askHinata('__READ_SCREEN__', '📱 Screen ka mukhya hissa padh ke sunao');
@@ -9099,7 +9182,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (!file) return;
         const maxBytes = 4 * 1024 * 1024;
         if (file.size > maxBytes) {
-          addBubble('Hinata', 'Sir, yeh file 4 MB se badi hai—kripya chhoti file select kijiye.');
+          addBubble('Hinata', 'Yeh file 4 MB se badi hai — kripya chhoti file select karein.');
           clearPendingAttachment();
           return;
         }
@@ -9133,6 +9216,22 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       });
     }
 
+    let isContinuousSpeechMode = false;
+    let speechPrefixBuffer = '';
+    let speechCommittedBuffer = '';
+    let lastPartialSegment = '';
+
+    function renderDictationBox(interimText) {
+      const joined = [speechPrefixBuffer, speechCommittedBuffer, String(interimText || '').trim()]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      chatInput.value = joined;
+      chatInput.scrollLeft = chatInput.scrollWidth;
+      return joined;
+    }
+
     chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = chatInput.value.trim();
@@ -9140,9 +9239,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (isAiGenerating || isAiSpeaking) stopAllAiActivity(false);
         return;
       }
+      if (listening || isContinuousSpeechMode) {
+        if (micReadyWatchdog) { clearTimeout(micReadyWatchdog); micReadyWatchdog = null; }
+        try { window.AndroidBridge?.stopNativeMic?.(); } catch (err) {}
+        try { if (recognition) recognition.stop(); } catch (err) {}
+        listening = false;
+        isContinuousSpeechMode = false;
+        if (micBtn) micBtn.classList.remove('mic-listening');
+        if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+      }
       if (isAiGenerating || isAiSpeaking) {
         stopAllAiActivity(true);
       }
+      speechPrefixBuffer = '';
+      speechCommittedBuffer = '';
+      lastPartialSegment = '';
       chatInput.value = '';
       if (pendingAttachment) {
         const att = pendingAttachment;
@@ -9167,17 +9278,55 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     window.onNativeSpeechReady = () => {
       listening = true;
       if (micBtn) micBtn.classList.add('mic-listening');
-      if (stageMicBtn) stageMicBtn.textContent = 'Listening...';
-      voiceStatus.textContent = 'Boliye Sir... (Sun rahi hoon)';
-      if (stageCaption) stageCaption.textContent = 'Boliye Sir... (Sun rahi hoon)';
+      if (!isContinuousSpeechMode && stageMicBtn) stageMicBtn.textContent = 'Listening...';
+      const listenMsg = isContinuousSpeechMode
+        ? 'Long speech ON — aaram se bolte rahiye (pause/stop ke liye mic tap karein)...'
+        : 'Bolo, sun rahi hoon...';
+      voiceStatus.textContent = listenMsg;
+      if (!isContinuousSpeechMode && stageCaption) stageCaption.textContent = listenMsg;
       setAvatarState('listening');
     };
 
     window.onNativeSpeechPartial = (txt) => {
       if (!txt) return;
+      if (isContinuousSpeechMode) {
+        lastPartialSegment = String(txt || '').trim();
+        const combined = renderDictationBox(lastPartialSegment);
+        voiceStatus.textContent = `Sun rahi hoon: "${combined.slice(-38)}"`;
+        return;
+      }
       chatInput.value = txt;
       voiceStatus.textContent = `Sun rahi hoon: "${txt.slice(0, 35)}${txt.length > 35 ? '...' : ''}"`;
       if (stageCaption) stageCaption.textContent = txt;
+    };
+
+    window.onNativeSpeechSegment = (seg) => {
+      const cleanSeg = String(seg || '').trim();
+      lastPartialSegment = '';
+      if (!cleanSeg) return;
+      speechCommittedBuffer = [speechCommittedBuffer, cleanSeg].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+      const combined = renderDictationBox('');
+      if (voiceStatus) voiceStatus.textContent = `Captured (${combined.length} chars) — bolte rahiye...`;
+    };
+
+    window.onNativeSpeechSegmentDone = () => {
+      listening = false;
+      isContinuousSpeechMode = false;
+      if (lastPartialSegment) {
+        speechCommittedBuffer = [speechCommittedBuffer, lastPartialSegment].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+        lastPartialSegment = '';
+      }
+      if (micBtn) micBtn.classList.remove('mic-listening');
+      if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+      const finalBoxText = renderDictationBox('');
+      speechPrefixBuffer = finalBoxText;
+      speechCommittedBuffer = '';
+      setAvatarState('idle');
+      if (voiceStatus) {
+        voiceStatus.textContent = finalBoxText
+          ? 'Bol liya — Send dabayein ya aur jodein'
+          : 'Tap Lucy to talk';
+      }
     };
 
     function matchClientWakePhrase(raw) {
@@ -9191,12 +9340,12 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         }
       } catch (e) {}
-      const activeName = (savedWakeName || 'Hinata').trim();
+      const activeName = (savedWakeName || 'Lucy').trim();
       const escaped = activeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const leadRx = new RegExp(`^(?:hey|hi|ok|okay|hello)?\\s*(?:${escaped})(?:[,.:!\\s]+(.*))?$`, 'i');
       const m = text.match(leadRx);
       if (m) return { matched: true, inlineCommand: (m[1] || '').trim() };
-      if (/^(?:hey|hi|ok|okay|hello)?\s*(?:hinata|hinta|heena|hinataa|हिनाता|हिनाटा|हिना|ld|l\s*d|jarvis|lucy|mary)$/i.test(text)) {
+      if (/^(?:hey|hi|ok|okay|hello)?\s*(?:lucy|lusi|luci|लूसी|लुसी|hinata|hinta|heena|hinataa|हिनाता|हिनाटा|हिना|ld|l\s*d|jarvis|mary)$/i.test(text)) {
         return { matched: true, inlineCommand: '' };
       }
       return { matched: false, inlineCommand: text };
@@ -9204,9 +9353,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     window.onInAppWakeActivated = (wakeUsed) => {
       awake = true;
-      const wLabel = String(wakeUsed || savedWakeName || 'Hinata').trim();
-      openHinataStage3D(`Ji • "${wLabel}" Sun rahi hoon...`);
-      if (voiceStatus) voiceStatus.textContent = `Ji • "${wLabel}" Sun rahi hoon...`;
+      const wLabel = String(wakeUsed || savedWakeName || 'Lucy').trim();
+      openHinataStage3D(`Haan • "${wLabel}" Sun rahi hoon...`);
+      if (voiceStatus) voiceStatus.textContent = `Haan • "${wLabel}" Sun rahi hoon...`;
       setAvatarState('listening');
     };
 
@@ -9219,6 +9368,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     };
 
     window.onNativeSpeechResult = (txt) => {
+      if (isContinuousSpeechMode) {
+        if (txt) window.onNativeSpeechSegment(txt);
+        window.onNativeSpeechSegmentDone();
+        return;
+      }
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
       if (stageMicBtn) stageMicBtn.textContent = 'Speak';
@@ -9228,20 +9382,24 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const wakeCheck = matchClientWakePhrase(spoken);
         if (wakeCheck.matched && !wakeCheck.inlineCommand) {
           awake = true;
-          openHinataStage3D('Ji LD Sir! Boliye...');
-          addBubble('Hinata', '<strong>Ji LD Sir!</strong> Boliye, kya madad karoon?');
-          speakText('Ji LD Sir! Boliye, kya madad karoon?');
+          openHinataStage3D('Haan bolo, sun rahi hoon...');
+          addBubble('Hinata', 'Haan bolo, kya madad karoon?');
+          speakText('Haan bolo, kya madad karoon?');
           return;
         }
         const cleaned = wakeCheck.matched ? wakeCheck.inlineCommand : spoken;
         askHinata(cleaned || spoken);
       } else {
-        voiceStatus.textContent = 'Tap Hinata to talk';
+        voiceStatus.textContent = 'Tap Lucy to talk';
         setAvatarState('idle');
       }
     };
 
     window.onNativeSpeechEnd = (errCode) => {
+      if (isContinuousSpeechMode) {
+        window.onNativeSpeechSegmentDone();
+        return;
+      }
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
       if (stageMicBtn) stageMicBtn.textContent = 'Speak';
@@ -9258,26 +9416,45 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     let lastMicTapMs = 0;
     let micReadyWatchdog = null;
-    function triggerVoiceListening() {
+    function triggerVoiceListening(continuousMode = false) {
+      const wantContinuous = continuousMode === true;
       const now = Date.now();
       if (now - lastMicTapMs < 350) return; // debounce accidental double-fire
       lastMicTapMs = now;
-      openHinataStage3D('Boliye Sir... (Sun rahi hoon)');
-      if (window.AndroidBridge && typeof window.AndroidBridge.startNativeMic === 'function') {
-        const uiShowsListening = stageMicBtn && /stop|sun rahi|listen/i.test(stageMicBtn.textContent || '');
+      const hasBridgeContinuous = wantContinuous && window.AndroidBridge && typeof window.AndroidBridge.startNativeMicContinuous === 'function';
+      const hasBridgeSingle = window.AndroidBridge && typeof window.AndroidBridge.startNativeMic === 'function';
+      if (hasBridgeContinuous || hasBridgeSingle) {
+        const uiShowsListening = listening || (micBtn && micBtn.classList.contains('mic-listening')) || (stageMicBtn && /stop|sun rahi|listen/i.test(stageMicBtn.textContent || ''));
         if (listening && uiShowsListening) {
           if (micReadyWatchdog) { clearTimeout(micReadyWatchdog); micReadyWatchdog = null; }
           try { window.AndroidBridge.stopNativeMic(); } catch (e) {}
-          listening = false;
-          if (micBtn) micBtn.classList.remove('mic-listening');
-          if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+          if (isContinuousSpeechMode) {
+            window.onNativeSpeechSegmentDone();
+          } else {
+            listening = false;
+            if (micBtn) micBtn.classList.remove('mic-listening');
+            if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+          }
           return;
         }
         // Always cleanly reset ghost state before starting so 1 tap ALWAYS works!
         listening = false;
-        chatInput.value = '';
+        isContinuousSpeechMode = wantContinuous;
+        lastPartialSegment = '';
+        if (wantContinuous) {
+          speechPrefixBuffer = String(chatInput.value || '').trim();
+          speechCommittedBuffer = '';
+        } else {
+          speechPrefixBuffer = '';
+          speechCommittedBuffer = '';
+          chatInput.value = '';
+          openHinataStage3D('Bolo, sun rahi hoon...');
+        }
         if (micReadyWatchdog) clearTimeout(micReadyWatchdog);
-        try { window.AndroidBridge.startNativeMic(); } catch (e) {}
+        try {
+          if (hasBridgeContinuous) window.AndroidBridge.startNativeMicContinuous();
+          else window.AndroidBridge.startNativeMic();
+        } catch (e) {}
         micReadyWatchdog = setTimeout(() => {
           if (!listening && stageMicBtn) stageMicBtn.textContent = 'Speak';
         }, 2000);
@@ -9295,8 +9472,19 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         return;
       }
       try {
+        isContinuousSpeechMode = wantContinuous;
+        lastPartialSegment = '';
+        if (wantContinuous) {
+          speechPrefixBuffer = String(chatInput.value || '').trim();
+          speechCommittedBuffer = '';
+        } else {
+          speechPrefixBuffer = '';
+          speechCommittedBuffer = '';
+          chatInput.value = '';
+          openHinataStage3D('Bolo, sun rahi hoon...');
+        }
         recognition = new SR();
-        recognition.lang = 'hi-IN';
+        recognition.lang = 'en-IN';
         recognition.continuous = true;
         recognition.interimResults = true;
         let finalText = '';
@@ -9306,20 +9494,27 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           let interim = '';
           for (let i = event.resultIndex; i < event.results.length; i++) {
             const txt = event.results[i][0].transcript;
-            if (event.results[i].isFinal) finalText += txt + ' ';
-            else interim += txt;
+            if (event.results[i].isFinal) {
+              if (wantContinuous) window.onNativeSpeechSegment(txt);
+              else finalText += txt + ' ';
+            } else {
+              interim += txt;
+            }
           }
-          window.onNativeSpeechPartial((finalText + interim).trim());
+          window.onNativeSpeechPartial(wantContinuous ? interim.trim() : (finalText + interim).trim());
         };
         recognition.onerror = () => window.onNativeSpeechEnd('error');
-        recognition.onend = () => window.onNativeSpeechResult((finalText || chatInput.value).trim());
+        recognition.onend = () => {
+          if (wantContinuous) window.onNativeSpeechSegmentDone();
+          else window.onNativeSpeechResult((finalText || chatInput.value).trim());
+        };
         recognition.start();
       } catch (e) {
         window.onNativeSpeechEnd('exception');
       }
     }
     if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
-    if (micBtn) micBtn.addEventListener('click', triggerVoiceListening);
+    if (micBtn) micBtn.addEventListener('click', () => triggerVoiceListening(true));
     try { applyOwnerUI(); } catch (e) {}
 
     const liveCallModal = document.getElementById('liveCallModal');
@@ -9371,7 +9566,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         Hinata3DAnimator.refreshMount();
       } else if (state === 'speaking') {
         liveCallModal.classList.remove('hidden');
-        if (liveCallStatus) liveCallStatus.textContent = detail || 'Hinata bol rahi hai...';
+        if (liveCallStatus) liveCallStatus.textContent = detail || 'Lucy bol rahi hai...';
         setLiveCallSpeakingAnim(true);
         HinataButterflyCanvas.refresh();
         Hinata3DAnimator.refreshMount();
@@ -9405,7 +9600,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
   <div id="liveCallModal" class="hidden fixed inset-0 z-50 bg-[#0B0C0E]/96 backdrop-blur-md flex flex-col items-center justify-between py-12 px-6 overflow-hidden">
     <canvas id="liveCallButterflyCanvas" class="pointer-events-none absolute inset-0 w-full h-full z-10"></canvas>
     <div class="relative z-20 text-center">
-      <div class="text-[#FDE68A] text-xs font-semibold tracking-widest uppercase">Hinata Live</div>
+      <div class="text-[#FDE68A] text-xs font-semibold tracking-widest uppercase">Lucy Live</div>
       <div id="liveCallStatus" class="text-[#F1F3F5] text-lg font-semibold mt-2">Connecting...</div>
     </div>
     <div class="relative z-20 flex flex-col items-center">
@@ -9413,7 +9608,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         <span class="hinata-halo-ring-soft" style="inset:-28px;"></span>
         <div id="liveCallRing" class="hinata-halo-ring" style="inset:-6px;"></div>
         <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block p-[4px] rounded-full bg-[#0B0C0E] hinata-gold-shimmer hinata-lip-reactive">
-          <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Hinata Live" class="hinata-hd-portrait w-48 h-48 rounded-full object-cover" style="object-position: 50% 18%;" />
+          <img id="liveCallAvatar" src="hinata_avatar_hd.png" alt="Lucy Live" class="hinata-hd-portrait w-48 h-48 rounded-full object-cover" style="object-position: 50% 18%;" />
         </span>
       </div>
       <div id="liveCallVoiceArc" class="hinata-voice-arc mt-5"></div>

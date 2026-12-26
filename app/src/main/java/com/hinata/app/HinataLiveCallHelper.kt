@@ -154,11 +154,12 @@ class HinataLiveCallHelper(
 
     private fun sendSetupMessage(ws: WebSocket, model: String) {
         val sysText = buildString {
-            append("You are Hinata AI, a warm, natural, friendly Hindi-speaking voice assistant. ")
-            append("CRITICAL: Address the user as 'LD Sir' naturally and speak in crisp, friendly, conversational Hindi / Hinglish like a close friend on a real phone call. ")
-            append("Keep every reply short (1 to 3 natural sentences) so the conversation flows back and forth smoothly. ")
+            append("You are Lucy (also recognizing Hinata or Lusi if spoken by mistake), a sharp, warm, natural Hindi and Hinglish voice peer. ")
+            append("Speak like a perceptive, lively friend on a real phone call — NO stiff robotic servant openings like 'Ji Sir'. ")
+            append("Keep every reply short (1 to 3 natural sentences) so the conversation flows smoothly, matching the user's energy and humor. ")
+            append("Always use standard English digits (0-9). ")
             if (currentIsOwner) {
-                append("Only discuss business or personal details if LD Sir asks about them. ")
+                append("Only discuss business or personal private details if asked directly. ")
             }
             append("Start naturally when greeted.")
         }
@@ -192,7 +193,7 @@ class HinataLiveCallHelper(
                 put("turns", JSONArray().put(JSONObject().apply {
                     put("role", "user")
                     put("parts", JSONArray().put(JSONObject().apply {
-                        put("text", "Call abhi connect hui hai. Turant pyaar aur dosti se bolo: Ji LD Sir! Boliye, main aapki kya madad karoon? Aaj kis baare mein baat karni hai?")
+                        put("text", "Call abhi connect hui hai. Turant warm aur natural friendly andaaz mein bolo: Hey! Bolo, main Lucy hoon — aaj kis baare mein baat karni hai?")
                     }))
                 }))
                 put("turnComplete", true)

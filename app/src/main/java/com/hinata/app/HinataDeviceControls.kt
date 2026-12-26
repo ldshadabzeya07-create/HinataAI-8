@@ -80,7 +80,7 @@ object HinataDeviceControls {
         hideUiBefore?.invoke()
         mainHandler.postDelayed({
             val ok = HinataAccessibilityService.performScreenshot()
-            onResult(ok, if (ok) "Screenshot le liya Sir!" else "Screenshot nahi ho saka.")
+            onResult(ok, if (ok) "Screenshot le liya hai." else "Screenshot nahi ho saka.")
         }, 180L)
     }
 
@@ -211,8 +211,8 @@ object HinataDeviceControls {
                     appCtx.startActivity(launchIntent)
                     onResult(
                         true,
-                        if (targetWhatsApp) "Aakhiri screenshot WhatsApp par share ke liye khol diya Sir!"
-                        else "Aakhiri screenshot share sheet khol di Sir!"
+                        if (targetWhatsApp) "Aakhiri screenshot WhatsApp par share ke liye khol diya."
+                        else "Aakhiri screenshot share sheet khol di."
                     )
                 } catch (_: Exception) {
                     if (targetWhatsApp) {

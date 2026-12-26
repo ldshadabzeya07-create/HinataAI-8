@@ -1,4 +1,5 @@
 <resources>
-    <string name="app_name">Hinata AI</string>
-    <string name="accessibility_desc">Hinata AI ko dusre apps ki screen ka text padh kar aapko samjhane ki permission deta hai.</string>
+    <string name="app_name">Lucy</string>
+    <string name="accessibility_label">Lucy Accessibility</string>
+    <string name="accessibility_desc">Lucy Accessibility ko dusre apps ki screen ka text padh kar aapko samjhane ki permission deta hai.</string>
 </resources>
