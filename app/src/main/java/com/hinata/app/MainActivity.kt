@@ -3297,7 +3297,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                webView.evaluateJavascript("(function(){ return window.handleAndroidBack ? window.handleAndroidBack() : false; })()") { res ->
+                webView.evaluateJavascript("(function(){ return typeof window.handleLucyBackPress === 'function' ? window.handleLucyBackPress() : (window.handleAndroidBack ? window.handleAndroidBack() : false); })()") { res ->
                     if (res != "true") {
                         if (webView.canGoBack()) webView.goBack() else finish()
                     }

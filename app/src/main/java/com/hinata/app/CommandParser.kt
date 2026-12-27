@@ -238,7 +238,9 @@ object CommandParser {
     private val SCREEN_TRANSLATE_RX = Regex("(ise\\s*hindi\\s*(mein|me)\\s*samjhao|screen\\s*translate|is\\s*page\\s*ka\\s*(summary|matlab)|screen\\s*(ka\\s*)?summary|screen\\s*samjhao|hindi\\s*(mein|me)\\s*translate|screen\\s*padh(?:o|\\s*ke\\s*sunao)?|read\\s*(?:this\\s*)?screen|screen\\s*(?:par|pe)\\s*kya\\s*likha|इसे\\s*हिंदी\\s*में\\s*समझाओ|स्क्रीन\\s*ट्रांसलेट|इस\\s*पेज\\s*का\\s*समरी|स्क्रीन\\s*समझाओ|स्क्रीन\\s*पढ़ो|स्क्रीन\\s*पढ़\\s*के\\s*सुनाओ|स्क्रीन\\s*पर\\s*क्या\\s*लिखा)", RegexOption.IGNORE_CASE)
     private val NOTIF_READ_RX = Regex("((upar\\s*(wala|ka)|sabse\\s*upar|status\\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\\s*(वाला|का)|सबसे\\s*ऊपर|व्हाट्सएप|नया|किसका)\\s*(?:ka\\s*|ke\\s*|par\\s*|pe\\s*|का\\s*|के\\s*|पर\\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\\s*(padho|padh\\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\\s*के\\s*सुनाओ|सुनाओ|आया)|read\\s*notifications?)", RegexOption.IGNORE_CASE)
     private val NOTIF_READ_EXCLUDE_RX = Regex("(whatsapp\\s*(open|kholo)|व्हाट्सएप\\s*(ओपन|खोलो)|message\\s*(bhejo|likho|mein\\s*(bolo|likho|batao))|reply|रिप्लाई|जवाब|मैसेज\\s*(में|मे)\\s*(बोलो|लिखो|बताओ))", RegexOption.IGNORE_CASE)
-    private val NOTIF_REPLY_RX = Regex("(?:reply(?:\\s+(?:karo|kar|do|de\\s*do|bhejo))?|jawab(?:\\s+(?:bhej\\s*do|bhejo|do|de\\s*do))?|message\\s*(?:reply|mein\\s*(?:bolo|likho|batao|bhejo))|रिप्लाई(?:\\s+(?:करो|कर|दो|दे\\s*दो|भेजो))?|जवाब(?:\\s+(?:भेज\\s*दो|दे\\s*दो|दो|भेजो))?|मैसेज\\s*(?:में|मे|पे|पर)\\s*(?:बोलो|लिखो|बताओ|भेजो))(?:\\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\\s*/\\s*(?:reply(?:\\s+(?:karo|do))?|रिप्लाई(?:\\s+(?:करो|दो))?)\\s*)?\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTIF_REPLY_EXPLICIT_CONTEXT_RX = Regex("\\b(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट)\\b", RegexOption.IGNORE_CASE)
+    private val NOTIF_REPLY_STRICT_START_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(?:(?:isko|usko|is\\s*(?:notification|whatsapp|message|msg|chat)|इसको|उसको)\\s+)?(?:reply\\s+(?:karo|kar|do|de\\s*do|bhejo|bhej\\s*do)|jawab\\s+(?:bhej\\s*do|bhejo|de\\s*do)|रिप्लाई\\s+(?:करो|कर|दो|दे\\s*दो|भेजो)|जवाब\\s+(?:भेज\\s*दो|दे\\s*दो))(?:\\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTIF_REPLY_RX = Regex("(?:(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट)(?:\\s+(?:pe|par|mein|me|ka|ki|ke|ko|पे|पर|में|का|की|के|को))?\\s*(?:reply\\s+(?:karo|kar|do|de\\s*do|bhejo|bhej\\s*do)|jawab\\s+(?:bhej\\s*do|bhejo|do|de\\s*do)|रिप्लाई\\s+(?:करो|कर|दो|दे\\s*दो|भेजो)|जवाब\\s+(?:भेज\\s*दो|दे\\s*दो|दो|भेजो))|(?:message|msg|मैसेज)\\s*(?:reply|mein\\s*(?:bolo|likho|batao|bhejo)|में\\s*(?:बोलो|लिखो|बताओ|भेजो))|(?:reply|jawab|रिप्लाई|जवाब)\\s*(?:karo|kar|do|de\\s*do|bhejo|bhej\\s*do|करो|कर|दो|दे\\s*दो|भेजो)\\s+(?:on|in|to|for|pe|par|mein|me)?\\s*(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट))(?:\\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\\s*/\\s*(?:reply(?:\\s+(?:karo|do))?|रिप्लाई(?:\\s+(?:करो|दो))?)\\s*)?\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val NOTIF_REPLY_RECIPIENT_RX = Regex("(whatsapp|व्हाट्सएप)\\s+\\S+\\s+ko\\s+message", RegexOption.IGNORE_CASE)
     private val REPLY_FILLER_ONLY_RX = Regex("^(karo|kar|do|bhejo|bhej\\s*do|करो|कर|दो|भेजो|कि|की)$", RegexOption.IGNORE_CASE)
     private val DOC_READER_RX = Regex("(pdf\\s*(padho|read|sunao|kholo)|document\\s*(padho|read|sunao)|notes\\s*(padho|read|sunao)|पीडीएफ\\s*(पढ़ो|सुनाओ)|डॉक्यूमेंट\\s*(पढ़ो|सुनाओ)|नोट्स\\s*(पढ़ो|सुनाओ))", RegexOption.IGNORE_CASE)
@@ -720,8 +722,14 @@ object CommandParser {
             return ParsedCommand.NeedsAiRouter
         }
 
-        // Smart Notification Reply (checked before Sleep Timer so reply text like "10 minute mein video band" never triggers a timer)
-        val replyMatch = if (!NOTIF_REPLY_RECIPIENT_RX.containsMatchIn(l)) NOTIF_REPLY_RX.find(normalizedRaw) else null
+        // Smart Notification Reply (checked before Sleep Timer so reply text like "10 minute mein video band" never triggers a timer; strict command-only matching so conversational "reply" never hijacks chat)
+        val replyMatch = if (!NOTIF_REPLY_RECIPIENT_RX.containsMatchIn(l)) {
+            if (NOTIF_REPLY_EXPLICIT_CONTEXT_RX.containsMatchIn(l)) {
+                NOTIF_REPLY_RX.find(normalizedRaw) ?: NOTIF_REPLY_STRICT_START_RX.find(normalizedRaw)
+            } else {
+                NOTIF_REPLY_STRICT_START_RX.find(normalizedRaw)
+            }
+        } else null
         if (replyMatch != null) {
             val txt = replyMatch.groupValues[1].trim(' ', ',', '.', ':', '-', '/')
             if (txt.isNotEmpty() && !REPLY_FILLER_ONLY_RX.matches(txt)) {

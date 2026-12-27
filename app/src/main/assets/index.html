@@ -2460,8 +2460,7 @@
       confirmDeleteBtn.addEventListener('click', () => {
         if (pendingDeleteSessId) {
           sessions = sessions.filter(x => x.id !== pendingDeleteSessId);
-          if (!sessions.length) createSession(true);
-          else if (activeSessionId === pendingDeleteSessId) activeSessionId = sessions[0].id;
+          if (!sessions.length || activeSessionId === pendingDeleteSessId) createSession(true);
           saveSessions();
           renderChat();
           renderSessionList();
@@ -2471,7 +2470,18 @@
       });
     }
 
-    window.handleAndroidBack = function() {
+    function isEmptyOrWelcomeOnlySession(sess) {
+      if (!sess || !Array.isArray(sess.messages) || sess.messages.length === 0) return true;
+      return sess.messages.length === 1 && (sess.messages[0].sender === 'Hinata' || sess.messages[0].sender === 'Lucy') && String(sess.messages[0].html || '').includes('Namaste! Main');
+    }
+
+    window.handleLucyBackPress = function() {
+      if (typeof liveCallModal !== 'undefined' && liveCallModal && !liveCallModal.classList.contains('hidden')) {
+        try { if (window.AndroidBridge && window.AndroidBridge.stopLiveCall) window.AndroidBridge.stopLiveCall(); } catch (e) {}
+        if (typeof closeLiveCallUI === 'function') closeLiveCallUI();
+        else liveCallModal.classList.add('hidden');
+        return true;
+      }
       if (creatorUnlockModal && !creatorUnlockModal.classList.contains('hidden')) {
         closeCreatorUnlockModal();
         return true;
@@ -2483,6 +2493,11 @@
       if (deleteConfirmModal && !deleteConfirmModal.classList.contains('hidden')) {
         pendingDeleteSessId = null;
         deleteConfirmModal.classList.add('hidden');
+        return true;
+      }
+      if (examActiveQuizCard && !examActiveQuizCard.classList.contains('hidden')) {
+        if (typeof dismissExamQuizCard === 'function') dismissExamQuizCard(true);
+        else examActiveQuizCard.classList.add('hidden');
         return true;
       }
       if (typeof drawerOpen !== 'undefined' && drawerOpen && typeof closeDrawer === 'function') {
@@ -2498,8 +2513,17 @@
         openTab('Hinata');
         return true;
       }
+      const active = typeof getActiveSession === 'function' ? getActiveSession() : null;
+      const inActiveChat = !tabHinata.classList.contains('hidden') && (!isEmptyOrWelcomeOnlySession(active) || (chatFeed && !document.getElementById('heroHinataBtn')));
+      if (inActiveChat) {
+        if (typeof createSession === 'function') createSession(true);
+        if (typeof renderChat === 'function') renderChat();
+        if (typeof renderSessionList === 'function') renderSessionList();
+        return true;
+      }
       return false;
     };
+    window.handleAndroidBack = window.handleLucyBackPress;
 
     function applyOwnerUI() {
       bottomNav.classList.toggle('hidden', !ownerUnlocked);
@@ -4702,19 +4726,39 @@
     const WELCOME_HTML = 'Namaste! Main <strong>Lucy</strong> hoon. Aapka din kaisa ja raha hai? Bina jhijhak koi bhi baat ya sawal poochh lijiye — main hamesha saath dene ke liye hoon! ❤️';
     let sessions = [];
     let activeSessionId = null;
+    let draftSession = null;
 
     function makeId() {
       return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
 
+    function countUserMessages(sess) {
+      if (!sess || !Array.isArray(sess.messages)) return 0;
+      return sess.messages.filter((m) => m && (m.sender === 'Boss' || m.sender === 'user')).length;
+    }
+
+    function pruneEmptySessions() {
+      sessions = (Array.isArray(sessions) ? sessions : []).filter(
+        (s) => s && Array.isArray(s.messages) && !isEmptyOrWelcomeOnlySession(s)
+      );
+    }
+
     function saveSessions() {
       try {
-        localStorage.setItem(SESSIONS_KEY, JSON.stringify({ activeSessionId, sessions }));
+        pruneEmptySessions();
+        const persistedActiveId = sessions.some((s) => s.id === activeSessionId) ? activeSessionId : null;
+        localStorage.setItem(SESSIONS_KEY, JSON.stringify({ activeSessionId: persistedActiveId, sessions }));
       } catch (e) {}
     }
 
     function getActiveSession() {
-      return sessions.find(s => s.id === activeSessionId) || sessions[0];
+      const existing = sessions.find((s) => s.id === activeSessionId);
+      if (existing) return existing;
+      if (!draftSession || draftSession.id !== activeSessionId) {
+        draftSession = { id: makeId(), title: 'New Research Chat', messages: [] };
+        activeSessionId = draftSession.id;
+      }
+      return draftSession;
     }
 
     function createSession(switchNow = true) {
@@ -4723,9 +4767,8 @@
         title: 'New Research Chat',
         messages: []
       };
-      sessions.unshift(sObj);
+      draftSession = sObj;
       if (switchNow) activeSessionId = sObj.id;
-      saveSessions();
       return sObj;
     }
 
@@ -4928,9 +4971,19 @@
     }
 
     function renderSessionList() {
+      pruneEmptySessions();
       sessionList.innerHTML = '';
+      if (!sessions.length) {
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'px-3.5 py-4 text-xs text-[#7C8492] text-center select-none';
+        emptyEl.textContent = 'No recent chats yet';
+        sessionList.appendChild(emptyEl);
+        return;
+      }
       sessions.forEach((sess) => {
         const isCurrent = sess.id === activeSessionId;
+        const userCount = countUserMessages(sess);
+        const msgBadge = `${userCount} ${userCount === 1 ? 'message' : 'messages'}`;
         const row = document.createElement('div');
         row.className = `flex items-center gap-2.5 px-3.5 py-3 rounded-xl border ${isCurrent ? 'bg-[#1E293B] border-[#4285F4]/45' : 'bg-[#16181D] border-[#262932] hover:bg-[#1C1F26]'}`;
 
@@ -4938,11 +4991,12 @@
         openBtn.type = 'button';
         openBtn.className = 'flex-1 text-left min-w-0 cursor-pointer';
         openBtn.innerHTML = `
-          <div class="text-[13.5px] font-medium text-[#F1F3F5] truncate leading-snug">${sess.title}</div>
-          <div class="text-[11px] text-[#9AA0A6] mt-1 leading-tight">${sess.messages.length} messages</div>
+          <div class="text-[13.5px] font-medium text-[#F1F3F5] truncate leading-snug">${escapeHtml(sess.title || 'Chat')}</div>
+          <div class="text-[11px] text-[#9AA0A6] mt-1 leading-tight">${msgBadge}</div>
         `;
         openBtn.addEventListener('click', () => {
           activeSessionId = sess.id;
+          draftSession = null;
           saveSessions();
           renderChat();
           renderSessionList();
@@ -5137,6 +5191,11 @@
       if (meta && meta.model) msgObj.model = String(meta.model);
       if (meta && typeof meta.latencyMs === 'number' && meta.latencyMs > 0) msgObj.latencyMs = Math.round(meta.latencyMs);
       active.messages.push(msgObj);
+      if (!sessions.some((s) => s.id === active.id)) {
+        sessions.unshift(active);
+        draftSession = null;
+      }
+      activeSessionId = active.id;
       saveSessions();
       renderChat();
     }
@@ -5198,20 +5257,16 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.sessions) && parsed.sessions.length) {
+          const loadedCount = parsed.sessions.length;
           sessions = parsed.sessions;
-          activeSessionId = parsed.activeSessionId || sessions[0].id;
+          pruneEmptySessions();
+          if (sessions.length !== loadedCount) saveSessions();
         }
       }
     } catch (e) {}
-    if (!sessions.length) {
-      createSession(true);
-    } else {
-      const lastActive = sessions.find(s => s.id === activeSessionId) || sessions[0];
-      if (lastActive && Array.isArray(lastActive.messages) && lastActive.messages.length > 0) {
-        createSession(true);
-      }
-    }
+    createSession(true);
     try { renderChat(); } catch (e) {}
+    try { renderSessionList(); } catch (e) {}
 
     if (menuBtn) menuBtn.addEventListener('click', () => {
       if (drawerOpen) closeDrawer();
@@ -5221,11 +5276,8 @@
     if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
 
     if (newChatBtn) newChatBtn.addEventListener('click', () => {
-      const active = getActiveSession();
-      if (active && active.messages && active.messages.length > 0) {
-        createSession(true);
-        renderChat();
-      }
+      createSession(true);
+      renderChat();
       renderSessionList();
       closeDrawer();
     });
@@ -5246,8 +5298,15 @@
       if (!rootEl || !historyDrawer || !mainSurfaceWrapper) return;
       let startX = 0, startY = 0, lastX = 0, lastT = 0, vx = 0, mode = '', startProgress = 0, rafId = 0;
 
-      function canStartOpen(target) {
+      function isTouchInsideEditableOrInputBar(target) {
+        if (!target || typeof target.closest !== 'function') return false;
+        return Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], #chatForm, #chatInput'));
+      }
+
+      function canStartOpen(target, clientX) {
         if (drawerOpen) return false;
+        if (typeof clientX === 'number' && clientX > 24) return false;
+        if (isTouchInsideEditableOrInputBar(target)) return false;
         if (!tabSettings.classList.contains('hidden')) return false;
         if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) return false;
         if (deleteConfirmModal && !deleteConfirmModal.classList.contains('hidden')) return false;
@@ -5258,6 +5317,10 @@
 
       function onStart(clientX, clientY, target) {
         if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        if (isTouchInsideEditableOrInputBar(target)) {
+          mode = '';
+          return;
+        }
         startX = clientX;
         startY = clientY;
         lastX = clientX;
@@ -5266,7 +5329,7 @@
         if (drawerOpen) {
           mode = 'pendingClose';
           startProgress = 1;
-        } else if (canStartOpen(target)) {
+        } else if (canStartOpen(target, clientX)) {
           mode = 'pendingOpen';
           startProgress = 0;
         } else {
@@ -5322,6 +5385,7 @@
 
       rootEl.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1) return;
+        if (isTouchInsideEditableOrInputBar(e.target)) { mode = ''; return; }
         onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
       }, { passive: true });
       rootEl.addEventListener('touchmove', (e) => {
@@ -5333,7 +5397,7 @@
 
       let mouseDown = false;
       rootEl.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || (e.target && e.target.tagName === 'INPUT')) return;
+        if (e.button !== 0 || isTouchInsideEditableOrInputBar(e.target)) return;
         mouseDown = true;
         onStart(e.clientX, e.clientY, e.target);
       });
@@ -7211,7 +7275,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
         /(sleep\s*timer|स्लीप\s*टाइमर|timer\s*(cancel|hatao|band|off|stop|रद्द|हटाओ|बंद)|cancel\s*(sleep\s*)?timer|sab\s*band|सब\s*बंद|screen\s*lock|स्क्रीन\s*लॉक|is\s*platform|इस\s*प्लेटफॉर्म)/i.test(l) ||
         /(camera|कैमरा|third\s*eye|थर्ड\s*आई|dekho\s*(yeh|ye)\s*kya|देखो\s*(ये|यह)\s*क्या|(kaun\s*sa|kaunsi|which)\s*language|कौन\s*सा?\s*भाषा|iske\s*baare\s*mein|इसके\s*बारे\s*में|\bscan\s*(karo|kar|this|it)?\b|स्कैन|^\s*read\s+this\b|photo\s*(leke|khinch|kheench))/i.test(l) ||
-        /((upar\s*(?:wala|ka)|sabse\s*upar|status\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\s*(?:वाला|का)|सबसे\s*ऊपर|व्हाट्सएप|नया|किसका)\s*(?:ka\s*|ke\s*|par\s*|pe\s*|का\s*|के\s*|पर\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|padh\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\s*के\s*सुनाओ|सुनाओ|आया)|(?:reply|jawab|message\s*reply|रिप्लाई|जवाब|मैसेज\s*(?:में|मे|पे|पर)\s*(?:बोलो|लिखो|बताओ|भेजो)))/i.test(l) ||
+        /((upar\s*(?:wala|ka)|sabse\s*upar|status\s*bar|whatsapp|sms|telegram|naya|new|latest|kiska|koi|unread|ऊपर\s*(?:वाला|का)|सबसे\s*ऊपर|व्हाट्सएप|नया|किसका)\s*(?:ka\s*|ke\s*|par\s*|pe\s*|का\s*|के\s*|पर\s*)?(message|msg|notification|मैसेज|नोटिफिकेशन)|(message|msg|notification|मैसेज|नोटिफिकेशन)\s*(padho|padh\s*do|read|sunao|aaya|aaye|पढ़ो|पढ़\s*के\s*सुनाओ|सुनाओ|आया)|^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\s,]+)*(?:(?:isko|usko|is\s*(?:notification|whatsapp|message|msg|chat)|इसको|उसको)\s+)?(?:reply\s+(?:karo|kar|do|de\s*do|bhejo|bhej\s*do)|jawab\s+(?:bhej\s*do|bhejo|de\s*do)|रिप्लाई\s+(?:करो|कर|दो|दे\s*दो|भेजो)|जवाब\s+(?:भेज\s*दो|दे\s*दो))\s+\S+|\b(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट)\b[\s\S]*\b(?:reply|jawab|रिप्लाई|जवाब)\s+(?:karo|kar|do|de\s*do|bhejo|bhej\s*do|करो|कर|दो|दे\s*दो|भेजो)|(?:message|msg|मैसेज)\s*(?:reply|mein\s*(?:bolo|likho|batao|bhejo)|में\s*(?:बोलो|लिखो|बताओ|भेजो)))/i.test(l) ||
         /(torch|flashlight|flash\s*light|टॉर्च|फ्लैशलाइट|\bflash\s*(on|off|chalu|band)|\blight\s*(on|off|chalu|band)|screenshot|screen\s*shot|स्क्रीनशॉट|location\s*(share|bhejo|send|dikhao)|लोकेशन\s*(शेयर|भेजो)|\b(volume|awaz|आवाज|आवाज़|वॉल्यूम)\b|\bmute\b|\bunmute\b|\bdnd\b|do\s*not\s*disturb|silent\s*mode|normal\s*mode|\bwifi\b|\bwi-fi\b|वाईफाई|वाई-फाई|internet\s*panel|\bbluetooth\b|ब्लूटूथ)/i.test(l) ||
         /(battery|बैटरी|charging|चार्जिंग|charge\s*(?:kitna|kitni)|phone\s*status|device\s*status|फ़ोन\s*स्टेटस|फोन\s*स्टेटस|\bstorage\b|स्टोरेज|space\s*(kitna|khali|baki|bacha))/i.test(l) ||
         /(mausam|weather|temperature|barish|thandi|thanda|garmi|humidity|मौसम|तापमान|बारिश|गर्मी|ठंड|ठंडी)/i.test(l) ||
@@ -7585,8 +7649,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const isFinanceBriefTrigger = /((aaj\s*ki|aaj\s*ka|today'?s?|daily|morning|latest)?\s*(finance|market|stock\s*market|share\s*market|business|economy|nifty|sensex)\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\s*news\s*(batao|sunao|padho|dikhao|do)|आज\s*(?:की|का)?\s*(?:फाइनेंस|मार्केट|शेयर\s*बाजार|बिजनेस)\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))/i.test(l);
       const hasUniversalSleepCue = /(sleep\s*timer|स्लीप\s*टाइमर|is\s*platform|इस\s*प्लेटफॉर्म|screen\s*lock|स्क्रीन\s*लॉक|sab\s*band|सब\s*बंद|(gaana|music|song|video|media|गाना|म्यूजिक|वीडियो)\s*(band|stop|बंद)|band\s*kar\s*(dena|de|do)|बंद\s*कर\s*(देना|दे|दो)|spotify|youtube|chrome|instagram|jiosaavn|saavn|mx\s*player|स्पॉटिफाई|यूट्यूब)/i.test(l)
         && /(timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक|stop)/i.test(l);
+      const hasReplyContext = /\b(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट)\b/i.test(l);
+      const replyStrictStartRx = /^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\s,]+)*(?:(?:isko|usko|is\s*(?:notification|whatsapp|message|msg|chat)|इसको|उसको)\s+)?(?:reply\s+(?:karo|kar|do|de\s*do|bhejo|bhej\s*do)|jawab\s+(?:bhej\s*do|bhejo|de\s*do)|रिप्लाई\s+(?:करो|कर|दो|दे\s*दो|भेजो)|जवाब\s+(?:भेज\s*दो|दे\s*दो))(?:\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*\s+(.+)$/i;
+      const replyContextRx = /(?:(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट)(?:\s+(?:pe|par|mein|me|ka|ki|ke|ko|पे|पर|में|का|की|के|को))?\s*(?:reply\s+(?:karo|kar|do|de\s*do|bhejo|bhej\s*do)|jawab\s+(?:bhej\s*do|bhejo|do|de\s*do)|रिप्लाई\s+(?:करो|कर|दो|दे\s*दो|भेजो)|जवाब\s+(?:भेज\s*दो|दे\s*दो|दो|भेजो))|(?:message|msg|मैसेज)\s*(?:reply|mein\s*(?:bolo|likho|batao|bhejo)|में\s*(?:बोलो|लिखो|बताओ|भेजो))|(?:reply|jawab|रिप्लाई|जवाब)\s*(?:karo|kar|do|de\s*do|bhejo|bhej\s*do|करो|कर|दो|दे\s*दो|भेजो)\s+(?:on|in|to|for|pe|par|mein|me)?\s*(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट))(?:\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\s*\/\s*(?:reply(?:\s+(?:karo|do))?|रिप्लाई(?:\s+(?:करो|दो))?)\s*)?\s+(.+)$/i;
       const replyMatch = !/(whatsapp|व्हाट्सएप)\s+\S+\s+ko\s+message/i.test(l)
-        ? normRaw.match(/(?:reply(?:\s+(?:karo|kar|de|do|bhejo))?|jawab(?:\s+(?:bhej\s*do|de\s*do|do|bhejo))?|message\s*(?:reply|mein\s*(?:bolo|likho|batao|bhejo))|रिप्लाई(?:\s+(?:करो|कर|दो|दे\s*दो|भेजो))?|जवाब(?:\s+(?:भेज\s*दो|दे\s*दो|दो|भेजो))?|मैसेज\s*(?:में|मे|पे|पर)\s*(?:बोलो|लिखो|बताओ|भेजो))(?:\s*(?:karo|kar|do|de|करो|कर|दो|कि|की|:|,|-))*(?:\s*\/\s*(?:reply(?:\s+(?:karo|do))?|रिप्लाई(?:\s+(?:करो|दो))?)\s*)?\s+(.+)$/i)
+        ? (hasReplyContext ? (normRaw.match(replyContextRx) || normRaw.match(replyStrictStartRx)) : normRaw.match(replyStrictStartRx))
         : null;
 
       if (/(back\s*to\s*(?:lucy|hinata)|(apne|lucy|hinata)\s*app\s*mein.*wapas|वापस\s*(?:लूसी|हिनाता))/i.test(l)) {
@@ -9972,15 +10039,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       });
     }
 
-    const prevBackHandler = window.handleAndroidBack;
-    window.handleAndroidBack = function() {
-      if (liveCallModal && !liveCallModal.classList.contains('hidden')) {
-        try { if (window.AndroidBridge && window.AndroidBridge.stopLiveCall) window.AndroidBridge.stopLiveCall(); } catch (e) {}
-        closeLiveCallUI();
-        return true;
-      }
-      return typeof prevBackHandler === 'function' ? prevBackHandler() : false;
-    };
+    window.handleAndroidBack = window.handleLucyBackPress;
   </script>
   <!-- Gemini Live Voice Call Overlay -->
   <div id="liveCallModal" class="hidden fixed inset-0 z-50 bg-[#0B0C0E]/96 backdrop-blur-md flex flex-col items-center justify-between py-12 px-6 overflow-hidden">
