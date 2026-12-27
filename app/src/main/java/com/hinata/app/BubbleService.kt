@@ -388,39 +388,41 @@ class BubbleService : Service() {
     private var externalMicBusy: Boolean = false
     @Volatile
     private var waitingMediaClearSinceMs: Long = 0L
-    private val mediaClearWatchRunnable: Runnable = Runnable {
-        if (isServiceDestroyed || !shouldKeepWakeArmedHere()) return@Runnable
-        val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
-        val musicOn = try { am?.isMusicActive == true } catch (_: Exception) { false }
-        val recBusy = isExternalAppUsingMic()
-        if (musicOn || recBusy) {
+    private val mediaClearWatchRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (isServiceDestroyed || !shouldKeepWakeArmedHere()) return
+            val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+            val musicOn = try { am?.isMusicActive == true } catch (_: Exception) { false }
+            val recBusy = isExternalAppUsingMic()
+            if (musicOn || recBusy) {
+                waitingMediaClearSinceMs = 0L
+                externalMicBusy = recBusy
+                stopOfflineWakeStandby(releaseEngine = false)
+                if (state == BubbleVoiceState.KWS_LISTENING) state = BubbleVoiceState.IDLE
+                HinataVoicePrintEngine.setWakeEngineStatus(
+                    if (recBusy) "Paused (Other App Mic)" else "Paused (Media Playing)",
+                    ""
+                )
+                wakeHandler.removeCallbacks(this)
+                wakeHandler.postDelayed(this, 1000L)
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (waitingMediaClearSinceMs == 0L) {
+                waitingMediaClearSinceMs = now
+            }
+            val elapsedClear = now - waitingMediaClearSinceMs
+            if (elapsedClear < 3000L) {
+                val rem = (3000L - elapsedClear).coerceIn(250L, 1000L)
+                wakeHandler.removeCallbacks(this)
+                wakeHandler.postDelayed(this, rem)
+                return
+            }
             waitingMediaClearSinceMs = 0L
-            externalMicBusy = recBusy
-            stopOfflineWakeStandby(releaseEngine = false)
-            if (state == BubbleVoiceState.KWS_LISTENING) state = BubbleVoiceState.IDLE
-            HinataVoicePrintEngine.setWakeEngineStatus(
-                if (recBusy) "Paused (Other App Mic)" else "Paused (Media Playing)",
-                ""
-            )
-            wakeHandler.removeCallbacks(mediaClearWatchRunnable)
-            wakeHandler.postDelayed(mediaClearWatchRunnable, 1000L)
-            return@Runnable
-        }
-        val now = SystemClock.elapsedRealtime()
-        if (waitingMediaClearSinceMs == 0L) {
-            waitingMediaClearSinceMs = now
-        }
-        val elapsedClear = now - waitingMediaClearSinceMs
-        if (elapsedClear < 3000L) {
-            val rem = (3000L - elapsedClear).coerceIn(250L, 1000L)
-            wakeHandler.removeCallbacks(mediaClearWatchRunnable)
-            wakeHandler.postDelayed(mediaClearWatchRunnable, rem)
-            return@Runnable
-        }
-        waitingMediaClearSinceMs = 0L
-        externalMicBusy = false
-        if (!isCaptureOrExecuting() && !isWakeBlockedNow()) {
-            scheduleOfflineWakeResume(80L)
+            externalMicBusy = false
+            if (!isCaptureOrExecuting() && !isWakeBlockedNow()) {
+                scheduleOfflineWakeResume(80L)
+            }
         }
     }
     private val externalMicResumeRunnable = Runnable {
