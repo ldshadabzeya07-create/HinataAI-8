@@ -260,10 +260,11 @@ object HinataAiRouter {
     }
 
     /**
-     * Future-proof generationConfig builder: omits deprecated `temperature`/`topP`/`topK` on 3.5+/future models.
+     * Future-proof generationConfig builder with low-hallucination temperature (0.55).
      */
     fun buildGenerationConfig(model: String, omitThinking: Boolean = false, responseMimeType: String? = null): JSONObject? {
         val cfg = JSONObject()
+        cfg.put("temperature", 0.55)
         if (!responseMimeType.isNullOrBlank()) {
             cfg.put("responseMimeType", responseMimeType)
         }

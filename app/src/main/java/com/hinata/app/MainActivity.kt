@@ -2532,7 +2532,7 @@ class MainActivity : AppCompatActivity() {
         fun isWarmCompanionMode(): Boolean {
             if (!requireTrusted()) return false
             return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-                .getBoolean("warm_companion_mode", false)
+                .getBoolean("warm_companion_mode", true)
         }
 
         @JavascriptInterface

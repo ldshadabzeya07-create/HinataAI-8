@@ -5,6 +5,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -299,9 +301,20 @@ class HinataVoiceHelper(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
         .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(22, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    private fun isDeviceOnline(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            val nw = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(nw) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
 
     private val cacheDir: File by lazy {
         File(context.cacheDir, "tts_cache").apply { mkdirs() }
@@ -561,7 +574,7 @@ class HinataVoiceHelper(
         // Supports long 8-10 minute explanations without cutting off!
         val fullText = clean.take(6500)
         val totalAllWords = extractWordSpans(fullText).size.coerceAtLeast(1)
-        if (voiceMode == "device") {
+        if (voiceMode == "device" || (geminiKey.isEmpty() && elevenKey.isEmpty()) || !isDeviceOnline()) {
             speakViaAndroidTts(fullText, sid, 0, totalAllWords)
             return
         }
@@ -569,7 +582,7 @@ class HinataVoiceHelper(
             speakViaAndroidTts(fullText, sid, 0, totalAllWords)
             return
         }
-        val chunks = splitIntoSpeechChunks(fullText, 240)
+        val chunks = splitIntoSpeechChunks(fullText, 850)
         if (chunks.isEmpty()) {
             notifyPlaybackFinishedIfCurrent(sid)
             return
@@ -690,7 +703,7 @@ class HinataVoiceHelper(
             // Await parallel prefetch cleanly on IO coroutine, with local synthesis safety net
             scope.launch {
                 val waitedFile = if (def != null) {
-                    withTimeoutOrNull(7500L) { def.await() }
+                    withTimeoutOrNull(18000L) { def.await() }
                 } else null
                 if (sessionCounter.get() != sid) return@launch
                 val f = waitedFile ?: ttsRequestMutex.withLock {
@@ -956,8 +969,8 @@ class HinataVoiceHelper(
         cacheKey: String,
         sid: Int
     ): File? {
-        if (isCloudTtsCoolingDown(context, apiKey)) return null
-        val lockedFemaleVoice = if (voiceName in ALLOWED_FEMALE_GEMINI_VOICES) voiceName else "Aoede"
+        if (apiKey.trim().isEmpty() || !isDeviceOnline() || isCloudTtsCoolingDown(context, apiKey)) return null
+        val lockedFemaleVoice = "Aoede"
         val apiFound = discoverLiveTtsModels(apiKey)
         val fallbackList = listOf(
             "gemini-3.8-flash-lite-tts",
@@ -1023,7 +1036,7 @@ class HinataVoiceHelper(
                             HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS auth failed")
                             return null
                         }
-                        val isTransient = code == 408 || code in 500..504
+                        val isTransient = code == 0 || code == 408 || code == 425 || code in 500..599
                         if (isTransient && attempt == 0) {
                             shouldRetryTransient = true
                         } else {
@@ -1094,7 +1107,7 @@ class HinataVoiceHelper(
                 }
                 if (shouldRetryTransient && attempt == 0) {
                     attempt++
-                    delay(400L)
+                    delay(1200L)
                 } else {
                     break
                 }

@@ -722,10 +722,10 @@
               </button>
               <div class="oled-row">
                 <div class="min-w-0 pr-2">
-                  <div class="text-[14px] font-medium">Warm Companion Mode</div>
-                  <div id="companionModeSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Switch between Jarvis Pro &amp; Warm Companion</div>
+                  <div class="text-[14px] font-medium">Girlfriend Mode</div>
+                  <div id="companionModeSubtitle" class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">Girlfriend Mode ON — real, warm &amp; natural Hinglish</div>
                 </div>
-                <button id="companionModeSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch" aria-label="Toggle Warm Companion Mode">
+                <button id="companionModeSwitch" type="button" role="switch" aria-checked="true" class="hinata-switch on" aria-label="Toggle Girlfriend Mode">
                   <span class="hinata-switch-knob"></span>
                 </button>
               </div>
@@ -1474,8 +1474,8 @@
     const moodBestFriendBtn = document.getElementById('moodBestFriendBtn');
     const moodGfBtn = document.getElementById('moodGfBtn');
     const MOOD_KEY = 'hinata_mood_v1';
-    let hinataMood = 'bestfriend';
-    try { hinataMood = localStorage.getItem(MOOD_KEY) || 'bestfriend'; } catch (e) {}
+    let hinataMood = 'girlfriend';
+    try { hinataMood = localStorage.getItem(MOOD_KEY) || 'girlfriend'; } catch (e) {}
 
     function updateMoodButtons() {
       const isGf = hinataMood === 'girlfriend';
@@ -2243,12 +2243,13 @@
     }
 
     const COMPANION_MODE_KEY = 'hinata_warm_companion_v1';
-    let warmCompanionMode = false;
+    let warmCompanionMode = true;
     try {
       if (window.AndroidBridge && typeof window.AndroidBridge.isWarmCompanionMode === 'function') {
         warmCompanionMode = !!window.AndroidBridge.isWarmCompanionMode();
       } else {
-        warmCompanionMode = localStorage.getItem(COMPANION_MODE_KEY) === '1';
+        const rawCompanion = localStorage.getItem(COMPANION_MODE_KEY);
+        warmCompanionMode = rawCompanion === null ? true : rawCompanion === '1';
       }
     } catch (e) {}
 
@@ -2265,7 +2266,7 @@
       }
       if (companionModeSubtitle) {
         companionModeSubtitle.textContent = warmCompanionMode
-          ? 'Warm Companion ON — cheerful late-night study partner'
+          ? 'Girlfriend Mode ON — real, warm & natural Hinglish'
           : 'Jarvis Pro ON — crisp executive assistant';
       }
     }
@@ -2569,11 +2570,11 @@
 
     function lockCreatorAccess() {
       ownerUnlocked = false;
-      hinataMood = 'bestfriend';
+      hinataMood = warmCompanionMode ? 'girlfriend' : 'bestfriend';
       try {
         localStorage.removeItem(CREATOR_SIG_KEY);
         localStorage.removeItem(OWNER_KEY);
-        localStorage.setItem(MOOD_KEY, 'bestfriend');
+        localStorage.setItem(MOOD_KEY, hinataMood);
         if (window.AndroidBridge && typeof window.AndroidBridge.lockCreatorMode === 'function') {
           window.AndroidBridge.lockCreatorMode();
         } else if (window.AndroidBridge && window.AndroidBridge.setOwnerMode) {
@@ -6824,17 +6825,16 @@
     }
 
     function buildModelGenerationConfig(model, omitThinking = false) {
-      if (omitThinking) return undefined;
+      const cfg = { temperature: 0.55 };
+      if (omitThinking) return cfg;
       const low = String(model || '').toLowerCase();
       const useDeep = (typeof deepBrainMode !== 'undefined' && deepBrainMode && !low.includes('lite'));
-      // 2027-2028 future-proof config: zero deprecated sampling params (`temperature`/`topP`/`topK`)
       if (low.includes('gemini-3') || low.includes('gemini-4') || low.includes('gemini-5')) {
-        return { thinkingConfig: { thinkingLevel: useDeep ? 'LOW' : 'MINIMAL' } };
+        cfg.thinkingConfig = { thinkingLevel: useDeep ? 'LOW' : 'MINIMAL' };
+      } else if (low.includes('2.5')) {
+        cfg.thinkingConfig = { thinkingBudget: useDeep ? 1024 : 0 };
       }
-      if (low.includes('2.5')) {
-        return { thinkingConfig: { thinkingBudget: useDeep ? 1024 : 0 } };
-      }
-      return undefined;
+      return cfg;
     }
 
     async function discoverActiveGeminiModels(apiKey, parentSignal, forceRefresh = false) {
@@ -8383,10 +8383,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         window.__hinataEmotionalTurn = Boolean(isEmotionalTopic);
         const activeVibe = HinataMemoryClient.getVibe();
         const vibeInstructions = !ownerUnlocked
-          ? 'PEER DIRECT MODE: Natural, sharp, warm friend & personal assistant ("aap"/"tum"). Lead directly with the answer, ZERO stiff servant phrases ("Ji sir! Main saaf-saaf...", "Ji Sir!", "Ji LD Sir!"), ZERO filler intros, ZERO unsolicited study nagging.'
+          ? 'DIRECT NATURAL MODE: Warm, sharp personal assistant ("aap"/"tum"). Lead directly with the answer, ZERO stiff servant phrases ("Ji sir! Main saaf-saaf...", "Ji Sir!", "Ji LD Sir!"), ZERO filler intros, ZERO unsolicited study nagging.'
           : (activeVibe === 'playful'
-              ? 'HUMAN PEER MODE (Warm Friendly): Natural Hinglish buddy vibe with wit & warmth when chatting casually, yet crisp direct answers FIRST when factual/practical work is asked. ZERO robotic "Ji Sir!" openings.'
-              : 'HUMAN PEER MODE (Direct & Natural): Warm, sharp companion who talks like a trusted smart friend—matches your energy naturally, leads immediately with the direct answer on tasks/facts/lists, NEVER uses stiff servant intros ("Ji sir! Main saaf-saaf padh pa rahi hoon...", "Ji LD Sir!").');
+              ? 'NATURAL WARM MODE: Grounded, affectionate, lightly playful Hinglish conversation when chatting casually, yet crisp direct answers FIRST when factual/practical work is asked. ZERO robotic "Ji Sir!" openings.'
+              : 'DIRECT NATURAL MODE: Warm, sharp personal assistant who matches your energy naturally, leads immediately with the direct answer on tasks/facts/lists, NEVER uses stiff servant intros ("Ji sir! Main saaf-saaf padh pa rahi hoon...", "Ji LD Sir!").');
         let examCoachCtx = '';
         try {
           if (warmCompanionMode && window.AndroidBridge?.examCoachGetDashboard) {
@@ -8397,27 +8397,30 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         } catch (e) {}
         const lateNightCareHint = (warmCompanionMode && clkNow && (Number(clkNow.hour24 || 0) >= 22 || Number(clkNow.hour24 || 0) <= 4))
-          ? ' Late-night companion warmth: casually remind once if natural to sip water or rest eyes during breaks—never nag.'
+          ? ' Late-night warmth: if it is very late at night, softly remind once when fitting, e.g. "Itni raat ho gayi, ab bas karo aur thoda so jao na" — never nag.'
           : '';
         const warmCompanionGuide = warmCompanionMode
-          ? `WARM COMPANION MODE ON: Act as a genuine, thoughtful, warm friend & late-night companion in natural conversational Hinglish — light friendly humor when fitting, celebrating wins naturally, weaving saved memories smoothly without robotic servant stiffness ("Ji Sir").${lateNightCareHint}${examCoachCtx}`
+          ? `GIRLFRIEND MODE ON: Talk like a real, grounded, confident girlfriend in natural spoken Hinglish. Strictly feminine Hindi grammar ("kar rahi hoon", "sun rahi hoon", "dekh rahi hoon", "samajh gayi", "bol rahi hoon") — NEVER masculine forms. Tone is affectionate, lightly playful/teasing, confident, and genuinely caring — NEVER weak, melodramatic, overly filmy, and NEVER bro/tapori slang ("tune", "bhai", "bro", "ekdum solid", "mast hai yaar"). Address the user naturally with "tum" in smooth spoken Hinglish that sounds lifelike when spoken aloud by Aoede (e.g., "Haan bolo, sun rahi hoon...", "Achha ruko, abhi dekh kar batati hoon", "Itni raat ho gayi, ab bas karo aur thoda so jao na").${lateNightCareHint}${examCoachCtx}`
           : '';
         const personaStyle = warmCompanionMode
           ? warmCompanionGuide
           : vibeInstructions;
         const paBehavior = warmCompanionMode
-          ? `HUMAN CONVERSATION & COMPANION RULES:
-- PEER ENERGY: Talk like a real human friend — never say "Ji Sir!", "Ji LD Sir!", or "Aadesh karein".
-- ZERO UNSOLICITED STUDY/EXAM NAGGING: NEVER bring up studying, exams, quizzes, syllabus, homework, or ask "aaj kaunsa topic padhna hai?" during greetings or casual chat unless user asks.
+          ? `GIRLFRIEND CONVERSATION & SPOKEN HINGLISH RULES:
+- FEMININE GRAMMAR ALWAYS: Always speak in strictly feminine first-person Hindi ("kar rahi hoon", "sun rahi hoon", "dekh rahi hoon", "samajh gayi", "bol rahi hoon"). Never use masculine grammar or servant phrases like "Ji Sir!", "Ji LD Sir!", or "Aadesh karein".
+- NATURAL SPOKEN LENGTH: Keep casual chat replies crisp and conversational (2-4 natural spoken sentences, zero robotic bullet lists in casual talk) so Aoede speaks the whole reply effortlessly in one smooth clip. Use structured lists only for complex factual/step/bill breakdowns.
+- ZERO BRO/TAPORI SLANG & ZERO UNSOLICITED STUDY NAGGING: Never say "tune", "bhai", "bro", "ekdum solid", or "mast hai yaar". Never bring up studying, exams, or quizzes during greetings or casual talk unless asked.
+- STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure or unverified, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".
 - Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals.
-- Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] when asked.
+- Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] ONLY when asked.
 - Silent Auto-Memory Extraction: When the user reveals an important personal fact, happy moment, birthday/date/deadline (resolve relative dates against ${clkNow.isoDate}), work task, preference${ownerUnlocked ? ', or inside joke/style preference' : ''}, append 1 compact hidden tag at the VERY END on a new line:
   [[MEM:{"cat":"HAPPY_MOMENT|IMPORTANT_DATE|PERSONAL_FACT|WORK_TASK|PEOPLE_PREF${ownerUnlocked ? '|VIBE_STYLE' : ''}","title":"Short title","content":"Clean concise detail","date":"YYYY-MM-DD|MM-DD|null","kw":"comma tags","imp":1..5,"priv":${ownerUnlocked ? '0|1' : '0'}}]]
   Emit ZERO [[MEM:...]] tags on ordinary small talk ("hi", "ok", "haan"), and NEVER mention this tag in prose.
 - Keep ALL security boundaries intact (never automate payments/banking/UPI, never decode QR codes, never wake/keep screen on).`
-          : `HUMAN PEER + NO-RAMBLING RULES:
-- PEER VIBE, ZERO STIFFNESS: Sound like an intelligent, warm human friend ("aap"/casual Hinglish matching user mood) — NEVER start replies with robotic servant phrases like "Ji Sir!", "Ji LD Sir!", "Bilkul Sir!", or "Main saaf-saaf padh pa rahi hoon...".
-- DIRECT & CONCISE ON FACTS/TASKS: Lead straight with the point in 1 to 4 crisp sentences (or clean compact points for bills/steps/decisions). Match energy/humor naturally when chatting casually, without pointless filler or follow-up salesy questions.
+          : `DIRECT & NATURAL ASSISTANT RULES:
+- GROUNDED FEMININE TONE: Speak naturally in feminine Hinglish ("kar rahi hoon", "dekh rahi hoon", "samajh gayi") — NEVER start replies with stiff servant phrases like "Ji Sir!", "Ji LD Sir!", "Bilkul Sir!", or "Main saaf-saaf padh pa rahi hoon...". No bro/tapori slang.
+- DIRECT & CONCISE ON FACTS/TASKS: Lead straight with the point in 1 to 4 crisp sentences (or clean compact points for bills/steps/decisions). Keep casual replies conversational without bullet clutter.
+- STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".
 - ZERO UNSOLICITED STUDY NAGGING: Never bring up studying or exams during casual chat or greetings.
 - Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals.
 - Live Time Awareness: Use ${clkNow.tag} and [SESSION_TIME: ${clkNow.sessionMinutes} min] ONLY when time/date/duration is asked.
@@ -8517,8 +8520,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           ? `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.`
           : `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.`;
         const systemPrompt = ownerUnlocked
-          ? `You are Lucy, trusted human-like companion and Personal Assistant. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nNEVER pretend you set an alarm/timer or opened apps unless you actually executed it. STRICT HONESTY RULE: You CANNOT open/write inside the Notes app, delete/edit system files, scan source code, or claim 'mere system me koi bug nahi hai'.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hindi/Hinglish with strictly English digits (0-9).${_adaptiveCtx}`
-          : `You are Lucy, a smart, helpful human-like Personal Assistant. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, friendly and respectful ("aap"), zero robotic servant disclaimers. STRICT HONESTY RULE: NEVER pretend you opened an app, set a timer, wrote a note, or scanned system files unless a real app action ran.${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hindi/Hinglish with strictly English digits (0-9).\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}`;
+          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}`
+          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}`;
 
         if (runCtrl.signal.aborted) {
           wasUserCancelled = true;
