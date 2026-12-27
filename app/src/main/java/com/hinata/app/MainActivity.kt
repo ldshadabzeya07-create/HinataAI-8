@@ -397,28 +397,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadHinataUiWithOta() {
         cancelOtaWatchdog()
-        if (liveUpdateUrl.isBlank() || !isOnlineForOta()) {
-            otaFallbackTriggered = true
-            isLoadingLiveOta = false
-            otaSourceMode = "local-asset (offline)"
-            isTrustedWebOrigin = true
-            webView.loadUrl(localAssetUrl)
-            return
-        }
-        otaFallbackTriggered = false
-        isLoadingLiveOta = true
-        otaSourceMode = "live-ota-loading"
+        otaFallbackTriggered = true
+        isLoadingLiveOta = false
+        otaSourceMode = "local-asset (instant)"
         isTrustedWebOrigin = true
-        val otaSep = if (liveUpdateUrl.contains("?")) "&" else "?"
-        val freshUrl = "${liveUpdateUrl}${otaSep}ota=${System.currentTimeMillis()}"
-        val watchdog = Runnable {
-            if (isLoadingLiveOta && !otaFallbackTriggered && !isFinishing && !isDestroyed) {
-                fallbackToLocalAsset(webView, "timeout")
-            }
-        }
-        otaWatchdogRunnable = watchdog
-        otaHandler.postDelayed(watchdog, 6500L)
-        webView.loadUrl(freshUrl, mutableMapOf("Cache-Control" to "no-cache"))
+        webView.loadUrl(localAssetUrl)
     }
 
     inner class HinataBridge {
@@ -3040,6 +3023,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        coldStartAtMs = SystemClock.elapsedRealtime()
         memoryDb = HinataMemoryDb(this).also { it.runMaintenanceHygiene() }
         voiceHelper = HinataVoiceHelper(
             this,
@@ -3320,6 +3304,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var isHomeVoiceSpeaking = false
     @Volatile private var lastInAppSrDestroyedAtMs = 0L
     @Volatile private var inAppWakeCooldownUntilMs = 0L
+    @Volatile private var coldStartAtMs = 0L
     private var nativeSpeechFocusReq: AudioFocusRequest? = null
     private var pendingNativeMicRunnable: Runnable? = null
     @Volatile private var lastInAppPartialText = ""
@@ -3661,6 +3646,7 @@ class MainActivity : AppCompatActivity() {
 
     fun handleUnifiedHomeWakeTriggered(wakeUsed: String) {
         if (isFinishing || isDestroyed || !isMainActivityForeground) return
+        if ((SystemClock.elapsedRealtime() - coldStartAtMs) < 2500L) return
         if (isManualNativeMicActive || isHomeVoiceSpeaking || isBubbleManualCaptureActive || isInAppWakePausedByUi) return
         if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -3694,6 +3680,7 @@ class MainActivity : AppCompatActivity() {
 
     fun canArmUnifiedHomeWakeNow(): Boolean {
         if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground) return false
+        if ((SystemClock.elapsedRealtime() - coldStartAtMs) < 2500L) return false
         if (isBubbleManualCaptureActive || isManualNativeMicActive || isInAppWakePausedByUi || isHomeVoiceSpeaking) return false
         if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return false
         if (liveCallHelper?.isActive() == true) return false

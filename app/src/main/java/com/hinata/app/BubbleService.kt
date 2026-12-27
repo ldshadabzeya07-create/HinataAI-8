@@ -542,7 +542,10 @@ class BubbleService : Service() {
         val inGameNow = CommandParser.isGamePackage(HinataAccessibilityService.getCurrentForegroundPackage())
         if (inGameNow) {
             removePopup(stopAudio = false)
-            bubbleView?.animate()?.alpha(0.42f)?.scaleX(0.86f)?.scaleY(0.86f)?.setDuration(240L)?.withLayer()?.start()
+            bubbleView?.let { bv ->
+                try { bv.animate().cancel() } catch (_: Exception) {}
+                if (bv.visibility != View.GONE) bv.visibility = View.GONE
+            }
         }
     }
 
@@ -872,14 +875,29 @@ class BubbleService : Service() {
 
     private fun restoreBubbleFullOpacity() {
         mainHandler.removeCallbacks(gameBubbleDimRunnable)
-        bubbleView?.animate()?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setDuration(150L)?.withLayer()?.start()
+        val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val fgNow = HinataAccessibilityService.getCurrentForegroundPackage()
+        if (isBubbleUserEnabled(prefsNow) &&
+            !MainActivity.isMainActivityForeground &&
+            !HinataTaskNotifier.isCameraVisionForeground &&
+            !CommandParser.isGamePackage(fgNow)
+        ) {
+            bubbleView?.let { bv ->
+                if (bv.visibility != View.VISIBLE) bv.visibility = View.VISIBLE
+                bv.animate()?.alpha(1f)?.scaleX(1f)?.scaleY(1f)?.setDuration(150L)?.withLayer()?.start()
+            }
+        }
     }
 
     private fun scheduleGameBubbleDim() {
         mainHandler.removeCallbacks(gameBubbleDimRunnable)
         val inGameNow = CommandParser.isGamePackage(HinataAccessibilityService.getCurrentForegroundPackage())
         if (inGameNow) {
-            mainHandler.postDelayed(gameBubbleDimRunnable, 5000L)
+            removePopup(stopAudio = false)
+            bubbleView?.let { bv ->
+                try { bv.animate().cancel() } catch (_: Exception) {}
+                if (bv.visibility != View.GONE) bv.visibility = View.GONE
+            }
         }
     }
 
@@ -1757,8 +1775,10 @@ class BubbleService : Service() {
             return
         }
         val bv = bubbleView ?: return
-        val hideForHome = MainActivity.isMainActivityForeground || HinataTaskNotifier.isCameraVisionForeground
-        if (hideForHome) {
+        val inGameNow = CommandParser.isGamePackage(HinataAccessibilityService.getCurrentForegroundPackage())
+        val hideNow = MainActivity.isMainActivityForeground || HinataTaskNotifier.isCameraVisionForeground || inGameNow
+        if (hideNow) {
+            try { bv.animate().cancel() } catch (_: Exception) {}
             if (bv.visibility != View.GONE) bv.visibility = View.GONE
             removePopup(stopAudio = false)
         } else {

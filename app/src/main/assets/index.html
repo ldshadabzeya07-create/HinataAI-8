@@ -9418,7 +9418,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         try { localStorage.setItem('hinata_bubble_ui_v1', '1'); } catch (e) {}
         window.AndroidBridge.startBubbleService();
         refreshBubbleStatus();
-        addBubble('Hinata', 'Floating Bubble ON ho gaya! Ab kisi bhi app me jaakar chhote floating bubble par tap karein.');
+        if (typeof showExamToast === 'function') {
+          showExamToast('Floating Bubble ON — kisi bhi app mein tap karein.', true);
+        }
       } catch (e) {}
     });
 
@@ -9430,7 +9432,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           window.AndroidBridge.stopBubbleService();
         }
         refreshBubbleStatus();
-        addBubble('Hinata', 'Floating Bubble aur background mic <strong>OFF</strong> kar diye gaye.');
+        if (typeof showExamToast === 'function') {
+          showExamToast('Floating Bubble aur background mic OFF.', true);
+        }
       } catch (e) {}
     });
 

@@ -64,8 +64,6 @@ class SherpaWakeEngine(
         fun matchesSelectedWakeWord(detectedTag: String, selectedWakeName: String): Boolean {
             val tag = normalizeWakeKey(detectedTag)
             if (tag.isEmpty()) return false
-            // Always accept HINATA, LUCY, and JARVIS as built-in wake words; keep MARY opt-in only (avoids Hindi "meri" false-triggers)
-            if (tag == "hinata" || tag == "lucy" || tag == "jarvis") return true
 
             val target = normalizeWakeKey(selectedWakeName).ifEmpty { "hinata" }
             val expectedTag = when {
@@ -279,8 +277,8 @@ class SherpaWakeEngine(
                     provider = "cpu"
                 ),
                 keywordsFile = "$KWS_ASSET_DIR/keywords.txt",
-                keywordsScore = 2.0f,
-                keywordsThreshold = 0.12f
+                keywordsScore = 1.5f,
+                keywordsThreshold = 0.32f
             )
             val created = KeywordSpotter(assetManager = appContext.assets, config = config)
             synchronized(stateLock) {
