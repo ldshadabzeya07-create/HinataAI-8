@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0B0C0E" />
   <title>Lucy</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="tailwind.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
@@ -45,6 +45,9 @@
     }
 
     * { box-sizing: border-box; }
+    .hidden { display: none !important; }
+    svg { max-width: 100%; max-height: 100%; }
+    img { max-width: 100%; }
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: var(--bg-app);
@@ -208,6 +211,8 @@
     .hinata-hd-portrait, .lucy-avatar-circle-img {
       width: 100%;
       height: 100%;
+      max-width: 100%;
+      max-height: 100%;
       object-fit: cover;
       object-position: center 15%;
       display: block;

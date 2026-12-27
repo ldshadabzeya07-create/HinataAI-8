@@ -1,10 +1,19 @@
 package com.hinata.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.zip.Inflater
 
 /**
@@ -18,6 +27,11 @@ object HinataPdfTextExtractor {
     private const val MAX_PDF_BYTES = 16 * 1024 * 1024
     private const val MAX_DECOMPRESSED_STREAM_BYTES = 2 * 1024 * 1024
     private const val MAX_TOTAL_TEXT_CHARS = 36_000
+    private const val VISION_MAX_PAGES = 15
+    private const val VISION_CHUNK_SIZE = 3
+    private const val VISION_MAX_WIDTH = 900
+    private const val VISION_JPEG_QUALITY = 70
+    private const val VISION_CHUNK_PAUSE_MS = 1500L
 
     data class QaPair(
         val question: String,
@@ -52,7 +66,7 @@ object HinataPdfTextExtractor {
                     qaPairs = parsedLocal
                 )
             }
-            if (apiKey.isNotBlank()) {
+            if (apiKey.isNotBlank() && isNetworkAvailable(context)) {
                 val aiQa = convertNotesTextToQaWithGemini(context, apiKey, localText, docName, subjectName)
                 if (aiQa.isNotEmpty()) {
                     return PdfImportResult(
@@ -73,33 +87,37 @@ object HinataPdfTextExtractor {
             }
         }
 
-        // Scanned / image-based / custom-CID PDF -> PdfRenderer + Gemini Vision OCR fallback
-        if (apiKey.isNotBlank()) {
-            val pages = HinataDocReader.renderPdfPagesToBase64(context, uri, maxPages = 6)
-            if (pages.isNotEmpty()) {
-                val visionQa = extractQaViaGeminiVision(context, apiKey, pages, docName, subjectName)
-                if (visionQa.isNotEmpty()) {
-                    val joined = visionQa.joinToString("\n\n") { "Q: ${it.question}\nAns: ${it.answer}" }
-                    return PdfImportResult(
-                        ok = true,
-                        method = "PdfRenderer + Vision OCR",
-                        rawText = joined,
-                        qaPairs = visionQa
-                    )
-                }
-            }
+        // Scanned / image-based / custom-CID PDF -> PdfRenderer + Chunked Gemini Vision OCR
+        if (apiKey.isBlank() || !isNetworkAvailable(context)) {
+            return PdfImportResult(
+                ok = false,
+                method = "Vision OCR Blocked",
+                rawText = "",
+                qaPairs = emptyList(),
+                error = "Vision OCR ke liye internet aur Gemini API Key zaroori hai"
+            )
         }
 
-        if (localText.trim().length >= 30) {
-            val fallbackQa = splitTextIntoQaPairs(localText, subjectName)
-            if (fallbackQa.isNotEmpty()) {
-                return PdfImportResult(
-                    ok = true,
-                    method = "Pure-Kotlin PDF Fallback",
-                    rawText = localText,
-                    qaPairs = fallbackQa
-                )
-            }
+        val pages = renderPdfPagesChunkedBase64(context, uri, maxPages = VISION_MAX_PAGES)
+        if (pages.isEmpty()) {
+            return PdfImportResult(
+                ok = false,
+                method = "Render Failed",
+                rawText = "",
+                qaPairs = emptyList(),
+                error = "Yeh PDF open ya render nahi ho saki."
+            )
+        }
+
+        val (visionQa, visionErr) = extractQaViaGeminiVision(context, apiKey, pages, docName, subjectName)
+        if (visionQa.isNotEmpty()) {
+            val joined = visionQa.joinToString("\n\n") { "Q: ${it.question}\nAns: ${it.answer}" }
+            return PdfImportResult(
+                ok = true,
+                method = "PdfRenderer + Vision OCR",
+                rawText = joined,
+                qaPairs = visionQa
+            )
         }
 
         return PdfImportResult(
@@ -107,12 +125,62 @@ object HinataPdfTextExtractor {
             method = "Failed",
             rawText = "",
             qaPairs = emptyList(),
-            error = if (apiKey.isBlank()) {
-                "Yeh scanned/image PDF hai — Vision OCR ke liye Settings mein Gemini API Key daalein."
-            } else {
-                "Is PDF se readable text ya questions nahi nikal sake."
-            }
+            error = visionErr.ifEmpty { "Is PDF se readable text ya questions nahi nikal sake." }
         )
+    }
+
+    private fun isNetworkAvailable(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun renderPdfPagesChunkedBase64(
+        context: Context,
+        uri: Uri,
+        maxPages: Int = VISION_MAX_PAGES
+    ): List<String> {
+        val out = mutableListOf<String>()
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        try {
+            pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return emptyList()
+            renderer = PdfRenderer(pfd)
+            val count = renderer.pageCount.coerceAtMost(maxPages)
+            for (i in 0 until count) {
+                var page: PdfRenderer.Page? = null
+                var bmp: Bitmap? = null
+                try {
+                    page = renderer.openPage(i)
+                    val srcW = page.width.coerceAtLeast(1)
+                    val srcH = page.height.coerceAtLeast(1)
+                    val scale = (VISION_MAX_WIDTH.toFloat() / srcW.toFloat()).coerceAtMost(1.5f)
+                    val w = (srcW * scale).toInt().coerceIn(1, VISION_MAX_WIDTH)
+                    val h = ((srcH.toFloat() / srcW.toFloat()) * w).toInt().coerceIn(1, 1400)
+                    bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    Canvas(bmp).drawColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, VISION_JPEG_QUALITY, baos)
+                    out.add(Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
+                } finally {
+                    try { page?.close() } catch (_: Exception) {}
+                    try { bmp?.recycle() } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {
+            return out
+        } finally {
+            try { renderer?.close() } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Exception) {}
+        }
+        return out
     }
 
     /**
@@ -444,36 +512,60 @@ object HinataPdfTextExtractor {
         pagesBase64: List<String>,
         docName: String,
         subjectName: String
-    ): List<QaPair> {
-        val parts = JSONArray().apply {
-            put(
-                JSONObject().put(
-                    "text",
-                    "You are Board Exam 2027 study extractor for subject '$subjectName' (file: $docName). " +
-                        "Extract up to 20 high-yield Questions and concise step-by-step Answers from these PDF pages. " +
-                        "If pages contain notes instead of numbered questions, turn each key concept/formula into a clear Exam Question + concise Answer. " +
-                        "Reply STRICTLY as a JSON object with NO markdown: {\"items\":[{\"question\":\"...\",\"answer\":\"...\"}]}"
+    ): Pair<List<QaPair>, String> {
+        val chunks = pagesBase64.take(VISION_MAX_PAGES).chunked(VISION_CHUNK_SIZE)
+        val accumulated = mutableListOf<QaPair>()
+        val seenQuestions = HashSet<String>()
+        var lastError = ""
+
+        for ((chunkIdx, chunkPages) in chunks.withIndex()) {
+            if (chunkIdx > 0) {
+                try {
+                    Thread.sleep(VISION_CHUNK_PAUSE_MS)
+                } catch (_: Exception) {}
+            }
+            val startPage = (chunkIdx * VISION_CHUNK_SIZE) + 1
+            val endPage = startPage + chunkPages.size - 1
+            val parts = JSONArray().apply {
+                put(
+                    JSONObject().put(
+                        "text",
+                        "You are Board Exam 2027 study extractor for subject '$subjectName' (file: $docName, pages $startPage-$endPage). " +
+                            "Extract all high-yield Questions and concise step-by-step Answers from these PDF pages. " +
+                            "If pages contain notes instead of numbered questions, turn each key concept/formula into a clear Exam Question + concise Answer. " +
+                            "Reply STRICTLY as a JSON object with NO markdown: {\"items\":[{\"question\":\"...\",\"answer\":\"...\"}]}"
+                    )
                 )
+                for (b64 in chunkPages) {
+                    put(JSONObject().put("inlineData", JSONObject().apply {
+                        put("mimeType", "image/jpeg")
+                        put("data", b64)
+                    }))
+                }
+            }
+            val contents = JSONArray().put(JSONObject().put("parts", parts))
+            val res = HinataAiRouter.generateContentWithFallback(
+                context = context,
+                apiKey = apiKey,
+                contents = contents,
+                responseMimeType = "application/json",
+                connectTimeoutMs = 6000,
+                readTimeoutMs = 15000,
+                overallBudgetMs = 24000L
             )
-            for (b64 in pagesBase64.take(6)) {
-                put(JSONObject().put("inlineData", JSONObject().apply {
-                    put("mimeType", "image/jpeg")
-                    put("data", b64)
-                }))
+            if (!res.ok) {
+                lastError = res.errorMessage.ifEmpty { "Vision OCR request failed" }
+                break
+            }
+            val parsedChunk = parseQaJsonArray(res.text)
+            for (qa in parsedChunk) {
+                val key = qa.question.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+                if (key.isNotEmpty() && seenQuestions.add(key)) {
+                    accumulated.add(qa)
+                }
             }
         }
-        val contents = JSONArray().put(JSONObject().put("parts", parts))
-        val res = HinataAiRouter.generateContentWithFallback(
-            context = context,
-            apiKey = apiKey,
-            contents = contents,
-            responseMimeType = "application/json",
-            connectTimeoutMs = 5000,
-            readTimeoutMs = 11000,
-            overallBudgetMs = 18000L
-        )
-        if (!res.ok) return emptyList()
-        return parseQaJsonArray(res.text)
+        return accumulated to lastError
     }
 
     private fun convertNotesTextToQaWithGemini(
