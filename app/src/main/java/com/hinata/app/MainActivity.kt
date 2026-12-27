@@ -102,14 +102,26 @@ class MainActivity : AppCompatActivity() {
             val act = activeMainRef?.get() ?: return false
             return isMainActivityForeground &&
                 isAppInForeground &&
+                isMainWindowFocused &&
+                !isWithinColdStartGrace() &&
                 !act.isFinishing &&
                 !act.isDestroyed &&
+                act.hasWindowFocus() &&
                 act.canArmUnifiedHomeWakeNow()
         }
 
+        fun isWithinColdStartGrace(): Boolean {
+            val act = activeMainRef?.get() ?: return false
+            return act.coldStartAtMs > 0L && (SystemClock.elapsedRealtime() - act.coldStartAtMs) < 2500L
+        }
+
+        @Volatile
+        var isMainWindowFocused: Boolean = false
+
         fun onUnifiedSherpaWakeDetectedForHome(wakeUsed: String): Boolean {
             val act = activeMainRef?.get() ?: return false
-            if (!isMainActivityForeground || act.isFinishing || act.isDestroyed) return false
+            if (!isMainActivityForeground || !isMainWindowFocused || isWithinColdStartGrace() || act.isFinishing || act.isDestroyed) return false
+            if (!act.hasWindowFocus()) return false
             act.runOnUiThread {
                 act.handleUnifiedHomeWakeTriggered(wakeUsed)
             }
@@ -3645,7 +3657,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun handleUnifiedHomeWakeTriggered(wakeUsed: String) {
-        if (isFinishing || isDestroyed || !isMainActivityForeground) return
+        if (isFinishing || isDestroyed || !isMainActivityForeground || !isMainWindowFocused || !hasWindowFocus()) return
         if ((SystemClock.elapsedRealtime() - coldStartAtMs) < 2500L) return
         if (isManualNativeMicActive || isHomeVoiceSpeaking || isBubbleManualCaptureActive || isInAppWakePausedByUi) return
         if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return
@@ -3679,7 +3691,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun canArmUnifiedHomeWakeNow(): Boolean {
-        if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground) return false
+        if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground || !isMainWindowFocused || !hasWindowFocus()) return false
         if ((SystemClock.elapsedRealtime() - coldStartAtMs) < 2500L) return false
         if (isBubbleManualCaptureActive || isManualNativeMicActive || isInAppWakePausedByUi || isHomeVoiceSpeaking) return false
         if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return false
@@ -4044,6 +4056,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         isMainActivityForeground = false
         isAppInForeground = false
+        isMainWindowFocused = false
         isHomeVoiceSpeaking = false
         HinataAccessibilityService.onAccessibilityDisconnected = null
         stopInAppTtsImmediately()
@@ -4082,16 +4095,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        isMainWindowFocused = hasFocus
         if (hasFocus) {
             try {
                 ClipboardVault.captureFromSystemClipboard(this, packageName)
             } catch (_: Exception) {}
+            scheduleUnifiedHomeWakeSync(420L)
+        } else {
+            stopInAppWakeListener()
         }
     }
 
     override fun onStop() {
         isMainActivityForeground = false
         isAppInForeground = false
+        isMainWindowFocused = false
         stopInAppTtsImmediately()
         val prefsStop = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         val bubbleUserStopOn = prefsStop.getBoolean("bubble_user_enabled", false)

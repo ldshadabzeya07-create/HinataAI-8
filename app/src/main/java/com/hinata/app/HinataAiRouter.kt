@@ -28,14 +28,14 @@ object HinataAiRouter {
 
     private const val DISCOVERY_TTL_MS = 24L * 3600L * 1000L
     private const val WINNER_TTL_MS = 12L * 3600L * 1000L
-    private const val COOLDOWN_MS = 60_000L
+    private const val COOLDOWN_MS = 30L * 60L * 1000L
 
     private val DEFAULT_MODELS = listOf(
         "gemini-3.5-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-3.8-flash",
-        "gemini-2.5-flash",
-        "gemini-3.1-flash-lite"
+        "gemini-3.5-flash",
+        "gemini-2.5-flash"
     )
 
     private val NON_TEXT_MODEL_RE = Regex(
@@ -290,9 +290,9 @@ object HinataAiRouter {
         contents: JSONArray,
         systemInstruction: JSONObject? = null,
         responseMimeType: String? = null,
-        connectTimeoutMs: Int = 4500,
-        readTimeoutMs: Int = 7500,
-        overallBudgetMs: Long = 14000L
+        connectTimeoutMs: Int = 4000,
+        readTimeoutMs: Int = 6000,
+        overallBudgetMs: Long = 12000L
     ): TextCallResult {
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
@@ -427,6 +427,7 @@ object HinataAiRouter {
                         when (code) {
                             404, 410 -> {
                                 markDeprecated(model)
+                                markCooldown(model, COOLDOWN_MS)
                                 HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_$code", "$model: $lastErr")
                             }
                             429 -> {

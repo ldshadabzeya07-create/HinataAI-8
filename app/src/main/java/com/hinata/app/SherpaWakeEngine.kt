@@ -65,7 +65,7 @@ class SherpaWakeEngine(
             val tag = normalizeWakeKey(detectedTag)
             if (tag.isEmpty()) return false
 
-            val target = normalizeWakeKey(selectedWakeName).ifEmpty { "hinata" }
+            val target = normalizeWakeKey(selectedWakeName).ifEmpty { "lucy" }
             val expectedTag = when {
                 target == "ld" || target in setOf("eldi", "aldi", "eld", "led", "ldee") -> "ld"
                 target.contains("jarvis") -> "jarvis"
@@ -74,7 +74,7 @@ class SherpaWakeEngine(
                 target.contains("hinata") -> "hinata"
                 else -> target
             }
-            return tag == expectedTag || tag.contains(expectedTag) || expectedTag.contains(tag)
+            return tag == expectedTag
         }
 
         fun displayNameForTag(tag: String, selectedWakeName: String): String {
@@ -277,8 +277,8 @@ class SherpaWakeEngine(
                     provider = "cpu"
                 ),
                 keywordsFile = "$KWS_ASSET_DIR/keywords.txt",
-                keywordsScore = 1.5f,
-                keywordsThreshold = 0.32f
+                keywordsScore = 1.4f,
+                keywordsThreshold = 0.35f
             )
             val created = KeywordSpotter(assetManager = appContext.assets, config = config)
             synchronized(stateLock) {

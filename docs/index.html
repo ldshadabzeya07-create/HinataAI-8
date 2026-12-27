@@ -6603,16 +6603,18 @@
       'gemini-3.5-flash-lite',
       'gemini-2.5-flash-lite',
       'gemini-3.8-flash',
-      'gemini-2.5-flash',
-      'gemini-3.1-flash-lite'
+      'gemini-3.5-flash',
+      'gemini-2.5-flash'
     ];
     const DEFAULT_DEEP_BRAIN_MODELS = [
-      'gemini-3.5-flash',
-      'gemini-3.8-flash',
-      'gemini-2.5-flash',
       'gemini-3.5-flash-lite',
-      'gemini-2.5-flash-lite'
+      'gemini-2.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash',
+      'gemini-2.5-flash'
     ];
+    const MODEL_COOLDOWN_30M_MS = 30 * 60 * 1000;
+    const MODEL_COOLDOWNS_STORAGE_KEY = 'hinata_model_cooldowns_v1';
     const WORKING_MODEL_CACHE_KEY = 'hinata_working_model_v43';
     const DISCOVERED_MODELS_CACHE_KEY = 'hinata_discovered_models_v43';
     const FREE_TIER_NO_SEARCH_KEY = 'hinata_free_tier_no_search_v1';
@@ -6659,16 +6661,40 @@
       } catch (e) {}
     }
 
+    try {
+      const savedCd = JSON.parse(localStorage.getItem(MODEL_COOLDOWNS_STORAGE_KEY) || '{}');
+      const nowCd = Date.now();
+      for (const [mKey, untilVal] of Object.entries(savedCd)) {
+        if (typeof untilVal === 'number' && untilVal > nowCd && (untilVal - nowCd) <= MODEL_COOLDOWN_30M_MS) {
+          modelCooldownUntil.set(mKey, untilVal);
+        }
+      }
+    } catch (e) {}
+
     function isGeminiModelOnCooldown(model) {
       const until = modelCooldownUntil.get(model);
       if (!until) return false;
       if (Date.now() < until) return true;
       modelCooldownUntil.delete(model);
+      try {
+        const cur = JSON.parse(localStorage.getItem(MODEL_COOLDOWNS_STORAGE_KEY) || '{}');
+        if (model in cur) {
+          delete cur[model];
+          localStorage.setItem(MODEL_COOLDOWNS_STORAGE_KEY, JSON.stringify(cur));
+        }
+      } catch (e) {}
       return false;
     }
 
-    function markGeminiModelCooldown(model, ms = 60000) {
-      if (model) modelCooldownUntil.set(model, Date.now() + ms);
+    function markGeminiModelCooldown(model, ms = MODEL_COOLDOWN_30M_MS) {
+      if (!model) return;
+      const until = Date.now() + ms;
+      modelCooldownUntil.set(model, until);
+      try {
+        const cur = JSON.parse(localStorage.getItem(MODEL_COOLDOWNS_STORAGE_KEY) || '{}');
+        cur[model] = until;
+        localStorage.setItem(MODEL_COOLDOWNS_STORAGE_KEY, JSON.stringify(cur));
+      } catch (e) {}
     }
 
     function getCachedDiscoveredGeminiModels() {
@@ -6720,25 +6746,16 @@
 
     function getOrderedGeminiModels(chosenOverride = 'auto') {
       const out = [];
-      const wantDeep = (chosenOverride === 'auto' && typeof deepBrainMode !== 'undefined' && deepBrainMode);
       const addIfOk = (m) => {
         if (!m || m === 'auto' || !isSupportedTextGeminiModel(m) || sessionBadGeminiModels.has(m) || isGeminiModelOnCooldown(m) || out.includes(m)) return;
         out.push(m);
       };
       addIfOk(chosenOverride);
-      if (wantDeep) {
-        for (const m of DEFAULT_DEEP_BRAIN_MODELS) addIfOk(m);
-        for (const m of getCachedDiscoveredGeminiModels()) {
-          if (!String(m).toLowerCase().includes('lite')) addIfOk(m);
-        }
-        for (const m of getCachedDiscoveredGeminiModels()) addIfOk(m);
-      } else {
-        const cachedWin = getCachedWorkingGeminiModel();
-        if (cachedWin && String(cachedWin).toLowerCase().includes('lite')) addIfOk(cachedWin);
-        for (const m of getCachedDiscoveredGeminiModels()) addIfOk(m);
-        for (const m of DEFAULT_FAST_GEMINI_MODELS) addIfOk(m);
-      }
-      if (out.length === 0) return (wantDeep ? DEFAULT_DEEP_BRAIN_MODELS : DEFAULT_FAST_GEMINI_MODELS).slice(0, 3);
+      const cachedWin = getCachedWorkingGeminiModel();
+      if (cachedWin) addIfOk(cachedWin);
+      for (const m of DEFAULT_FAST_GEMINI_MODELS) addIfOk(m);
+      for (const m of getCachedDiscoveredGeminiModels()) addIfOk(m);
+      if (out.length === 0) return DEFAULT_FAST_GEMINI_MODELS.slice(0, 3);
       return out;
     }
 
@@ -8493,7 +8510,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           updateTypingBubble(model);
           voiceStatus.textContent = `Asking ${model}...`;
           const ctrl = new AbortController();
-          const perAttemptCapMs = deepBrainMode ? 15000 : (useSearch ? 11500 : 10500);
+          const perAttemptCapMs = 6500;
           const remainingMs = Math.max(1500, Math.round(overallDeadlineMs - performance.now()));
           const attemptBudgetMs = Math.min(perAttemptCapMs, remainingMs);
           let attemptStage = 'API Connect';
@@ -8766,7 +8783,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             );
             if (out.errStatus === 'TIMEOUT') {
               timeoutCount++;
-              markGeminiModelCooldown(model, 60000);
+              markGeminiModelCooldown(model, MODEL_COOLDOWN_30M_MS);
             }
             const lowErr = `${out.errStatus} ${out.errMsg}`.toLowerCase();
 
@@ -8793,6 +8810,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             }
             if (out.status === 404 || out.status === 410) {
               sessionBadGeminiModels.add(model);
+              markGeminiModelCooldown(model, MODEL_COOLDOWN_30M_MS);
               invalidateGeminiModelDiscoveryCache();
             } else if (out.status === 503) {
               markGeminiModelCooldown(model, 60000);

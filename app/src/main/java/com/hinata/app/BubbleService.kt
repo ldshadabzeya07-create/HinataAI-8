@@ -386,6 +386,43 @@ class BubbleService : Service() {
     }
     @Volatile
     private var externalMicBusy: Boolean = false
+    @Volatile
+    private var waitingMediaClearSinceMs: Long = 0L
+    private val mediaClearWatchRunnable: Runnable = Runnable {
+        if (isServiceDestroyed || !shouldKeepWakeArmedHere()) return@Runnable
+        val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        val musicOn = try { am?.isMusicActive == true } catch (_: Exception) { false }
+        val recBusy = isExternalAppUsingMic()
+        if (musicOn || recBusy) {
+            waitingMediaClearSinceMs = 0L
+            externalMicBusy = recBusy
+            stopOfflineWakeStandby(releaseEngine = false)
+            if (state == BubbleVoiceState.KWS_LISTENING) state = BubbleVoiceState.IDLE
+            HinataVoicePrintEngine.setWakeEngineStatus(
+                if (recBusy) "Paused (Other App Mic)" else "Paused (Media Playing)",
+                ""
+            )
+            wakeHandler.removeCallbacks(mediaClearWatchRunnable)
+            wakeHandler.postDelayed(mediaClearWatchRunnable, 1000L)
+            return@Runnable
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (waitingMediaClearSinceMs == 0L) {
+            waitingMediaClearSinceMs = now
+        }
+        val elapsedClear = now - waitingMediaClearSinceMs
+        if (elapsedClear < 3000L) {
+            val rem = (3000L - elapsedClear).coerceIn(250L, 1000L)
+            wakeHandler.removeCallbacks(mediaClearWatchRunnable)
+            wakeHandler.postDelayed(mediaClearWatchRunnable, rem)
+            return@Runnable
+        }
+        waitingMediaClearSinceMs = 0L
+        externalMicBusy = false
+        if (!isCaptureOrExecuting() && !isWakeBlockedNow()) {
+            scheduleOfflineWakeResume(80L)
+        }
+    }
     private val externalMicResumeRunnable = Runnable {
         if (isServiceDestroyed || !externalMicBusy) return@Runnable
         val prefsNow = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -394,9 +431,16 @@ class BubbleService : Service() {
         } else {
             isBubbleUserEnabled(prefsNow) && wakeWordEnabled && !HinataTaskNotifier.isCameraVisionForeground
         }
-        if (allowHere && !isExternalAppUsingMic() && !isCaptureOrExecuting()) {
+        val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
+        val musicOn = try { am?.isMusicActive == true } catch (_: Exception) { false }
+        if (allowHere && !isExternalAppUsingMic() && !musicOn && !isCaptureOrExecuting()) {
             externalMicBusy = false
-            scheduleOfflineWakeResume(50L)
+            waitingMediaClearSinceMs = 0L
+            scheduleOfflineWakeResume(80L)
+        } else if (musicOn || isExternalAppUsingMic()) {
+            waitingMediaClearSinceMs = 0L
+            wakeHandler.removeCallbacks(mediaClearWatchRunnable)
+            wakeHandler.postDelayed(mediaClearWatchRunnable, 1000L)
         }
     }
     private var pendingSingleTapRunnable: Runnable? = null
@@ -442,6 +486,8 @@ class BubbleService : Service() {
     private var diagAirWaveHits: Int = 0
     private var proximityNearStartedMs: Long = 0L
     private var proximityIsNear: Boolean = false
+    @Volatile
+    private var airWaveFirstCompletedAtMs: Long = 0L
     @Volatile
     private var lastAirWaveTriggerMs: Long = 0L
 
@@ -733,13 +779,18 @@ class BubbleService : Service() {
                                 if (!proximityIsNear) {
                                     proximityIsNear = true
                                     proximityNearStartedMs = now
+                                } else if ((now - proximityNearStartedMs) > 900L) {
+                                    // Reject sustained cover / pocket dark (> 900ms)
+                                    airWaveFirstCompletedAtMs = 0L
                                 }
                             } else if (proximityIsNear) {
                                 proximityIsNear = false
                                 val heldMs = now - proximityNearStartedMs
                                 proximityNearStartedMs = 0L
-                                if (heldMs in 150L..1500L && (now - lastAirWaveTriggerMs) >= 3000L) {
-                                    triggerAirWaveCaptureIfSafe(now)
+                                if (heldMs > 900L) {
+                                    airWaveFirstCompletedAtMs = 0L
+                                } else if (heldMs in 100L..650L && (now - lastAirWaveTriggerMs) >= 4000L) {
+                                    recordCloseWaveCompleted(now)
                                 }
                             }
                         }
@@ -789,14 +840,17 @@ class BubbleService : Service() {
                                 synchronized(recentLuxSamples) {
                                     recentLuxSamples.addLast(now to lux)
                                 }
-                                if (baseline >= 15.0f && (lux <= baseline * 0.25f || lux < 4.0f)) {
+                                // Very close cover dip: >= 88% drop or < 2.5 lux from stable baseline >= 20 lux
+                                if (baseline >= 20.0f && (lux <= baseline * 0.12f || lux < 2.5f)) {
                                     lightDipStartedMs = now
                                     lightDipBaselineLux = baseline
                                 }
                             } else {
                                 val dt = now - lightDipStartedMs
-                                if (dt > 1500L) {
+                                if (dt > 900L) {
+                                    // Sustained dark / pocket or desk shadow (> 900ms) — reject & reset wave sequence
                                     lightDipStartedMs = 0L
+                                    airWaveFirstCompletedAtMs = 0L
                                     synchronized(recentLuxSamples) {
                                         recentLuxSamples.clear()
                                         recentLuxSamples.addLast(now to lux)
@@ -806,8 +860,8 @@ class BubbleService : Service() {
                                     synchronized(recentLuxSamples) {
                                         recentLuxSamples.addLast(now to lux)
                                     }
-                                    if (dt >= 150L && (now - lastAirWaveTriggerMs) >= 3000L) {
-                                        triggerAirWaveCaptureIfSafe(now)
+                                    if (dt in 100L..650L && (now - lastAirWaveTriggerMs) >= 4000L) {
+                                        recordCloseWaveCompleted(now)
                                     }
                                 }
                             }
@@ -839,17 +893,49 @@ class BubbleService : Service() {
         lightListener = null
         lightDipStartedMs = 0L
         lightDipBaselineLux = 0f
+        airWaveFirstCompletedAtMs = 0L
         synchronized(recentLuxSamples) { recentLuxSamples.clear() }
         diagAirWaveSensors = "Off"
     }
 
+    private fun recordCloseWaveCompleted(now: Long) {
+        if (isServiceDestroyed || !airWaveEnabled || !isScreenInteractive()) return
+        if ((now - lastAirWaveTriggerMs) < 4000L) {
+            airWaveFirstCompletedAtMs = 0L
+            return
+        }
+        val firstAt = airWaveFirstCompletedAtMs
+        if (firstAt == 0L || (now - firstAt) > 1300L) {
+            // Wave 1 complete — single wave never triggers; await Wave 2 within 1300ms
+            airWaveFirstCompletedAtMs = now
+            return
+        }
+        if ((now - firstAt) < 180L) {
+            // Ignore simultaneous Proximity + Light firing for the same single hand pass
+            return
+        }
+        airWaveFirstCompletedAtMs = 0L
+        triggerAirWaveCaptureIfSafe(now)
+    }
+
+    private fun isNotificationShadeOrFocusBlocked(): Boolean {
+        val fg = HinataAccessibilityService.getCurrentForegroundPackage()
+        if (fg.equals("com.android.systemui", ignoreCase = true)) return true
+        if (MainActivity.isMainActivityForeground && (!MainActivity.isMainWindowFocused || MainActivity.isWithinColdStartGrace())) {
+            return true
+        }
+        return false
+    }
+
     private fun triggerAirWaveCaptureIfSafe(now: Long) {
         if (isServiceDestroyed || !airWaveEnabled || !isScreenInteractive()) return
-        if ((now - lastAirWaveTriggerMs) < 3000L) return
+        if ((now - lastAirWaveTriggerMs) < 4000L) return
         if (isCaptureOrExecuting() || HinataTaskNotifier.isCameraVisionForeground) return
+        if (isNotificationShadeOrFocusBlocked()) return
         val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
         val mode = try { am?.mode ?: AudioManager.MODE_NORMAL } catch (_: Exception) { AudioManager.MODE_NORMAL }
         if (mode != AudioManager.MODE_NORMAL) return
+        if (isExternalAppUsingMic()) return
         val fg = HinataAccessibilityService.getCurrentForegroundPackage()
         if (CommandParser.isGamePackage(fg) || AppLauncher.isPaymentOrBankingPackage(fg)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
@@ -956,9 +1042,6 @@ class BubbleService : Service() {
             ) {
                 return true
             }
-            if (MainActivity.isMainActivityForeground || HinataTaskNotifier.isAnyHinataScreenActive()) {
-                return false
-            }
             val nowMs = SystemClock.elapsedRealtime()
             if (isCaptureOrExecuting() || isInHandoffGrace(nowMs)) {
                 return false
@@ -1004,10 +1087,10 @@ class BubbleService : Service() {
                         HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
                         return
                     }
-                    // Zero external recordings & not in phone call: enforce 2500ms safe cooldown before resuming SherpaWakeEngine
+                    // Zero external recordings & not in phone call: enforce 3000ms safe cooldown before resuming SherpaWakeEngine
                     if (externalMicBusy) {
                         mainHandler.removeCallbacks(externalMicResumeRunnable)
-                        mainHandler.postDelayed(externalMicResumeRunnable, 2500L)
+                        mainHandler.postDelayed(externalMicResumeRunnable, 3000L)
                     } else if (shouldKeepWakeArmedHere() && !isCaptureOrExecuting() && sherpaWakeEngine?.isActivelyListening() != true) {
                         scheduleOfflineWakeResume(250L)
                     }
@@ -1072,6 +1155,7 @@ class BubbleService : Service() {
         if (isServiceDestroyed || !shouldKeepWakeArmedHere() || isCaptureOrExecuting()) return true
         if (HinataTaskNotifier.isCameraVisionForeground) return true
         if (!isScreenInteractive()) return true
+        if (isNotificationShadeOrFocusBlocked()) return true
         if (isMicBusyWithCallOrGame()) return true
         if (isWakeInCooldown()) return true
         val am = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
@@ -1136,10 +1220,14 @@ class BubbleService : Service() {
         }
         val amSnap = try { getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (_: Exception) { null }
         val mediaPlayingNow = try { amSnap?.isMusicActive == true } catch (_: Exception) { false }
-        if (mediaPlayingNow) {
-            // Suppress hands-free auto-wake while music/video is actively playing (manual bubble tap still works).
-            HinataVoicePrintEngine.setWakeEngineStatus("Paused (Media Playing)", "")
-            scheduleOfflineWakeResume(1800L)
+        if (mediaPlayingNow || isExternalAppUsingMic()) {
+            // Pause cleanly without reopening AudioRecord until media & recorder stay OFF for 3000ms
+            waitingMediaClearSinceMs = 0L
+            stopOfflineWakeStandby(releaseEngine = false)
+            state = BubbleVoiceState.IDLE
+            HinataVoicePrintEngine.setWakeEngineStatus(if (mediaPlayingNow) "Paused (Media Playing)" else "Paused (Other App Mic)", "")
+            wakeHandler.removeCallbacks(mediaClearWatchRunnable)
+            wakeHandler.postDelayed(mediaClearWatchRunnable, 1000L)
             return
         }
         if (MainActivity.isMainActivityForeground) {
@@ -1271,18 +1359,26 @@ class BubbleService : Service() {
             val fg = HinataAccessibilityService.getCurrentForegroundPackage()
             val inMain = MainActivity.isMainActivityForeground
             val inHinataBlocked = inMain && !shouldKeepWakeArmedHere()
-            val externalMic = !inMain && isExternalAppUsingMic()
-            if (externalMic) {
-                externalMicBusy = true
-                HinataVoicePrintEngine.setWakeEngineStatus("Paused (Other App Mic)", "")
+            val externalMic = isExternalAppUsingMic()
+            val musicActive = try { (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true } catch (_: Exception) { false }
+            if (externalMic || musicActive) {
+                externalMicBusy = externalMic
+                waitingMediaClearSinceMs = 0L
+                state = BubbleVoiceState.IDLE
+                HinataVoicePrintEngine.setWakeEngineStatus(
+                    if (externalMic) "Paused (Other App Mic)" else "Paused (Media Playing)",
+                    ""
+                )
+                wakeHandler.removeCallbacks(mediaClearWatchRunnable)
+                wakeHandler.postDelayed(mediaClearWatchRunnable, 1000L)
                 return
             }
             val statusTxt = when {
                 !shouldKeepWakeArmedHere() -> if (inMain) "Paused (In Lucy App)" else "OFF"
                 inHinataBlocked -> "Paused (Mic/Audio Active)"
                 !isScreenInteractive() -> "Paused (Screen OFF)"
+                isNotificationShadeOrFocusBlocked() -> "Paused (Shade / Focus)"
                 isWakeInCooldown() -> "Cooldown (2.5s)"
-                (try { (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true } catch (_: Exception) { false }) -> "Paused (Media Playing)"
                 else -> "Paused (Game/Call)"
             }
             HinataVoicePrintEngine.setWakeEngineStatus(statusTxt, "")
