@@ -37,7 +37,7 @@ object ClipboardVault {
     )
     private val CARD_NUM_RX = Regex("(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)")
     private val SECRET_KEY_RX = Regex(
-        "(?:AIza[0-9A-Za-z_\\-]{20,}|sk-[0-9A-Za-z_\\-]{16,}|(?:password|passcode|pin|cvv|secret)\\s*[:=])",
+        "(?:AIza[0-9A-Za-z_\\-]{20,}|AQ\\.[0-9A-Za-z_.\\-]{16,}|sk-[0-9A-Za-z_\\-]{16,}|(?:password|passcode|pin|cvv|secret)\\s*[:=])",
         RegexOption.IGNORE_CASE
     )
 

@@ -216,10 +216,11 @@ object HinataAiRouter {
         if (cleanKey.isEmpty()) return emptyList()
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models?key=${Uri.encode(cleanKey)}")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models")
             val activeConn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("x-goog-api-key", cleanKey)
                 connectTimeout = 4000
                 readTimeout = 4500
             }
@@ -338,11 +339,12 @@ object HinataAiRouter {
                 lastStage = "API Connect"
                 try {
                     val remaining = (overallBudgetMs - (attemptStart - startElapsed)).toInt().coerceIn(2000, readTimeoutMs)
-                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${Uri.encode(cleanKey)}")
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
                     val activeConn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                         setRequestProperty("Accept", "application/json")
+                        setRequestProperty("x-goog-api-key", cleanKey)
                         connectTimeout = connectTimeoutMs.coerceAtMost(remaining)
                         readTimeout = remaining
                         doOutput = true

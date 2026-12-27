@@ -109,8 +109,11 @@ class HinataLiveCallHelper(
         emit("connecting", "Connecting ($model)...")
 
         val wsUrl =
-            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$currentApiKey"
-        val req = Request.Builder().url(wsUrl).build()
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        val req = Request.Builder()
+            .url(wsUrl)
+            .header("x-goog-api-key", currentApiKey.trim())
+            .build()
 
         webSocket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {

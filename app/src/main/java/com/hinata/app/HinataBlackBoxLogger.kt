@@ -23,7 +23,7 @@ object HinataBlackBoxLogger {
     private val lock = Any()
     private val timeFmt = SimpleDateFormat("dd MMM HH:mm:ss", Locale.US)
 
-    private val API_KEY_RX = Regex("AIza[0-9A-Za-z_\\-]{8,}")
+    private val API_KEY_RX = Regex("(?:AIza[0-9A-Za-z_\\-]{8,}|AQ\\.[0-9A-Za-z_.\\-]{12,})")
     private val QUERY_KEY_RX = Regex("([?&]key=)[^&\\s]+", RegexOption.IGNORE_CASE)
     private val BEARER_RX = Regex("Bearer\\s+[A-Za-z0-9._\\-]{8,}", RegexOption.IGNORE_CASE)
     private val SECRET_CODE_RX = Regex("\\bld50k\\b", RegexOption.IGNORE_CASE)

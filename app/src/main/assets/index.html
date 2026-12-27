@@ -931,7 +931,11 @@
             <div class="text-xs text-[var(--text-secondary)] leading-relaxed">
               Live Gemini AI research aur Studio Voice ke liye apni API key save karein (sirf aapke phone mein store hoti hai):
             </div>
-            <input id="apiKeyInput" type="password" placeholder="Paste Gemini API Key (AIza...)" class="oled-input w-full px-3.5 py-2.5 text-xs" />
+            <div class="flex items-center gap-1.5">
+              <input id="apiKeyInput" type="password" placeholder="Paste Gemini API Key (AQ. / AIza...)" class="oled-input min-w-0 flex-1 px-3.5 py-2.5 text-xs" />
+              <button id="toggleKeyVisBtn" type="button" class="oled-btn-muted shrink-0 px-2.5 py-2.5 rounded-xl text-[11px] font-semibold cursor-pointer">Show</button>
+              <button id="clearKeyBtn" type="button" class="oled-btn-muted shrink-0 px-2.5 py-2.5 rounded-xl text-[11px] font-semibold text-[#FCA5A5] cursor-pointer">Clear</button>
+            </div>
             <button id="saveKeyBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
               Save API Key
             </button>
@@ -2667,11 +2671,38 @@
       refreshSettingsSummaries();
       if (savedApiKey) {
         keyStatus.textContent = 'API Key saved! Live Gemini AI is now active.';
+        keyStatus.className = 'text-xs text-[#34A853]';
         keyStatus.classList.remove('hidden');
       } else {
         keyStatus.classList.add('hidden');
       }
     });
+
+    const toggleKeyVisBtn = document.getElementById('toggleKeyVisBtn');
+    const clearKeyBtn = document.getElementById('clearKeyBtn');
+    if (toggleKeyVisBtn && apiKeyInput) {
+      toggleKeyVisBtn.addEventListener('click', () => {
+        const show = apiKeyInput.type === 'password';
+        apiKeyInput.type = show ? 'text' : 'password';
+        toggleKeyVisBtn.textContent = show ? 'Hide' : 'Show';
+      });
+    }
+    if (clearKeyBtn && apiKeyInput) {
+      clearKeyBtn.addEventListener('click', () => {
+        apiKeyInput.value = '';
+        savedApiKey = '';
+        try { localStorage.removeItem('hinata_gemini_key'); } catch (e) {}
+        try { if (window.AndroidBridge && window.AndroidBridge.saveApiKey) window.AndroidBridge.saveApiKey(''); } catch (e) {}
+        updateModeLabel();
+        refreshSettingsSummaries();
+        if (keyStatus) {
+          keyStatus.textContent = 'API Key cleared. Paste your new key cleanly.';
+          keyStatus.className = 'text-xs text-[#9AA0A6]';
+          keyStatus.classList.remove('hidden');
+        }
+        apiKeyInput.focus();
+      });
+    }
 
     // Black-Box Sanitized Error & Latency Bridge Helpers
     function reportDiagnosticEvent(subsystem, code, detail) {
@@ -2823,9 +2854,9 @@
           const cfg = buildModelGenerationConfig(testModel, false);
           const payload = { contents: [{ parts: [{ text: 'ok' }] }] };
           if (cfg) payload.generationConfig = cfg;
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
             signal: ctrl.signal,
             body: JSON.stringify(payload)
           });
@@ -2918,9 +2949,9 @@
               const cfg = buildModelGenerationConfig(testModel, false);
               const payload = { contents: [{ parts: [{ text: 'ok' }] }] };
               if (cfg) payload.generationConfig = cfg;
-              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+              const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
                 signal: ctrl.signal,
                 body: JSON.stringify(payload)
               });
@@ -6742,8 +6773,9 @@
       });
       try {
         const res = await Promise.race([
-          fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`, {
+          fetch('https://generativelanguage.googleapis.com/v1beta/models', {
             method: 'GET',
+            headers: { 'x-goog-api-key': String(apiKey || '').trim() },
             signal: ctrl.signal
           }),
           timeoutRace
@@ -6818,9 +6850,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const genCfg = buildModelGenerationConfig(fastModel, false);
         if (genCfg) bodyObj.generationConfig = genCfg;
         const res = await Promise.race([
-          fetch(`https://generativelanguage.googleapis.com/v1beta/models/${fastModel}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+          fetch(`https://generativelanguage.googleapis.com/v1beta/models/${fastModel}:generateContent`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
             body: JSON.stringify(bodyObj),
             signal: ctrl.signal
           }),
@@ -8500,9 +8532,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             // Lightweight SSE streaming on conversational turns so first words appear in ~1-2s; cleanly falls back to generateContent JSON
             const trySse = !useSearch;
             let res = await Promise.race([
-              fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${trySse ? 'streamGenerateContent?alt=sse&' : 'generateContent?'}key=${encodeURIComponent(savedApiKey)}`, {
+              fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${trySse ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
                 signal: ctrl.signal,
                 body: JSON.stringify(payload)
               }),
@@ -8581,9 +8613,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               attemptStage = 'JSON Fallback';
               currentStage = `${model} • ${attemptStage}`;
               res = await Promise.race([
-                fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+                fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
+                  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
                   signal: ctrl.signal,
                   body: JSON.stringify(payload)
                 }),
@@ -8593,9 +8625,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               attemptStage = 'JSON Fallback';
               currentStage = `${model} • ${attemptStage}`;
               res = await Promise.race([
-                fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(savedApiKey)}`, {
+                fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
+                  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
                   signal: ctrl.signal,
                   body: JSON.stringify(payload)
                 }),

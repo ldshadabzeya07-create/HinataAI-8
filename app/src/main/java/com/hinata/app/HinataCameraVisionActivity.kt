@@ -798,11 +798,12 @@ class HinataCameraVisionActivity : AppCompatActivity() {
             fun executeVisionAttempt(model: String, omitThinkingConfig: Boolean, useJsonMime: Boolean): Int {
                 var conn: HttpURLConnection? = null
                 try {
-                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${Uri.encode(apiKey)}")
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
                     val activeConn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                         setRequestProperty("Accept", "application/json")
+                        setRequestProperty("x-goog-api-key", apiKey.trim())
                         connectTimeout = 4500
                         readTimeout = 8500
                         doOutput = true

@@ -910,10 +910,11 @@ class HinataVoiceHelper(
             return emptyList()
         }
         sharedTtsDiscoveryAttemptedAtMs = now
-        val encodedKey = try { URLEncoder.encode(apiKey.trim(), "UTF-8") } catch (_: Exception) { apiKey.trim() }
+        val cleanKey = apiKey.trim()
         return try {
             val req = Request.Builder()
-                .url("https://generativelanguage.googleapis.com/v1beta/models?key=$encodedKey")
+                .url("https://generativelanguage.googleapis.com/v1beta/models")
+                .header("x-goog-api-key", cleanKey)
                 .get()
                 .build()
             val respStr = httpClient.newCall(req).execute().use { resp ->
@@ -966,12 +967,12 @@ class HinataVoiceHelper(
         val ttsModels = (listOf("gemini-3.8-flash-lite-tts") + apiFound + fallbackList)
             .distinct()
             .filterNot { unavailableTtsModels.contains(it) }
-        val encodedKey = try { URLEncoder.encode(apiKey.trim(), "UTF-8") } catch (_: Exception) { apiKey.trim() }
+        val cleanKey = apiKey.trim()
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
         for (modelId in ttsModels) {
             if (sessionCounter.get() != sid || isCloudTtsCoolingDown(context, apiKey)) return null
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$encodedKey"
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
             val bodyJson = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
                     put("role", "user")
@@ -998,6 +999,7 @@ class HinataVoiceHelper(
                 try {
                     val request = Request.Builder()
                         .url(url)
+                        .header("x-goog-api-key", cleanKey)
                         .post(bodyJson.toRequestBody(jsonMedia))
                         .build()
 
