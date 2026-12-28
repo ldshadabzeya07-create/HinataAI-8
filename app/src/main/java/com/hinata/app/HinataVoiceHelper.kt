@@ -78,26 +78,32 @@ class HinataVoiceHelper(
                 low.contains("cfd") ||
                 MALE_VOICE_WORD_RX.containsMatchIn(low)
         }
-        private const val CLOUD_TTS_COOLDOWN_MS = 60_000L
+        private const val MODEL_429_COOLDOWN_MS = 15_000L
         private const val TTS_DISCOVERY_CACHE_MS = 24L * 3600L * 1000L
         private val ROMAN_HINGLISH_RX = Regex(
             "\\b(kya|hai|hain|karo|kar|batao|waise|paani|pi|theek|thik|acha|achha|nahi|haan|hoon|ho|mera|meri|mere|aaj|abhi|aur|bahut|thoda|kaam|bhai|yaar|samjho|chalo|sunao|padho|rupaye|baje|kaisa|kaise|raha|rahi|rahe|tum|aap|main|mein|bilkul|zaroor|phir|fir|wala|wali|wale|samne|saamne|mausam|garmi|thandi|barish)\\b",
             RegexOption.IGNORE_CASE
         )
-        private const val KEY_TTS_COOLDOWN_UNTIL_MS = "tts_cloud_cooldown_until_ms"
-        private const val KEY_TTS_COOLDOWN_LOG_UNTIL_MS = "tts_cloud_cooldown_log_until_ms"
-        private const val KEY_TTS_COOLDOWN_KEY_SIG = "tts_cloud_cooldown_key_sig"
-
-        private val cloudTtsLock = Any()
         private val unavailableTtsModels = ConcurrentHashMap.newKeySet<String>()
-        @Volatile
-        private var memCloudTtsCooldownUntilMs: Long = 0L
-        @Volatile
-        private var memCloudTtsCooldownKeySig: String = ""
-        @Volatile
-        private var memCloudTtsLogUntilMs: Long = 0L
+        private val model429CooldownUntil = ConcurrentHashMap<String, Long>()
         @Volatile
         private var sharedLiveTtsModels: List<String>? = null
+        private fun isModel429CoolingDown(modelId: String): Boolean {
+            val until = model429CooldownUntil[modelId] ?: return false
+            return System.currentTimeMillis() < until
+        }
+
+        private fun markModel429Cooldown(context: Context, modelId: String, httpCode: Int) {
+            val until = System.currentTimeMillis() + MODEL_429_COOLDOWN_MS
+            model429CooldownUntil[modelId] = until
+            HinataBlackBoxLogger.record(
+                context,
+                "TTS_VOICE",
+                "HTTP_$httpCode",
+                "$modelId TTS rate-limited; 15s per-model cooldown (failing over)"
+            )
+        }
+
         @Volatile
         private var sharedTtsDiscoveryAttemptedAtMs: Long = 0L
         @Volatile
@@ -137,62 +143,6 @@ class HinataVoiceHelper(
                 Regex("(?:^|[\\s,.:!?'\"\\-])(?:$escaped)(?:$|[\\s,.:!?'\"\\-])", RegexOption.IGNORE_CASE)
             }
             return rx.containsMatchIn(cleaned)
-        }
-
-        private fun apiKeySignature(apiKey: String): String = apiKey.trim().takeLast(8)
-
-        private fun isCloudTtsCoolingDown(context: Context, apiKey: String): Boolean {
-            val sig = apiKeySignature(apiKey)
-            if (sig.isEmpty()) return false
-            val now = System.currentTimeMillis()
-            val memRem = memCloudTtsCooldownUntilMs - now
-            if (memCloudTtsCooldownKeySig == sig && memRem in 1L..CLOUD_TTS_COOLDOWN_MS) {
-                return true
-            }
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedSig = prefs.getString(KEY_TTS_COOLDOWN_KEY_SIG, "") ?: ""
-            val savedUntil = prefs.getLong(KEY_TTS_COOLDOWN_UNTIL_MS, 0L)
-            val savedRem = savedUntil - now
-            if (savedSig == sig && savedRem in 1L..CLOUD_TTS_COOLDOWN_MS) {
-                memCloudTtsCooldownKeySig = savedSig
-                memCloudTtsCooldownUntilMs = savedUntil
-                return true
-            }
-            return false
-        }
-
-        private fun tripCloudTtsCooldown(context: Context, apiKey: String, modelId: String, httpCode: Int) {
-            val sig = apiKeySignature(apiKey)
-            val now = System.currentTimeMillis()
-            val until = now + CLOUD_TTS_COOLDOWN_MS
-            var shouldLog = false
-            synchronized(cloudTtsLock) {
-                val appCtx = context.applicationContext
-                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val existingLogUntil = maxOf(memCloudTtsLogUntilMs, prefs.getLong(KEY_TTS_COOLDOWN_LOG_UNTIL_MS, 0L))
-                val remLog = existingLogUntil - now
-                if (remLog !in 1L..CLOUD_TTS_COOLDOWN_MS) {
-                    shouldLog = true
-                    memCloudTtsLogUntilMs = until
-                }
-                memCloudTtsCooldownKeySig = sig
-                memCloudTtsCooldownUntilMs = until
-                val editor = prefs.edit()
-                    .putString(KEY_TTS_COOLDOWN_KEY_SIG, sig)
-                    .putLong(KEY_TTS_COOLDOWN_UNTIL_MS, until)
-                if (shouldLog) {
-                    editor.putLong(KEY_TTS_COOLDOWN_LOG_UNTIL_MS, until)
-                }
-                editor.apply()
-            }
-            if (shouldLog) {
-                HinataBlackBoxLogger.record(
-                    context,
-                    "TTS_VOICE",
-                    "HTTP_$httpCode",
-                    "$modelId TTS rate-limited; 60s cooldown (Android Neural TTS active)"
-                )
-            }
         }
 
         private val SENTENCE_SPLIT_RX = Regex("(?<=[।.?!])\\s+")
@@ -359,7 +309,7 @@ class HinataVoiceHelper(
                     // Fallback word progression ONLY if this device TTS engine omits onRangeStart after 550ms
                     val fallbackStarter = Runnable {
                         if (activePlaybackSid.get() == uid && currentAndroidTtsSid == uid && currentAndroidTtsRangeSeenSid != uid) {
-                            val estDurMs = (tokens.sumOf { it.length.coerceAtLeast(3) } * 58L + tokens.size * 90L).coerceAtLeast(600L)
+                            val estDurMs = (tokens.sumOf { it.length.coerceAtLeast(3) } * 85L + tokens.size * 155L).coerceAtLeast(900L)
                             scheduleChunkWordTimers(currentAndroidTtsText, currentAndroidTtsBaseWordOffset, total, estDurMs, uid)
                         }
                     }
@@ -578,10 +528,6 @@ class HinataVoiceHelper(
             speakViaAndroidTts(fullText, sid, 0, totalAllWords)
             return
         }
-        if (elevenKey.isEmpty() && geminiKey.isNotEmpty() && isCloudTtsCoolingDown(context, geminiKey)) {
-            speakViaAndroidTts(fullText, sid, 0, totalAllWords)
-            return
-        }
         val chunks = splitIntoSpeechChunks(fullText, 850)
         if (chunks.isEmpty()) {
             notifyPlaybackFinishedIfCurrent(sid)
@@ -761,19 +707,17 @@ class HinataVoiceHelper(
             if (sessionCounter.get() != sid) return null
         }
 
-        // Tier 1: Strictly locked Gemini Female Studio Voice (Aoede / Kore only; skipped in 0ms on 15m 429 cooldown)
-        if (geminiKey.isNotEmpty() && !isCloudTtsCoolingDown(context, geminiKey)) {
+        // Tier 1: Strictly locked Gemini Female Studio Voice (Aoede only, per-model 15s 429 failover)
+        if (geminiKey.isNotEmpty() && isDeviceOnline()) {
             val voiceModePref = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_VOICE_MODE, "aoede").orEmpty()
             val gFile = fetchGeminiTtsFile(geminiKey, resolveLockedCloudVoice(voiceModePref), chunkText, cacheKey, sid)
             if (gFile != null) return gFile
-            if (sessionCounter.get() != sid) return null
-        }
-        if (elevenKey.isEmpty() && geminiKey.isNotEmpty() && isCloudTtsCoolingDown(context, geminiKey)) {
             return null
         }
+        if (!isDeviceOnline()) return null
 
-        // Tier 2: Free Online Google Hindi MP3
+        // Tier 2: Free Online Google Hindi MP3 (when Gemini key is absent)
         return fetchGoogleFreeTtsFile(chunkText, cacheKey, sid)
     }
 
@@ -969,9 +913,10 @@ class HinataVoiceHelper(
         cacheKey: String,
         sid: Int
     ): File? {
-        if (apiKey.trim().isEmpty() || !isDeviceOnline() || isCloudTtsCoolingDown(context, apiKey)) return null
-        val lockedFemaleVoice = "Aoede"
-        val apiFound = discoverLiveTtsModels(apiKey)
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty() || !isDeviceOnline()) return null
+        val lockedFemaleVoice = if (voiceName in ALLOWED_FEMALE_GEMINI_VOICES) voiceName else "Aoede"
+        val apiFound = discoverLiveTtsModels(cleanKey)
         val fallbackList = listOf(
             "gemini-3.8-flash-lite-tts",
             "gemini-2.5-flash-preview-tts",
@@ -980,11 +925,11 @@ class HinataVoiceHelper(
         val ttsModels = (listOf("gemini-3.8-flash-lite-tts") + apiFound + fallbackList)
             .distinct()
             .filterNot { unavailableTtsModels.contains(it) }
-        val cleanKey = apiKey.trim()
         val jsonMedia = "application/json; charset=utf-8".toMediaType()
+        var authFatal = false
 
-        for (modelId in ttsModels) {
-            if (sessionCounter.get() != sid || isCloudTtsCoolingDown(context, apiKey)) return null
+        suspend fun attemptModel(modelId: String): File? {
+            if (sessionCounter.get() != sid || !isDeviceOnline()) return null
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
             val bodyJson = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
@@ -1007,7 +952,7 @@ class HinataVoiceHelper(
 
             var attempt = 0
             while (attempt < 2) {
-                if (sessionCounter.get() != sid || isCloudTtsCoolingDown(context, apiKey)) return null
+                if (sessionCounter.get() != sid || !isDeviceOnline()) return null
                 var shouldRetryTransient = false
                 try {
                     val request = Request.Builder()
@@ -1025,14 +970,15 @@ class HinataVoiceHelper(
 
                     if (respStr == null) {
                         if (code == 429) {
-                            tripCloudTtsCooldown(context, apiKey, modelId, code)
+                            markModel429Cooldown(context, modelId, code)
                             return null
                         }
                         if (code == 404 || code == 410) {
                             unavailableTtsModels.add(modelId)
-                            break
+                            return null
                         }
                         if (code == 401 || code == 403) {
+                            authFatal = true
                             HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS auth failed")
                             return null
                         }
@@ -1043,17 +989,16 @@ class HinataVoiceHelper(
                             if (code != 0) {
                                 HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS failed")
                             }
-                            break
+                            return null
                         }
                     } else {
                         if (sessionCounter.get() != sid) return null
-
                         val json = JSONObject(respStr)
                         val candidates = json.optJSONArray("candidates")
-                        if (candidates == null || candidates.length() == 0) break
+                        if (candidates == null || candidates.length() == 0) return null
                         val parts = candidates.getJSONObject(0)
                             .optJSONObject("content")
-                            ?.optJSONArray("parts") ?: break
+                            ?.optJSONArray("parts") ?: return null
 
                         var inlineData: JSONObject? = null
                         for (i in 0 until parts.length()) {
@@ -1064,12 +1009,12 @@ class HinataVoiceHelper(
                                 break
                             }
                         }
-                        if (inlineData == null) break
+                        if (inlineData == null) return null
 
                         val b64 = inlineData.optString("data", "")
                         val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
                         val rawBytes = Base64.decode(b64, Base64.DEFAULT)
-                        if (rawBytes.isEmpty()) break
+                        if (rawBytes.isEmpty()) return null
 
                         trimCache()
 
@@ -1102,7 +1047,7 @@ class HinataVoiceHelper(
                     if (attempt == 0) {
                         shouldRetryTransient = true
                     } else {
-                        break
+                        return null
                     }
                 }
                 if (shouldRetryTransient && attempt == 0) {
@@ -1110,6 +1055,27 @@ class HinataVoiceHelper(
                     delay(1200L)
                 } else {
                     break
+                }
+            }
+            return null
+        }
+
+        for (modelId in ttsModels) {
+            if (sessionCounter.get() != sid || !isDeviceOnline()) return null
+            if (isModel429CoolingDown(modelId)) continue
+            val f = attemptModel(modelId)
+            if (f != null) return f
+            if (authFatal) return null
+        }
+
+        // If all Gemini TTS models failed or were on 15s cooldown, wait 350ms and do 1 final quick check on the oldest-cooled model
+        if (!authFatal && ttsModels.isNotEmpty() && isDeviceOnline()) {
+            val oldestModel = ttsModels.minByOrNull { model429CooldownUntil[it] ?: 0L }
+            if (oldestModel != null) {
+                delay(350L)
+                if (sessionCounter.get() == sid && isDeviceOnline()) {
+                    val finalTry = attemptModel(oldestModel)
+                    if (finalTry != null) return finalTry
                 }
             }
         }

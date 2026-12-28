@@ -349,11 +349,12 @@ object CommandParser {
     private val JARVIS_HUD_RX = Regex("(?:\\bstatus\\s+report\\b|\\btactical\\s+hud\\b|\\bjarvis\\s+(?:hud|status)\\b|system\\s+status\\s*(?:batao|dikhao|report)?|सिस्टम\\s*स्टेटस|स्टेटस\\s*रिपोर्ट)", RegexOption.IGNORE_CASE)
     private val JARVIS_SCAN_RX = Regex("(?:(?:is\\s+)?screen\\s+(?:ko\\s+)?(?:scan|analyze)\\s*(?:karo|kijiye)?|\\bscan\\s+karo\\b|\\bjarvis\\s+scan\\b|स्क्रीन\\s*स्कैन\\s*करो|स्कैन\\s*करो)", RegexOption.IGNORE_CASE)
     private val EXAM_MASTERED_RX = Regex("(?:100\\s*%\\s*(?:yaad|yad|master|complete)|mujhe\\s+(?:100\\s*%\\s*)?(?:yaad|yad)\\s+ho\\s+gaya|khud\\s+likh\\s+sakt[ae]|पक्का\\s+याद\\s+हो\\s+गया|खुद\\s+लिख\\s+सकता)", RegexOption.IGNORE_CASE)
-    private val EXAM_TODAY_REV_RX = Regex("(?:aaj\\s+ka\\s+(?:revision|study|exam)|revision\\s+shuru\\s+karo|आज\\s+का\\s+रिवीजन)", RegexOption.IGNORE_CASE)
+    private val EXAM_TODAY_REV_RX = Regex("(?:revision|revise|रिवीजन|pdf\\s*(?:se\\s*)?padhao|pdf\\s*(?:se\\s*)?(?:revise|revision|taiyari)|पीडीएफ\\s*(?:से\\s*)?पढ़ाओ|पीडीएफ\\s*(?:से\\s*)?(?:रिवीजन|तैयारी)|notes\\s*(?:se\\s*)?padhao|नोट्स\\s*(?:से\\s*)?पढ़ाओ|exam\\s*ki\\s*taiyari|एग्जाम\\s*की\\s*तैयारी|exam\\s*quiz|test\\s*lo|टेस्ट\\s*लो|quiz\\s*(?:shuru|start|lo|karo)|(?:pdf|exam|chapter|notes|पीडीएफ|एग्जाम|चैप्टर|नोट्स)\\s*(?:se\\s*)?(?:padhao|पढ़ाओ|पढ़ाइए))", RegexOption.IGNORE_CASE)
     private val EXAM_PROGRESS_RX = Regex("(?:exam\\s+(?:coach\\s+)?progress|revision\\s+progress|kitna\\s+(?:yaad|master)\\s+hua|एग्जाम\\s+प्रोग्रेस)", RegexOption.IGNORE_CASE)
     private val EXAM_OPEN_RX = Regex("(?:exam\\s*coach\\s*(?:kholo|open|dikhao|chalu)?|pdf\\s*mastery\\s*coach|एग्जाम\\s*कोच)", RegexOption.IGNORE_CASE)
-    private val EXAM_ASK_NEXT_RX = Regex("(?:agla\\s+(?:question|sawal|sawāl)\\s*(?:pucho|batao|dikhao)?|next\\s+question\\s*(?:please|pucho)?|question\\s+pucho|अगला\\s*(?:सवाल|क्वेश्चन)\\s*पूछो)", RegexOption.IGNORE_CASE)
-    private val EXAM_SUBJ_HINT_RX = Regex("\\b(physics|chemistry|maths|mathematics|biology|english|hindi|science|history|geography|civics|economics|commerce|computer|फिजिक्स|केमिस्ट्री|मैथ्स|बायोलॉजी|इंग्लिश|हिंदी|साइंस)\\b", RegexOption.IGNORE_CASE)
+    private val EXAM_ASK_NEXT_RX = Regex("(?:(?:agla\\s+)?(?:question|sawal|sawāl)\\s*(?:pucho|batao|dikhao)|next\\s+question\\s*(?:please|pucho)?|अगला\\s*(?:सवाल|क्वेश्चन)\\s*(?:पूछो|बताओ)?|सवाल\\s*पूछो|क्वेश्चन\\s*पूछो)", RegexOption.IGNORE_CASE)
+    private val EXAM_SUBJ_STUDY_VERB_RX = Regex("(?:padhao|पढ़ाओ|पढ़ाइए|revision|रिवीजन|revise|test\\s*lo|टेस्ट\\s*लो|quiz|practice|taiyari|तैयारी)", RegexOption.IGNORE_CASE)
+    private val EXAM_SUBJ_HINT_RX = Regex("(?:^|[\\s,.:;?!'\"()\\-])(social\\s*science|सामाजिक\\s*विज्ञान|सोशल\\s*साइंस|non[-\\s]*hindi|नॉन[-\\s]*हिंदी|history|geography|civics|economics|social|sst|mathematics|maths|math|गणित|मैथ्स|मैथ|physics|chemistry|biology|science|विज्ञान|साइंस|फिजिक्स|केमिस्ट्री|बायोलॉजी|urdu|उर्दू|hindi|हिंदी|english|इंग्लिश|commerce|computer)(?=$|[\\s,.:;?!'\"()\\-])", RegexOption.IGNORE_CASE)
     private val EXAM_ROZ_SCHED_RX = Regex("\\b(?:roz|daily|har\\s+din|रोज|डेली)\\b.*\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:baje|am|pm|बजे)?", RegexOption.IGNORE_CASE)
     private val TELEPORT_BAT_RX = Regex("(?:battery\\s+(?:usage\\s+|settings\\s+)?(?:kholo|open|pe\\s+jao|teleport)|बैटरी\\s*सेटिंग)", RegexOption.IGNORE_CASE)
     private val TELEPORT_STR_RX = Regex("(?:(?:internal\\s+|phone\\s+)?storage\\s+(?:settings\\s+)?(?:kholo|open|pe\\s+jao|teleport)|स्टोरेज\\s*सेटिंग)", RegexOption.IGNORE_CASE)
@@ -477,18 +478,18 @@ object CommandParser {
     }
 
     private fun normalizeSubjectName(raw: String): String {
-        return when (raw.lowercase()) {
-            "फिजिक्स", "physics" -> "Physics"
-            "केमिस्ट्री", "chemistry" -> "Chemistry"
-            "मैथ्स", "maths", "mathematics" -> "Maths"
-            "बायोलॉजी", "biology" -> "Biology"
-            "इंग्लिश", "english" -> "English"
-            "हिंदी", "hindi" -> "Hindi"
-            "साइंस", "science" -> "Science"
-            "history" -> "History"
-            "geography" -> "Geography"
-            "economics" -> "Economics"
+        val norm = raw.trim().lowercase().replace(Regex("\\s+"), " ")
+        return when (norm) {
+            "social science", "social", "sst", "सोशल साइंस", "सामाजिक विज्ञान",
+            "history", "geography", "civics", "economics" -> "Social Science"
+            "math", "maths", "mathematics", "गणित", "मैथ", "मैथ्स" -> "Maths"
+            "science", "physics", "chemistry", "biology",
+            "विज्ञान", "साइंस", "फिजिक्स", "केमिस्ट्री", "बायोलॉजी" -> "Science"
+            "urdu", "उर्दू" -> "Urdu"
+            "non hindi", "non-hindi", "nonhindi", "hindi", "नॉन हिंदी", "नॉन-हिंदी", "हिंदी" -> "Non-Hindi"
+            "english", "इंग्लिश" -> "English"
             "computer" -> "Computer"
+            "commerce" -> "Commerce"
             else -> raw.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
     }
@@ -505,6 +506,8 @@ object CommandParser {
             SOCIAL_BOTTOM_RX.containsMatchIn(raw) ||
             SOCIAL_TOPIC_RX.containsMatchIn(raw) ||
             EXAM_MASTERED_RX.containsMatchIn(raw) ||
+            EXAM_TODAY_REV_RX.containsMatchIn(raw) ||
+            EXAM_ASK_NEXT_RX.containsMatchIn(raw) ||
             CAMERA_VISION_RX.containsMatchIn(raw) ||
             (EXPLICIT_SLEEP_LOCK_RX.containsMatchIn(raw) && LOCAL_MUSIC_KEYWORD_RX.containsMatchIn(raw)) ||
             (NOTE_WORD_RX.containsMatchIn(raw) && NOTE_WRITE_VERB_RX.containsMatchIn(raw))
@@ -679,7 +682,7 @@ object CommandParser {
                 return ParsedCommand.ExamCoachCommand(action = "set_schedule", subject = subjHit, detail = normalizedRaw, hour = h.coerceIn(0, 23), minute = m.coerceIn(0, 59))
             }
         }
-        if (EXAM_TODAY_REV_RX.containsMatchIn(l)) {
+        if (EXAM_TODAY_REV_RX.containsMatchIn(l) || (subjHit.isNotEmpty() && EXAM_SUBJ_STUDY_VERB_RX.containsMatchIn(l))) {
             return ParsedCommand.ExamCoachCommand(action = "today_revision", subject = subjHit, detail = normalizedRaw)
         }
         if (EXAM_PROGRESS_RX.containsMatchIn(l)) {

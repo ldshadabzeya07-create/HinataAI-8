@@ -7269,7 +7269,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /(?:^|\b)(morning\s*brief(?:ing)?|subah\s*k[aei]\s*brief(?:ing)?|good\s*morning\s*brief(?:ing)?|मॉर्निंग\s*ब्रीफ|सुबह\s*क[ाेी]\s*ब्रीफ)(?:\b|$)/i.test(l) ||
         /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू)|default\s*(morning\s*)?alarm)/i.test(l) ||
         /(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l) ||
-        /(?:\bprotocol\s+(?:study|game|gaming|sleep)\b|\b(?:study|game|gaming|sleep)\s+protocol\b|\bstatus\s+report\b|\btactical\s+hud\b|\bjarvis\s+(?:hud|status|scan)\b|system\s+status|(?:is\s+)?screen\s+(?:ko\s+)?(?:scan|analyze)|battery\s+(?:usage|settings)|storage\s+settings|app\s+info|whatsapp\s+chat|maps?\s+navigat|exam\s*coach|agla\s+question|aaj\s+ka\s+revision|100\s*%\s*yaad\s+ho\s+gaya|khud\s+likh\s+sakt|exam\s+progress|roz\s+\d{1,2})/i.test(l) ||
+        /(?:\bprotocol\s+(?:study|game|gaming|sleep)\b|\b(?:study|game|gaming|sleep)\s+protocol\b|\bstatus\s+report\b|\btactical\s+hud\b|\bjarvis\s+(?:hud|status|scan)\b|system\s+status|(?:is\s+)?screen\s+(?:ko\s+)?(?:scan|analyze)|battery\s+(?:usage|settings)|storage\s+settings|app\s+info|whatsapp\s+chat|maps?\s+navigat|exam\s*coach|agla\s+(?:question|sawal)|next\s+question|aaj\s+ka\s+revision|revision|रिवीजन|revise|pdf\s*(?:se\s*)?padhao|पीडीएफ\s*(?:से\s*)?पढ़ाओ|notes\s*(?:se\s*)?padhao|नोट्स\s*(?:से\s*)?पढ़ाओ|exam\s*ki\s*taiyari|exam\s*quiz|test\s*lo|टेस्ट\s*लो|sawal\s*pucho|सवाल\s*पूछो|question\s*pucho|क्वेश्चन\s*पूछो|अगला\s*(?:सवाल|क्वेश्चन)|100\s*%\s*yaad\s+ho\s+gaya|khud\s+likh\s+sakt|exam\s+progress|roz\s+\d{1,2}|(?:social\s*science|सामाजिक\s*विज्ञान|सोशल\s*साइंस|non[-\s]*hindi|नॉन[-\s]*हिंदी|urdu|उर्दू|maths?|गणित|मैथ्स?|science|विज्ञान|साइंस|history|geography|civics|economics|physics|chemistry|biology|hindi|हिंदी)[\s\S]{0,40}(?:padhao|पढ़ाओ|पढ़ाइए|quiz|test|practice)|(?:padhao|पढ़ाओ|पढ़ाइए)[\s\S]{0,40}(?:social\s*science|सामाजिक\s*विज्ञान|सोशल\s*साइंस|non[-\s]*hindi|नॉन[-\s]*हिंदी|urdu|उर्दू|maths?|गणित|मैथ्स?|science|विज्ञान|साइंस|hindi|हिंदी|pdf|पीडीएफ|exam|notes))/i.test(l) ||
         /(?:(?:warm\s+)?companion\s*mode|girlfriend\s*mode|jarvis\s*(?:pro)?\s*mode|clipboard\s*(?:dikhao|show|vault|se)|pichh?la\s+copy|guna|bhag|square\s*root|\bpercent\b|\b(?:km|kg|celsius|fahrenheit|gb|miles)\b|aaj\s+(?:kya|kaun\s*sa|ki)\s*(?:din|date|tarikh)|mera\s+e?mail|naya\s+e?mail|wala\s+e?mail|reply\s+box|comment\s+likho|\bundo\b|pichh?la\s+(?:kaam|action))/i.test(l) ||
         /(?:(?:download|downloading)\s*link|direct\s*(?:download|link)|(?:pdf|vrm|zip|epub|apk)\s*(?:download|link|chahiye|bhejo|do|de\s*do|nikalo|dhundho|find|search)|\.(?:pdf|vrm|zip|epub|apk)\b|पीडीएफ\s*(?:डाउनलोड|लिंक|चाहिए|भेजो|दो)|डाउनलोड\s*लिंक)/i.test(l) ||
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
@@ -7530,14 +7530,23 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           return true;
         }
       }
-      if (window.AndroidBridge?.examCoachGetDashboard) {
-        const subjHitMatch = normRaw.match(/\b(physics|chemistry|maths|mathematics|biology|english|hindi|science|history|geography|economics|computer)\b/i);
-        const subjName = subjHitMatch ? (subjHitMatch[1].charAt(0).toUpperCase() + subjHitMatch[1].slice(1).toLowerCase()) : '';
-        if (/(100\s*%\s*(?:yaad|yad|master|complete)|mujhe\s+(?:100\s*%\s*)?(?:yaad|yad)\s+ho\s+gaya|khud\s+likh\s+sakt)/i.test(l)) {
+      if (window.AndroidBridge?.examCoachGetDashboard || window.AndroidBridge?.examCoachAskNextQuestion) {
+        const subjMatch = normRaw.match(/(?:^|[\s,.:;?!'"()-])(social\s*science|सामाजिक\s*विज्ञान|सोशल\s*साइंस|non[-\s]*hindi|नॉन[-\s]*हिंदी|history|geography|civics|economics|social|sst|mathematics|maths|math|गणित|मैथ्स|मैथ|physics|chemistry|biology|science|विज्ञान|साइंस|फिजिक्स|केमिस्ट्री|बायोलॉजी|urdu|उर्दू|hindi|हिंदी|english|इंग्लिश|computer|commerce)(?=$|[\s,.:;?!'"()-])/i);
+        let subjName = '';
+        if (subjMatch && subjMatch[1]) {
+          const sLow = subjMatch[1].toLowerCase().replace(/\s+/g, ' ').trim();
+          if (/^(social science|social|sst|history|geography|civics|economics|सोशल साइंस|सामाजिक विज्ञान)$/.test(sLow)) subjName = 'Social Science';
+          else if (/^(math|maths|mathematics|गणित|मैथ|मैथ्स)$/.test(sLow)) subjName = 'Maths';
+          else if (/^(science|physics|chemistry|biology|विज्ञान|साइंस|फिजिक्स|केमिस्ट्री|बायोलॉजी)$/.test(sLow)) subjName = 'Science';
+          else if (/^(urdu|उर्दू)$/.test(sLow)) subjName = 'Urdu';
+          else if (/^(non hindi|non-hindi|hindi|नॉन हिंदी|नॉन-हिंदी|हिंदी)$/.test(sLow)) subjName = 'Non-Hindi';
+          else subjName = sLow.charAt(0).toUpperCase() + sLow.slice(1);
+        }
+        if (/(100\s*%\s*(?:yaad|yad|master|complete)|mujhe\s+(?:100\s*%?\s*)?(?:yaad|yad)\s+ho\s+gaya|khud\s+likh\s+sakt|पक्का\s*याद\s*हो\s*गया)/i.test(l)) {
           const res = JSON.parse(window.AndroidBridge.examCoachConfirmMastered() || '{}');
           const msg = res.ok
-            ? `Shabash Boss! ${res.subjectName} ka question 100% MASTERED ho gaya (${res.masteredCount}/${res.totalCount}). ${res.hasNext ? 'Agla question ke liye bolein "agla question pucho"!' : 'Saare questions complete!'}`
-            : 'Abhi koi active Exam Coach question nahi chal raha. Pehle bolein "agla question pucho".';
+            ? `Shabash! ${res.subjectName} ka question 100% MASTERED ho gaya (${res.masteredCount}/${res.totalCount}). ${res.hasNext ? 'Agla question ke liye bolo "agla question pucho"!' : 'Saare questions complete!'}`
+            : 'Abhi koi active Exam Coach question nahi chal raha. Pehle bolo "agla question pucho".';
           addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
           return true;
         }
@@ -7551,22 +7560,31 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           addBubble('Hinata', `${prefix}${escapeHtml(out.message || 'Schedule saved.')}`);
           return true;
         }
-        if (/(exam\s+(?:coach\s+)?progress|revision\s+progress|kitna\s+(?:yaad|master)\s+hua)/i.test(l)) {
+        if (/(exam\s+(?:coach\s+)?progress|revision\s+progress|kitna\s+(?:yaad|master)\s+hua|एग्जाम\s*प्रोग्रेस)/i.test(l)) {
           const prog = window.AndroidBridge.getExamCoachProgressSummary(subjName);
           addBubble('Hinata', `<strong>📊 Exam Coach Progress</strong><br>${escapeHtml(prog)}`);
           return true;
         }
-        if (/(agla\s+(?:question|sawal)|next\s+question|aaj\s+ka\s+revision|revision\s+shuru\s+karo|question\s+pucho)/i.test(l)) {
-          const qObj = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
+        const wantsRevisionOrStudy =
+          /(revision|रिवीजन|revise|pdf\s*(?:se\s*)?padhao|पीडीएफ\s*(?:से\s*)?पढ़ाओ|pdf\s*padhao|notes\s*(?:se\s*)?padhao|नोट्स\s*(?:से\s*)?पढ़ाओ|exam\s*ki\s*taiyari|एग्जाम\s*की\s*तैयारी|exam\s*quiz|test\s*lo|टेस्ट\s*लो|sawal\s*pucho|सवाल\s*पूछो|question\s*pucho|क्वेश्चन\s*पूछो|agla\s+(?:question|sawal)|next\s+question|अगला\s*(?:सवाल|क्वेश्चन)|(?:pdf|exam|chapter|notes|पीडीएफ|एग्जाम|चैप्टर|नोट्स)\s*(?:se\s*)?(?:padhao|पढ़ाओ|पढ़ाइए))/i.test(l) ||
+          (Boolean(subjName) && /(padhao|पढ़ाओ|पढ़ाइए|test|quiz|practice)/i.test(l));
+        if (wantsRevisionOrStudy && typeof window.AndroidBridge.examCoachAskNextQuestion === 'function') {
+          const wantsAdvance = /(?:agla|next|dusra|doosra|अगला|दूसरा)/i.test(l);
+          const qObj = (wantsAdvance && typeof window.AndroidBridge.examCoachAdvanceNextQuestion === 'function')
+            ? JSON.parse(window.AndroidBridge.examCoachAdvanceNextQuestion(subjName) || '{}')
+            : JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
+          if (typeof refreshExamCoachUI === 'function') {
+            try { refreshExamCoachUI(); } catch (e) {}
+          }
           if (!qObj.ok) {
             addBubble('Hinata', `${prefix}${escapeHtml(qObj.message || 'Exam Coach mein PDF import karein.')}`);
           } else {
-            addBubble('Hinata', `<strong>📚 ${escapeHtml(qObj.subjectName)} (Rev #${qObj.reviewCount})</strong><br>${escapeHtml(qObj.question)}<br><br><span class="text-[#8AB4F8] text-xs">Key Solution:</span> ${escapeHtml(qObj.answer)}<br><span class="text-[#00E5FF] text-xs">100% pakka ho jaye toh bolein: "Haan mujhe 100% yaad ho gaya!"</span>`);
+            addBubble('Hinata', `<strong>📚 ${escapeHtml(qObj.subjectName)} (Rev #${qObj.reviewCount})</strong><br>${escapeHtml(qObj.question)}<br><br><span class="text-[#8AB4F8] text-xs">Key Solution:</span> ${escapeHtml(qObj.answer)}<br><span class="text-[#00E5FF] text-xs">Pakka yaad ho jaye toh bolo: "Haan mujhe 100% yaad ho gaya!"</span>`);
           }
           return true;
         }
         if (/exam\s*coach/i.test(l)) {
-          window.onHinataOpenExamCoach('__OPEN__');
+          window.onHinataOpenExamCoach(subjName || '__OPEN__');
           addBubble('Hinata', `${prefix}Exam Coach 2027 khol diya hai — yahan se Subject aur PDF import kar sakte hain!`);
           return true;
         }
@@ -8266,7 +8284,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         }
         const active = getActiveSession();
         const lastMsg = active.messages[active.messages.length - 1];
-        if (lastMsg && lastMsg.sender === 'Hinata') {
+        if (lastMsg && (lastMsg.sender === 'Hinata' || lastMsg.sender === 'Lucy')) {
           const spokenOut = lastMsg.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
           if (stageCaption) stageCaption.textContent = spokenOut;
           speak(spokenOut);

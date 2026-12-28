@@ -3187,12 +3187,14 @@ class BubbleService : Service() {
                         }
                     }
                     else -> {
-                        val q = db.getNextQuestionForSubject(cmd.subject)
+                        val shouldAdvance = cmd.action == "ask_next" &&
+                            Regex("(?:agla|next|dusra|doosra|अगला|दूसरा)", RegexOption.IGNORE_CASE).containsMatchIn(cmd.detail)
+                        val q = db.getNextQuestionForSubject(cmd.subject, advanceToNext = shouldAdvance)
                         val msg = if (q == null) {
                             if (cmd.subject.isNotBlank()) {
-                                "${cmd.subject} mein abhi koi pending question nahi hai Boss. Settings -> Exam Coach 2027 se PDF add karein."
+                                "${cmd.subject} mein abhi koi pending question nahi hai. Settings -> Exam Coach 2027 se PDF add karein."
                             } else {
-                                "Exam Coach mein abhi koi pending question nahi hai Boss. App mein Exam Coach khol kar subject PDF import karein."
+                                "Exam Coach mein abhi koi pending question nahi hai. App mein Exam Coach khol kar subject PDF import karein."
                             }
                         } else {
                             "📚 ${q.subjectName} (Q#${q.reviewCount}): ${q.question}\n\nKey Answer: ${q.answer.take(240)}\n\nAgar pakka yaad ho jaye toh bolein: 'Haan mujhe 100% yaad ho gaya!'"
