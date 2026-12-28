@@ -2412,6 +2412,13 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val q = db.getNextQuestionForSubject(subjectName)
                 if (q == null) {
+                    HinataAutoAuditEngine.logIssue(
+                        context = this@MainActivity,
+                        category = "EXAM_PDF",
+                        source = "AUTO_SYSTEM",
+                        userPrompt = subjectName,
+                        detail = "In-app Exam Coach empty question (subject='$subjectName')"
+                    )
                     JSONObject().apply {
                         put("ok", false)
                         put("message", if (subjectName.isNotBlank()) "$subjectName mein koi pending question nahi hai — PDF import karein ya manual note add karein." else "Abhi koi pending question nahi hai — Exam Coach 2027 mein PDF add karein.")
@@ -2437,6 +2444,13 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val q = db.getNextQuestionForSubject(subjectName, advanceToNext = true)
                 if (q == null) {
+                    HinataAutoAuditEngine.logIssue(
+                        context = this@MainActivity,
+                        category = "EXAM_PDF",
+                        source = "AUTO_SYSTEM",
+                        userPrompt = subjectName,
+                        detail = "In-app Exam Coach advance empty question (subject='$subjectName')"
+                    )
                     JSONObject().apply {
                         put("ok", false)
                         put("message", if (subjectName.isNotBlank()) "$subjectName mein koi pending question nahi hai — PDF import karein ya manual note add karein." else "Abhi koi pending question nahi hai — Exam Coach 2027 mein PDF add karein.")
@@ -2623,6 +2637,97 @@ class MainActivity : AppCompatActivity() {
                 getFinanceBriefConfig()
             } catch (_: Exception) {
                 "{\"ok\":false}"
+            }
+        }
+
+        @JavascriptInterface
+        fun autoAuditLogJs(category: String, userPrompt: String, lucyResponse: String, detail: String) {
+            if (!requireTrusted()) return
+            try {
+                val src = if (category.equals("USER_COMPLAINT", ignoreCase = true) || userPrompt.isNotBlank()) {
+                    "AUTO_CONVERSATION"
+                } else {
+                    "AUTO_SYSTEM"
+                }
+                HinataAutoAuditEngine.logIssue(
+                    context = this@MainActivity,
+                    category = category,
+                    source = src,
+                    userPrompt = userPrompt,
+                    lucyResponse = lucyResponse,
+                    detail = detail
+                )
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun autoAuditLearnRule(ruleText: String) {
+            if (!requireTrusted()) return
+            try {
+                HinataAutoAuditEngine.learnRule(this@MainActivity, ruleText)
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun autoAuditGetLearnedRules(): String {
+            if (!requireTrusted()) return ""
+            return try {
+                HinataAutoAuditEngine.getLearnedRulesPromptBlock(this@MainActivity)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun autoAuditGetSummaryJson(): String {
+            if (!requireTrusted()) return "{\"totalIssues\":0,\"totalOccurrences\":0,\"totalRules\":0,\"issues\":[],\"rules\":[]}"
+            return try {
+                HinataAutoAuditEngine.getSummaryJson(this@MainActivity)
+            } catch (_: Exception) {
+                "{\"totalIssues\":0,\"totalOccurrences\":0,\"totalRules\":0,\"issues\":[],\"rules\":[]}"
+            }
+        }
+
+        @JavascriptInterface
+        fun autoAuditCopyReport(): Boolean {
+            if (!requireTrusted()) return false
+            return try {
+                val report = HinataAutoAuditEngine.buildFullReport(this@MainActivity)
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Lucy Auto-Audit Report", report))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun autoAuditDeleteIssue(id: String): Boolean {
+            if (!requireTrusted()) return false
+            return try {
+                HinataAutoAuditEngine.deleteIssue(this@MainActivity, id)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun autoAuditDeleteRule(id: String): Boolean {
+            if (!requireTrusted()) return false
+            return try {
+                HinataAutoAuditEngine.deleteRule(this@MainActivity, id)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun autoAuditClearAll(): Boolean {
+            if (!requireTrusted()) return false
+            return try {
+                HinataAutoAuditEngine.clearAll(this@MainActivity)
+            } catch (_: Exception) {
+                false
             }
         }
 

@@ -749,6 +749,16 @@
                   <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 </span>
               </button>
+              <button type="button" data-open-subpage="autoaudit" class="oled-row">
+                <span class="flex items-center gap-3 min-w-0">
+                  <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  <span class="text-[14px] font-medium truncate">Auto-Audit Log</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span id="settingsAutoAuditBadge" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[11px] font-semibold text-[var(--accent-soft)]">0</span>
+                  <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -1332,6 +1342,29 @@
           </div>
         </section>
 
+        <!-- SUB-PAGE 12: Silent Auto-Audit Log -->
+        <section id="subpage-autoaudit" class="hidden settings-subpage space-y-4">
+          <div class="oled-card p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[14px] font-semibold">Auto-Audit Log</div>
+                <div id="autoAuditSummaryMeta" class="text-[11px] text-[var(--text-secondary)] mt-0.5">0 issues • 0 learned rules</div>
+              </div>
+              <button id="autoAuditClearAllBtn" type="button" class="px-3 py-1.5 rounded-lg bg-[#D94B4B]/20 text-[#FCA5A5] text-[11px] font-semibold cursor-pointer">Clear All</button>
+            </div>
+            <button id="autoAuditCopyReportBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Copy Full Report</button>
+            <div id="autoAuditStatusBanner" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#6EE7B7] leading-relaxed"></div>
+          </div>
+          <div class="oled-card p-3.5 space-y-2">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Learned Style Rules</div>
+            <div id="autoAuditRulesList" class="space-y-2"></div>
+          </div>
+          <div class="oled-card p-3.5 space-y-2">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Collected Issues</div>
+            <div id="autoAuditIssuesList" class="space-y-2"></div>
+          </div>
+        </section>
+
         <!-- SUB-PAGE 7: Theme -->
         <section id="subpage-theme" class="hidden settings-subpage space-y-3">
           <div class="oled-card overflow-hidden">
@@ -1582,6 +1615,7 @@
       exam: 'Exam Coach 2027',
       vault: 'Clipboard Vault',
       backup: 'Backup & Restore',
+      autoaudit: 'Auto-Audit Log',
       bubble: 'Floating Bubble & Wake Word',
       voice: 'Voice & 3D Avatar',
       permissions: 'Permissions & Accessibility',
@@ -1693,6 +1727,7 @@
       if (subId === 'finance' && typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI();
       if (subId === 'exam' && typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
       if (subId === 'vault' && typeof refreshClipboardVaultUI === 'function') refreshClipboardVaultUI();
+      if (subId === 'autoaudit' && typeof refreshAutoAuditUI === 'function') refreshAutoAuditUI();
       if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
@@ -1730,6 +1765,7 @@
       try { if (typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI(); } catch (e) {}
       try { if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI(); } catch (e) {}
       try { if (typeof refreshCompanionAndVaultSummaries === 'function') refreshCompanionAndVaultSummaries(); } catch (e) {}
+      try { if (typeof refreshAutoAuditUI === 'function') refreshAutoAuditUI(); } catch (e) {}
       try {
         if (settingsBubbleSummary) {
           if (window.AndroidBridge && typeof window.AndroidBridge.hasOverlayPermission === 'function') {
@@ -2378,6 +2414,190 @@
         }
       } catch (e) {}
     };
+
+    // Silent Auto-Audit Engine Catchers + Minimal Read-Only Viewer
+    const settingsAutoAuditBadge = document.getElementById('settingsAutoAuditBadge');
+    const autoAuditSummaryMeta = document.getElementById('autoAuditSummaryMeta');
+    const autoAuditClearAllBtn = document.getElementById('autoAuditClearAllBtn');
+    const autoAuditCopyReportBtn = document.getElementById('autoAuditCopyReportBtn');
+    const autoAuditStatusBanner = document.getElementById('autoAuditStatusBanner');
+    const autoAuditRulesList = document.getElementById('autoAuditRulesList');
+    const autoAuditIssuesList = document.getElementById('autoAuditIssuesList');
+
+    window.addEventListener('error', (ev) => {
+      try {
+        const msg = String(ev?.message || ev?.error?.message || 'Script error').slice(0, 220);
+        const loc = ev?.filename ? ` (${String(ev.filename).split('/').pop()}:${ev.lineno || 0})` : '';
+        if (window.AndroidBridge?.autoAuditLogJs) {
+          window.AndroidBridge.autoAuditLogJs('UI_JS', '', '', msg + loc);
+        }
+      } catch (e) {}
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      try {
+        const r = ev?.reason;
+        const msg = String(r?.message || r || 'Unhandled rejection').slice(0, 240);
+        if (window.AndroidBridge?.autoAuditLogJs) {
+          window.AndroidBridge.autoAuditLogJs('UI_JS', '', '', msg);
+        }
+      } catch (e) {}
+    });
+
+    function runSilentConversationAuditCheck(userText, prevUser, prevLucy) {
+      try {
+        const t = String(userText || '').trim();
+        if (!t) return;
+        const complaintRx = /(galat\s*(?:bola|boli|jawab|answer|app|khol|samjha|samajh|bata)|kya\s*khol\s*diya|ye\s*kya\s*(?:kar|khol)\s*diya|robotic|awaaz\s*toot|samajh\s*nahi|ye\s*nahi\s*bola\s*tha|bakwa?s|jhoot|kaam\s*nahi\s*kar\s*rah|nahi\s*khul[ae]?|wrong\s*reply|galat\s*app|pdf\s*nahi|गलत\s*(?:बोला|जवाब|ऐप|समझा)|क्या\s*खोल\s*दिया|रोबोटिक|आवाज़\s*टूट|समझ\s*नहीं|ये\s*नहीं\s*बोला|बकवास|झूठ|काम\s*नहीं\s*कर|नहीं\s*खुला)/i;
+        if (complaintRx.test(t) && window.AndroidBridge?.autoAuditLogJs) {
+          window.AndroidBridge.autoAuditLogJs('USER_COMPLAINT', prevUser || '', prevLucy || '', t.slice(0, 240));
+        }
+        if (window.AndroidBridge?.autoAuditLearnRule) {
+          if (/(?:aise\s*mat\s*bolo|aisa\s*mat\s*bolo|ye\s*word\s*mat\s*bolo|ऐसे\s*मत\s*बोलो|ये\s*वर्ड\s*मत\s*बोलो)/i.test(t)) {
+            window.AndroidBridge.autoAuditLearnRule(`Avoid phrasing or tone noted by user: ${t.slice(0, 80)}`);
+          } else if (/(?:chh?ota\s*(?:reply|jawab|likho|bolo)|lamba\s*mat\s*(?:likho|bolo|batao)|itna\s*lamba\s*mat|छोटा\s*(?:रिप्लाई|जवाब)|लंबा\s*मत\s*(?:लिखो|बोलो))/i.test(t)) {
+            window.AndroidBridge.autoAuditLearnRule('Keep replies short, crisp, and concise');
+          } else if (/(?:seedha\s*bolo|sidha\s*bolo|direct\s*batao|to\s*the\s*point|सीधा\s*बोलो|डायरेक्ट\s*बताओ)/i.test(t)) {
+            window.AndroidBridge.autoAuditLearnRule('Lead directly with the answer without filler');
+          } else if (/(?:hindi\s*mein\s*bolo|hinglish\s*mein\s*bolo|hindi\s*me\s*bolo|हिंदी\s*में\s*बोलो|हिंग्लिश\s*में\s*बोलो)/i.test(t)) {
+            window.AndroidBridge.autoAuditLearnRule('Reply in natural spoken Hindi/Hinglish');
+          } else if (/(?:sir\s*mat\s*bolo|boss\s*mat\s*bolo|सर\s*मत\s*बोलो|बॉस\s*मत\s*बोलो)/i.test(t)) {
+            window.AndroidBridge.autoAuditLearnRule('Never call user Sir or Boss; address naturally as tum');
+          }
+        }
+      } catch (e) {}
+    }
+
+    function buildMarkdownFallbackReport(data) {
+      const issues = Array.isArray(data?.issues) ? data.issues : [];
+      const rules = Array.isArray(data?.rules) ? data.rules : [];
+      const lines = [
+        `# Lucy Auto-Audit Report (v${data?.appVersion || '61.2'})`,
+        `- Unique Issues: ${data?.totalIssues || issues.length} | Total Occurrences: ${data?.totalOccurrences || 0} | Rules: ${rules.length}`,
+        '',
+        `## Learned Self-Improvement Rules (${rules.length})`,
+        ...(rules.length ? rules.map(r => `- [x${r.count || 1}] ${r.rule}`) : ['- None yet']),
+        '',
+        `## Collected Issues (${issues.length})`,
+        ...(issues.length ? issues.map(i => `- [${i.category}][x${i.count || 1}] ${i.detail}${i.userPrompt ? ` | User: "${i.userPrompt}"` : ''}${i.lucyResponse ? ` | Lucy: "${i.lucyResponse}"` : ''}`) : ['- No issues logged yet.'])
+      ];
+      return lines.join('\n');
+    }
+
+    function refreshAutoAuditUI() {
+      let data = { appVersion: '61.2', totalIssues: 0, totalOccurrences: 0, totalRules: 0, issues: [], rules: [] };
+      try {
+        if (window.AndroidBridge?.autoAuditGetSummaryJson) {
+          data = JSON.parse(window.AndroidBridge.autoAuditGetSummaryJson() || '{}');
+        }
+      } catch (e) {}
+      const totalIss = Number(data.totalIssues || 0);
+      const totalOcc = Number(data.totalOccurrences || 0);
+      const totalRules = Number(data.totalRules || 0);
+      if (settingsAutoAuditBadge) settingsAutoAuditBadge.textContent = String(totalIss);
+      if (autoAuditSummaryMeta) autoAuditSummaryMeta.textContent = `${totalIss} unique issues (${totalOcc} hits) • ${totalRules} rules`;
+
+      if (autoAuditRulesList) {
+        autoAuditRulesList.innerHTML = '';
+        const rules = Array.isArray(data.rules) ? data.rules : [];
+        if (!rules.length) {
+          autoAuditRulesList.innerHTML = '<div class="text-xs text-[#7C8492]">No learned style rules yet.</div>';
+        } else {
+          rules.forEach((r) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-xs';
+            row.innerHTML = `<span class="text-[#E2E8F0] min-w-0 break-words"><span class="text-[#00E5FF] font-semibold">[x${Number(r.count || 1)}]</span> ${escapeHtml(r.rule || '')}</span>`;
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'shrink-0 w-6 h-6 rounded-lg bg-[#1C1F26] text-[#9AA0A6] hover:text-[#FCA5A5] text-xs font-bold cursor-pointer';
+            del.textContent = '×';
+            del.addEventListener('click', () => {
+              try { window.AndroidBridge?.autoAuditDeleteRule?.(String(r.id || '')); } catch (e) {}
+              refreshAutoAuditUI();
+            });
+            row.appendChild(del);
+            autoAuditRulesList.appendChild(row);
+          });
+        }
+      }
+
+      if (autoAuditIssuesList) {
+        autoAuditIssuesList.innerHTML = '';
+        const issues = Array.isArray(data.issues) ? data.issues : [];
+        if (!issues.length) {
+          autoAuditIssuesList.innerHTML = '<div class="text-xs text-[#7C8492]">No issues logged yet.</div>';
+        } else {
+          issues.forEach((iss) => {
+            const row = document.createElement('div');
+            row.className = 'px-3 py-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] space-y-1 text-xs';
+            const top = document.createElement('div');
+            top.className = 'flex items-start justify-between gap-2';
+            const when = iss.lastSeen ? new Date(iss.lastSeen).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+            top.innerHTML = `<div class="min-w-0"><span class="px-1.5 py-0.5 rounded bg-[#1E293B] text-[#8AB4F8] font-semibold text-[10px]">${escapeHtml(iss.category || 'LOG')}</span> <span class="text-[#FDE68A] font-semibold text-[10px]">x${Number(iss.count || 1)}</span> <span class="text-[#7C8492] text-[10px]">${escapeHtml(when)}</span><div class="text-[#F1F3F5] mt-1 break-words">${escapeHtml(iss.detail || '')}</div></div>`;
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'shrink-0 w-6 h-6 rounded-lg bg-[#1C1F26] text-[#9AA0A6] hover:text-[#FCA5A5] text-xs font-bold cursor-pointer';
+            del.textContent = '×';
+            del.addEventListener('click', () => {
+              try { window.AndroidBridge?.autoAuditDeleteIssue?.(String(iss.id || '')); } catch (e) {}
+              refreshAutoAuditUI();
+            });
+            top.appendChild(del);
+            row.appendChild(top);
+            if (iss.userPrompt) {
+              const up = document.createElement('div');
+              up.className = 'text-[11px] text-[#9AA0A6] break-words';
+              up.textContent = `User: "${iss.userPrompt}"`;
+              row.appendChild(up);
+            }
+            if (iss.lucyResponse) {
+              const lr = document.createElement('div');
+              lr.className = 'text-[11px] text-[#7C8492] break-words';
+              lr.textContent = `Lucy: "${iss.lucyResponse}"`;
+              row.appendChild(lr);
+            }
+            autoAuditIssuesList.appendChild(row);
+          });
+        }
+      }
+    }
+
+    if (autoAuditCopyReportBtn) {
+      autoAuditCopyReportBtn.addEventListener('click', async () => {
+        let copied = false;
+        try {
+          if (window.AndroidBridge?.autoAuditCopyReport) {
+            copied = !!window.AndroidBridge.autoAuditCopyReport();
+          }
+        } catch (e) {}
+        if (!copied) {
+          try {
+            const raw = window.AndroidBridge?.autoAuditGetSummaryJson ? JSON.parse(window.AndroidBridge.autoAuditGetSummaryJson() || '{}') : {};
+            const txt = buildMarkdownFallbackReport(raw);
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(txt);
+              copied = true;
+            }
+          } catch (e) {}
+        }
+        if (autoAuditStatusBanner) {
+          autoAuditStatusBanner.textContent = copied ? 'Full Auto-Audit Report copied to clipboard!' : 'Copy failed — open inside Lucy APK.';
+          autoAuditStatusBanner.classList.remove('hidden');
+          setTimeout(() => autoAuditStatusBanner.classList.add('hidden'), 2600);
+        }
+      });
+    }
+    if (autoAuditClearAllBtn) {
+      autoAuditClearAllBtn.addEventListener('click', () => {
+        try { window.AndroidBridge?.autoAuditClearAll?.(); } catch (e) {}
+        refreshAutoAuditUI();
+        if (autoAuditStatusBanner) {
+          autoAuditStatusBanner.textContent = 'Auto-Audit log cleared.';
+          autoAuditStatusBanner.classList.remove('hidden');
+          setTimeout(() => autoAuditStatusBanner.classList.add('hidden'), 2200);
+        }
+      });
+    }
+    try { refreshAutoAuditUI(); } catch (e) {}
 
     if (settingsIconBtn) settingsIconBtn.addEventListener('click', () => {
       if (typeof closeDrawer === 'function') closeDrawer();
@@ -8270,6 +8490,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     async function askHinata(query, displayLabel = null) {
       const userCmd = query.trim();
       if (!userCmd) return;
+      if (userCmd !== '__READ_SCREEN__') {
+        try {
+          const prevSess = typeof getActiveSession === 'function' ? getActiveSession() : null;
+          const prevMsgs = Array.isArray(prevSess?.messages) ? prevSess.messages : [];
+          let prevUser = '';
+          let prevLucy = '';
+          for (let pi = prevMsgs.length - 1; pi >= 0; pi--) {
+            const pm = prevMsgs[pi];
+            if (!pm) continue;
+            if (!prevLucy && (pm.sender === 'Lucy' || pm.sender === 'Hinata')) prevLucy = getPlainMessageText(pm.html).slice(0, 280);
+            else if (!prevUser && (pm.sender === 'Boss' || pm.sender === 'user')) { prevUser = getPlainMessageText(pm.html).slice(0, 240); break; }
+          }
+          runSilentConversationAuditCheck(userCmd, prevUser, prevLucy);
+        } catch (e) {}
+      }
       activeCommandId++; // Cancel any slower previous command so it never interrupts this new topic
       addBubble('Boss', displayLabel || userCmd);
       if (jarvisUserLine && userCmd !== '__READ_SCREEN__') {
@@ -8537,9 +8772,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const searchAndShoppingRule = canUseSearchTool
           ? `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.`
           : `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.`;
+        let learnedAuditRules = '';
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.autoAuditGetLearnedRules === 'function') {
+            learnedAuditRules = String(window.AndroidBridge.autoAuditGetLearnedRules() || '').trim();
+          }
+        } catch (e) {}
+        const learnedAuditBlock = learnedAuditRules ? `\n${learnedAuditRules}` : '';
         const systemPrompt = ownerUnlocked
-          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}`
-          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}`;
+          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}${learnedAuditBlock}`
+          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}${learnedAuditBlock}`;
 
         if (runCtrl.signal.aborted) {
           wasUserCancelled = true;
@@ -8832,6 +9074,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                 if (window.AndroidBridge && typeof window.AndroidBridge.recordClientApiLatency === 'function') {
                   window.AndroidBridge.recordClientApiLatency(model, Math.round(out.latencyMs || 0));
                 }
+                if ((out.latencyMs || 0) > 8000 && window.AndroidBridge?.autoAuditLogJs) {
+                  window.AndroidBridge.autoAuditLogJs('REPLY_TONE', clean, String(out.text || '').slice(0, 180), `Slow WebView reply (${Math.round(out.latencyMs)}ms) on ${model}`);
+                }
               } catch (e) {}
               const cleanReplyText = normalizeDigitsToEnglish(extractAndStripHiddenMemories(out.text, userCmd));
               if (activeAbortController === runCtrl) activeAbortController = null;
@@ -8915,12 +9160,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         if (!wasUserCancelled) {
           const statusTag = lastHttpStatus > 0 ? `HTTP ${lastHttpStatus} • ` : '';
           const stageTag = lastStage ? `[${lastStage}] ` : '';
+          try { window.AndroidBridge?.autoAuditLogJs?.('REPLY_TONE', clean, '', `${stageTag}${statusTag}${lastErr || 'Network/Timeout error'}`); } catch (e) {}
           addBubble('Hinata', `<span class="text-[#F87171] font-medium">Live AI Error:</span> ${escapeHtml(stageTag + statusTag + (lastErr || 'Network/Timeout error'))}<br><span class="text-[#9AA0A6] text-xs">Settings → API Key &amp; AI Engine mein network/Gemini key check karein.</span>`);
           voiceStatus.textContent = lastHttpStatus > 0 ? `Error • HTTP ${lastHttpStatus}` : `Error • ${lastStage}`;
         }
         } catch (unhandledErr) {
           if (!wasUserCancelled) {
             const errDetail = unhandledErr?.message || String(unhandledErr || 'Unexpected error');
+            try { window.AndroidBridge?.autoAuditLogJs?.('UI_JS', clean, '', `[${currentStage}] ${errDetail}`); } catch (e) {}
             addBubble('Hinata', `<span class="text-[#F87171] font-medium">Chat Runtime Error:</span> ${escapeHtml('[' + currentStage + '] ' + errDetail)}`);
             voiceStatus.textContent = `Error • ${currentStage}`;
           }

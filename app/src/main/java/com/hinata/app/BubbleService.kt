@@ -2179,6 +2179,14 @@ class BubbleService : Service() {
     }
 
     private fun presentLaunchOutcome(outcome: LaunchOutcome, hideDelayMs: Long = 2800L, verify: Boolean = false) {
+        if (!outcome.ok) {
+            HinataAutoAuditEngine.logIssue(
+                context = this,
+                category = "COMMAND_BUG",
+                source = "AUTO_SYSTEM",
+                detail = "Command/Launch failed: ${outcome.popupText.ifBlank { outcome.label }.take(120)}"
+            )
+        }
         if (outcome.popupText.isNotEmpty()) {
             showPopup(outcome.popupTitle, outcome.popupText, autoHide = true, hideDelayMs = hideDelayMs)
             if (outcome.ok) notifyDone(outcome.popupText)
@@ -3190,6 +3198,15 @@ class BubbleService : Service() {
                         val shouldAdvance = cmd.action == "ask_next" &&
                             Regex("(?:agla|next|dusra|doosra|अगला|दूसरा)", RegexOption.IGNORE_CASE).containsMatchIn(cmd.detail)
                         val q = db.getNextQuestionForSubject(cmd.subject, advanceToNext = shouldAdvance)
+                        if (q == null) {
+                            HinataAutoAuditEngine.logIssue(
+                                context = this@BubbleService,
+                                category = "EXAM_PDF",
+                                source = "AUTO_SYSTEM",
+                                userPrompt = cmd.detail,
+                                detail = "Exam Coach empty/missing question (subject='${cmd.subject}', action='${cmd.action}')"
+                            )
+                        }
                         val msg = if (q == null) {
                             if (cmd.subject.isNotBlank()) {
                                 "${cmd.subject} mein abhi koi pending question nahi hai. Settings -> Exam Coach 2027 se PDF add karein."
@@ -4614,6 +4631,13 @@ class BubbleService : Service() {
             mainHandler.post {
                 if (isServiceDestroyed) return@post
                 if (plan == null || plan.steps.isEmpty()) {
+                    HinataAutoAuditEngine.logIssue(
+                        context = this@BubbleService,
+                        category = "COMMAND_BUG",
+                        source = "AUTO_SYSTEM",
+                        userPrompt = raw,
+                        detail = "Bubble AI tool router returned empty plan"
+                    )
                     if (inGame) {
                         showPopup("Hinata Game-Safe", "Samajh nahi aaya — game chalu hai.", autoHide = true, hideDelayMs = 3000L)
                     } else {

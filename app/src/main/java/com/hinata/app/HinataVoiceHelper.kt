@@ -102,6 +102,12 @@ class HinataVoiceHelper(
                 "HTTP_$httpCode",
                 "$modelId TTS rate-limited; 15s per-model cooldown (failing over)"
             )
+            HinataAutoAuditEngine.logIssue(
+                context = context,
+                category = "VOICE",
+                source = "AUTO_SYSTEM",
+                detail = "HTTP_$httpCode on $modelId TTS (per-model 15s cooldown)"
+            )
         }
 
         @Volatile
@@ -797,6 +803,16 @@ class HinataVoiceHelper(
             return
         }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val curVoiceMode = prefs.getString(KEY_VOICE_MODE, "aoede")?.trim()?.lowercase().orEmpty()
+        if (curVoiceMode != "device") {
+            HinataAutoAuditEngine.logIssue(
+                context = context,
+                category = "VOICE",
+                source = "AUTO_SYSTEM",
+                lucyResponse = text.take(160),
+                detail = "Fell back to Android local TTS"
+            )
+        }
         val savedPitch = prefs.getFloat(KEY_TTS_PITCH, DEFAULT_PITCH).coerceIn(1.00f, 1.12f)
         val savedRate = prefs.getFloat(KEY_TTS_RATE, DEFAULT_RATE).coerceIn(0.95f, 1.05f)
         val spokenText = text.take(3500)
@@ -980,6 +996,12 @@ class HinataVoiceHelper(
                         if (code == 401 || code == 403) {
                             authFatal = true
                             HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS auth failed")
+                            HinataAutoAuditEngine.logIssue(
+                                context = context,
+                                category = "VOICE",
+                                source = "AUTO_SYSTEM",
+                                detail = "HTTP_$code auth error on $modelId TTS"
+                            )
                             return null
                         }
                         val isTransient = code == 0 || code == 408 || code == 425 || code in 500..599
@@ -989,16 +1011,28 @@ class HinataVoiceHelper(
                             if (code != 0) {
                                 HinataBlackBoxLogger.record(context, "TTS_VOICE", "HTTP_$code", "$modelId TTS failed")
                             }
+                            HinataAutoAuditEngine.logIssue(
+                                context = context,
+                                category = "VOICE",
+                                source = "AUTO_SYSTEM",
+                                detail = "HTTP_${if (code > 0) code else "NET_ERR"} on $modelId TTS"
+                            )
                             return null
                         }
                     } else {
                         if (sessionCounter.get() != sid) return null
                         val json = JSONObject(respStr)
                         val candidates = json.optJSONArray("candidates")
-                        if (candidates == null || candidates.length() == 0) return null
+                        if (candidates == null || candidates.length() == 0) {
+                            HinataAutoAuditEngine.logIssue(context, "VOICE", "AUTO_SYSTEM", detail = "Empty TTS candidates from $modelId")
+                            return null
+                        }
                         val parts = candidates.getJSONObject(0)
                             .optJSONObject("content")
-                            ?.optJSONArray("parts") ?: return null
+                            ?.optJSONArray("parts") ?: run {
+                            HinataAutoAuditEngine.logIssue(context, "VOICE", "AUTO_SYSTEM", detail = "Missing TTS parts from $modelId")
+                            return null
+                        }
 
                         var inlineData: JSONObject? = null
                         for (i in 0 until parts.length()) {
@@ -1009,12 +1043,18 @@ class HinataVoiceHelper(
                                 break
                             }
                         }
-                        if (inlineData == null) return null
+                        if (inlineData == null) {
+                            HinataAutoAuditEngine.logIssue(context, "VOICE", "AUTO_SYSTEM", detail = "Empty TTS inlineData from $modelId")
+                            return null
+                        }
 
                         val b64 = inlineData.optString("data", "")
                         val mime = inlineData.optString("mimeType", "").lowercase(Locale.ROOT)
                         val rawBytes = Base64.decode(b64, Base64.DEFAULT)
-                        if (rawBytes.isEmpty()) return null
+                        if (rawBytes.isEmpty()) {
+                            HinataAutoAuditEngine.logIssue(context, "VOICE", "AUTO_SYSTEM", detail = "Empty TTS audio bytes from $modelId")
+                            return null
+                        }
 
                         trimCache()
 
@@ -1043,10 +1083,16 @@ class HinataVoiceHelper(
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (ex: Exception) {
                     if (attempt == 0) {
                         shouldRetryTransient = true
                     } else {
+                        HinataAutoAuditEngine.logIssue(
+                            context = context,
+                            category = "VOICE",
+                            source = "AUTO_SYSTEM",
+                            detail = "TTS timeout/error on $modelId: ${ex.javaClass.simpleName}"
+                        )
                         return null
                     }
                 }

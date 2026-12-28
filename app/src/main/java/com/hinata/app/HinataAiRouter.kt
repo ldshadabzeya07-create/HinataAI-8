@@ -390,6 +390,15 @@ object HinataAiRouter {
                             val totalLat = SystemClock.elapsedRealtime() - attemptStart
                             recordWorkingModel(context, model)
                             HinataBlackBoxLogger.recordApiLatency(context, model, totalLat)
+                            if (totalLat > 8000L) {
+                                HinataAutoAuditEngine.logIssue(
+                                    context = context,
+                                    category = "REPLY_TONE",
+                                    source = "AUTO_SYSTEM",
+                                    lucyResponse = outText.take(180),
+                                    detail = "Slow Gemini response (${totalLat}ms) on $model"
+                                )
+                            }
                             return TextCallResult(
                                 ok = true,
                                 text = outText,
@@ -400,6 +409,12 @@ object HinataAiRouter {
                             )
                         }
                         lastErr = "Empty response from model"
+                        HinataAutoAuditEngine.logIssue(
+                            context = context,
+                            category = "REPLY_TONE",
+                            source = "AUTO_SYSTEM",
+                            detail = "Empty Gemini response on $model"
+                        )
                         break
                     } else {
                         val errBody = try {
@@ -425,6 +440,12 @@ object HinataAiRouter {
                             if (responseMimeType != null) stripMime = true
                             continue
                         }
+                        HinataAutoAuditEngine.logIssue(
+                            context = context,
+                            category = "REPLY_TONE",
+                            source = "AUTO_SYSTEM",
+                            detail = "Gemini HTTP_$code on $model ($lastStage): ${lastErr.take(120)}"
+                        )
                         when (code) {
                             404, 410 -> {
                                 markDeprecated(model)
@@ -489,12 +510,14 @@ object HinataAiRouter {
                     lastErr = "Timed out"
                     markCooldown(model)
                     HinataBlackBoxLogger.record(context, "GEMINI_API", "TIMEOUT", "$model: $lastStage")
+                    HinataAutoAuditEngine.logIssue(context, "REPLY_TONE", "AUTO_SYSTEM", detail = "Gemini TIMEOUT on $model ($lastStage)")
                     break
                 } catch (ex: Exception) {
                     lastCode = 0
                     lastStatus = "NETWORK"
                     lastErr = ex.message?.trim().orEmpty().ifEmpty { "Network failure" }
                     HinataBlackBoxLogger.record(context, "GEMINI_API", "NETWORK", "$model: $lastErr")
+                    HinataAutoAuditEngine.logIssue(context, "REPLY_TONE", "AUTO_SYSTEM", detail = "Gemini NETWORK on $model ($lastStage): ${lastErr.take(100)}")
                     break
                 } finally {
                     try { conn?.disconnect() } catch (_: Exception) {}
