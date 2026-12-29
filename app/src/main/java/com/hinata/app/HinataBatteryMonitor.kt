@@ -206,7 +206,6 @@ object HinataBatteryMonitor {
             append("Network $netLabel, storage $freeGb free. ")
             append("Accessibility ${if (accBound) "active" else "off"}, wake engine ${if (wakeOn) "armed" else "standby"}. ")
             if (remindersCount > 0) append("$remindersCount reminders pending. ")
-            if (totalQ > 0) append("Exam Coach: aaj $todayMastered mastered, total $totalMast out of $totalQ complete.")
         }.trim()
         return hudPopup to hudSpeak
     }

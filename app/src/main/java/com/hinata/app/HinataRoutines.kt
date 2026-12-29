@@ -290,9 +290,6 @@ object HinataRoutines {
                 if (timerApplied) {
                     popupParts.add("🎵 ${mins}m music sleep timer set${if (explicitLock) " + lock" else ""}")
                 }
-                if (briefEnabled) {
-                    popupParts.add("📈 Tomorrow's $briefTimeStr Finance Brief ready")
-                }
                 if (alarmNote.isNotEmpty()) popupParts.add("⏰ $alarmNote")
                 popupParts.add("Good night!")
 
@@ -307,9 +304,6 @@ object HinataRoutines {
                         append(" Aapka music $mins minute baad band ho jayega")
                         if (explicitLock) append(" aur screen lock ho jayegi")
                         append(".")
-                    }
-                    if (briefEnabled) {
-                        append(" Kal subah $briefTimeStr ka Finance Brief scheduled hai.")
                     }
                     if (alarmNote.isNotEmpty()) {
                         append(" $alarmNote kar diya hai.")
