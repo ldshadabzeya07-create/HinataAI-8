@@ -1265,10 +1265,21 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun saveApiKey(key: String) {
             if (!requireTrusted()) return
+            val clean = key.replace(Regex("[\\s'\"]+"), "").trim()
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
                 .edit()
-                .putString("gemini_api_key", key.trim())
+                .putString("gemini_api_key", clean)
                 .apply()
+        }
+
+        @JavascriptInterface
+        fun getApiKey(): String {
+            if (!requireTrusted()) return ""
+            return getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getString("gemini_api_key", "")
+                ?.replace(Regex("[\\s'\"]+"), "")
+                ?.trim()
+                .orEmpty()
         }
 
         @JavascriptInterface
@@ -3341,15 +3352,15 @@ class MainActivity : AppCompatActivity() {
             })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
-                putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("hi-IN"))
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 12000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             }
             requestNativeSpeechDuckFocus()
             sr.startListening(intent)

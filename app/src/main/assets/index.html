@@ -71,12 +71,16 @@
     html[data-theme="midnight"] .oled-header { background: linear-gradient(180deg, rgba(15, 22, 39, 0.80) 0%, rgba(11, 17, 31, 0.68) 100%); }
 
     .oled-card {
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
-      -webkit-backdrop-filter: blur(18px) saturate(165%);
-      backdrop-filter: blur(18px) saturate(165%);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+      -webkit-backdrop-filter: blur(24px) saturate(200%);
+      backdrop-filter: blur(24px) saturate(200%);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       border-radius: 18px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 24px rgba(0, 0, 0, 0.35);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.28),
+        inset 0 -1px 0 rgba(0, 229, 255, 0.12),
+        inset 1px 0 0 rgba(157, 78, 221, 0.10),
+        0 10px 30px rgba(0, 0, 0, 0.42);
     }
     .oled-row {
       display: flex;
@@ -212,14 +216,14 @@
       border-radius: 9999px;
       pointer-events: none;
       z-index: 1;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(0, 229, 255, 0.16) 52%, rgba(157, 78, 221, 0.20) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.30);
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 229, 255, 0.22) 52%, rgba(157, 78, 221, 0.26) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.42);
       box-shadow:
-        inset 0 1px 1px rgba(255, 255, 255, 0.65),
-        inset 0 -1px 1px rgba(0, 229, 255, 0.24),
-        0 4px 16px rgba(0, 229, 255, 0.18);
+        inset 0 1.5px 2px rgba(255, 255, 255, 0.78),
+        inset 0 -1.5px 2px rgba(0, 229, 255, 0.32),
+        0 4px 18px rgba(0, 229, 255, 0.24);
       transform: translate3d(0, 0, 0);
-      transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      transition: transform 440ms cubic-bezier(0.34, 1.56, 0.64, 1);
       will-change: transform;
     }
     #liquidBarLens.is-dragging {
@@ -270,35 +274,59 @@
       animation-delay: 1.4s !important;
     }
 
-    /* Pill Toggle Switch */
+    /* Liquid Droplet Toggle Switch */
     .hinata-switch {
       position: relative;
       display: inline-flex;
       align-items: center;
-      width: 44px;
-      height: 25px;
+      width: 48px;
+      height: 27px;
       border-radius: 9999px;
-      background-color: #2B303B;
-      transition: background-color 0.2s ease;
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+      -webkit-backdrop-filter: blur(16px) saturate(180%);
+      backdrop-filter: blur(16px) saturate(180%);
+      transition: background 0.28s ease, border-color 0.28s ease, box-shadow 0.28s ease;
       cursor: pointer;
       flex-shrink: 0;
-      border: 1px solid rgba(255,255,255,0.06);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25), inset 0 -1px 2px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.35);
     }
     .hinata-switch[aria-checked="true"] {
-      background-color: var(--emerald);
-      border-color: rgba(52, 168, 83, 0.4);
+      background: linear-gradient(135deg, rgba(52, 168, 83, 0.85), rgba(0, 229, 255, 0.72));
+      border-color: rgba(0, 229, 255, 0.65);
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.48), 0 0 16px rgba(0, 229, 255, 0.35), 0 0 10px rgba(52, 168, 83, 0.35);
     }
     .hinata-switch-knob {
-      width: 19px;
-      height: 19px;
+      width: 21px;
+      height: 21px;
       border-radius: 9999px;
-      background-color: #F8FAFC;
-      transform: translate3d(2px, 0, 0);
-      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-      box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+      background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, #E8F7FF 45%, rgba(205, 238, 255, 0.92) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.88);
+      transform: translate3d(var(--knob-x, 2px), 0, 0) scale(1, 1);
+      transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.95),
+        inset 0 -2px 3px rgba(0, 140, 190, 0.28),
+        0 2px 8px rgba(0, 0, 0, 0.45);
+      will-change: transform;
     }
     .hinata-switch[aria-checked="true"] .hinata-switch-knob {
-      transform: translate3d(21px, 0, 0);
+      --knob-x: 23px;
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.95),
+        inset 0 -2px 4px rgba(0, 229, 255, 0.45),
+        0 0 12px rgba(255, 255, 255, 0.55);
+    }
+    @keyframes liquidKnobJelly {
+      0%   { transform: translate3d(var(--knob-x, 2px), 0, 0) scale(1.38, 0.80); }
+      24%  { transform: translate3d(var(--knob-x, 2px), 0, 0) scale(1.22, 0.84); }
+      48%  { transform: translate3d(var(--knob-x, 2px), 0, 0) scale(0.90, 1.12); }
+      72%  { transform: translate3d(var(--knob-x, 2px), 0, 0) scale(1.06, 0.95); }
+      88%  { transform: translate3d(var(--knob-x, 2px), 0, 0) scale(0.98, 1.02); }
+      100% { transform: translate3d(var(--knob-x, 2px), 0, 0) scale(1, 1); }
+    }
+    .hinata-switch.is-jelly-anim .hinata-switch-knob {
+      animation: liquidKnobJelly 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
     /* Swipe Drawer & Parallel Surfaces */
@@ -398,21 +426,35 @@
     .oled-btn-primary:active,
     .oled-btn-muted:active,
     .hinata-switch:active {
-      transform: scale(0.965) !important;
-      border-color: rgba(0, 229, 255, 0.5) !important;
-      box-shadow: inset 0 1px 10px rgba(255, 255, 255, 0.22), 0 0 18px rgba(0, 229, 255, 0.18) !important;
+      transform: scale(1.03, 0.92) !important;
+      border-color: rgba(0, 229, 255, 0.65) !important;
+      box-shadow: inset 0 1px 12px rgba(255, 255, 255, 0.28), 0 0 22px rgba(0, 229, 255, 0.26) !important;
+    }
+    @keyframes liquidWobbleKey {
+      0%   { transform: scale(1, 1); }
+      20%  { transform: scale(1.04, 0.91); }
+      45%  { transform: scale(0.96, 1.05); }
+      70%  { transform: scale(1.02, 0.985); }
+      100% { transform: scale(1, 1); }
+    }
+    .liquid-wobble-active {
+      animation: liquidWobbleKey 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+      border-color: rgba(0, 229, 255, 0.65) !important;
+      box-shadow: inset 0 1px 12px rgba(255, 255, 255, 0.28), 0 0 22px rgba(0, 229, 255, 0.28) !important;
     }
     #micBtn, #heroHinataBtn, #orbBtn { overflow: visible !important; }
     @keyframes liquidTouchRippleAnim {
-      0% { transform: translate(-50%, -50%) scale(0); opacity: 0.65; }
-      100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+      0% { transform: translate(-50%, -50%) scale(0); opacity: 0.85; }
+      55% { opacity: 0.52; }
+      100% { transform: translate(-50%, -50%) scale(3.0); opacity: 0; }
     }
     .liquid-touch-ripple {
       position: absolute;
       border-radius: 9999px;
       pointer-events: none;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.42) 0%, rgba(0, 229, 255, 0.26) 45%, transparent 72%);
-      animation: liquidTouchRippleAnim 450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.52) 0%, rgba(0, 229, 255, 0.36) 42%, rgba(157, 78, 221, 0.28) 68%, transparent 78%);
+      box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.55);
+      animation: liquidTouchRippleAnim 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
       z-index: 20;
       will-change: transform, opacity;
     }
@@ -1368,8 +1410,8 @@
           </div>
         </div>
         <div class="flex items-center justify-center gap-2 pt-1">
-          <button id="stageMicBtn" type="button" class="oled-btn-primary px-8 py-2.5 rounded-full text-xs font-semibold shadow-md cursor-pointer">
-            Speak
+          <button id="stageMicBtn" type="button" class="liquid-press px-6 py-2 rounded-full bg-white/[0.08] backdrop-blur-lg border border-white/[0.18] text-[var(--text-secondary)] hover:text-white text-xs font-medium shadow-md cursor-pointer">
+            Stop / Cancel
           </button>
         </div>
       </div>
@@ -1749,14 +1791,18 @@
       if (!liquidBarLens) return;
       const idx = targetTab === 'Settings' ? 2 : (targetTab === 'Live' ? 1 : 0);
       const xPct = idx * 100;
+      clearTimeout(liquidBarLens.__settleTimer);
+      clearTimeout(liquidBarLens.__reboundTimer);
       if (animateStretch) {
-        liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1.08) scaleY(0.94)`;
-        clearTimeout(liquidBarLens.__settleTimer);
-        liquidBarLens.__settleTimer = setTimeout(() => {
-          liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1) scaleY(1)`;
-        }, 170);
+        liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1.18) scaleY(0.88)`;
+        liquidBarLens.__reboundTimer = setTimeout(() => {
+          liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(0.95) scaleY(1.06)`;
+          liquidBarLens.__settleTimer = setTimeout(() => {
+            liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1) scaleY(1)`;
+          }, 150);
+        }, 160);
       } else {
-        liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0)`;
+        liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1) scaleY(1)`;
       }
     }
 
@@ -1775,8 +1821,8 @@
           b.classList.toggle('font-medium', !active);
         });
         updateLiquidBarLens('Live', true);
-        if (typeof openHinataStage3D === 'function') openHinataStage3D('Haan bolo, sun rahi hoon...');
-        if (typeof startUnifiedHinataTalk === 'function') startUnifiedHinataTalk();
+        if (typeof triggerVoiceListening === 'function') triggerVoiceListening(false);
+        else if (typeof openHinataStage3D === 'function') openHinataStage3D('Sun rahi hoon...');
         return;
       }
       currentLiquidTab = target === 'Settings' ? 'Settings' : 'Hinata';
@@ -2368,11 +2414,23 @@
       ownerLockBtn.addEventListener('click', lockCreatorAccess);
     }
 
+    function sanitizeApiKey(raw) {
+      return String(raw || '').replace(/[\s'"]+/g, '').trim();
+    }
+
     try {
-      savedApiKey = localStorage.getItem('hinata_gemini_key') || '';
+      const storedWeb = sanitizeApiKey(localStorage.getItem('hinata_gemini_key'));
+      let storedNative = '';
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getApiKey === 'function') {
+          storedNative = sanitizeApiKey(window.AndroidBridge.getApiKey());
+        }
+      } catch (e) {}
+      savedApiKey = storedWeb || storedNative || '';
       if (savedApiKey) {
         apiKeyInput.value = savedApiKey;
         keyStatus.classList.remove('hidden');
+        try { localStorage.setItem('hinata_gemini_key', savedApiKey); } catch (e) {}
         try { if (window.AndroidBridge && window.AndroidBridge.saveApiKey) window.AndroidBridge.saveApiKey(savedApiKey); } catch (e) {}
       }
     } catch (e) {}
@@ -2381,7 +2439,8 @@
     } catch (e) {}
 
     if (saveKeyBtn) saveKeyBtn.addEventListener('click', () => {
-      savedApiKey = apiKeyInput.value.trim();
+      savedApiKey = sanitizeApiKey(apiKeyInput.value);
+      apiKeyInput.value = savedApiKey;
       try {
         if (savedApiKey) localStorage.setItem('hinata_gemini_key', savedApiKey);
         else localStorage.removeItem('hinata_gemini_key');
@@ -2576,7 +2635,7 @@
           if (cfg) payload.generationConfig = cfg;
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sanitizeApiKey(savedApiKey) },
             signal: ctrl.signal,
             body: JSON.stringify(payload)
           });
@@ -2671,7 +2730,7 @@
               if (cfg) payload.generationConfig = cfg;
               const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sanitizeApiKey(savedApiKey) },
                 signal: ctrl.signal,
                 body: JSON.stringify(payload)
               });
@@ -2761,7 +2820,7 @@
       bottomNav.addEventListener('touchend', endLbDrag, { passive: true });
       bottomNav.addEventListener('touchcancel', endLbDrag, { passive: true });
     }
-    // Tactile Liquid Glass Touch Ripple + Haptic Tap across interactive controls
+    // Tactile Water-Droplet Wobble, Switch Jelly & Water-Ripple Physics across ALL interactive controls
     document.addEventListener('pointerdown', (e) => {
       try {
         const host = e.target && e.target.closest ? e.target.closest('.liquid-press, .oled-row, .oled-btn-primary, .oled-btn-muted, .hinata-switch') : null;
@@ -2775,8 +2834,28 @@
         rip.style.left = `${(e.clientX || (rect.left + rect.width * 0.5)) - rect.left}px`;
         rip.style.top = `${(e.clientY || (rect.top + rect.height * 0.5)) - rect.top}px`;
         host.appendChild(rip);
-        setTimeout(() => { try { rip.remove(); } catch (_) {} }, 460);
-        if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
+        setTimeout(() => { try { rip.remove(); } catch (_) {} }, 490);
+        if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) {}
+      } catch (err) {}
+    }, { passive: true });
+    document.addEventListener('click', (e) => {
+      try {
+        const sw = e.target && e.target.closest ? e.target.closest('.hinata-switch') : null;
+        if (sw) {
+          sw.classList.remove('is-jelly-anim');
+          void sw.offsetWidth;
+          sw.classList.add('is-jelly-anim');
+          clearTimeout(sw.__jellyTmr);
+          sw.__jellyTmr = setTimeout(() => sw.classList.remove('is-jelly-anim'), 520);
+        }
+        const wob = e.target && e.target.closest ? e.target.closest('.liquid-press, .oled-row, .oled-btn-primary, .oled-btn-muted') : null;
+        if (wob && !wob.disabled && wob.id !== 'micBtn' && wob.id !== 'heroHinataBtn' && wob.id !== 'orbBtn') {
+          wob.classList.remove('liquid-wobble-active');
+          void wob.offsetWidth;
+          wob.classList.add('liquid-wobble-active');
+          clearTimeout(wob.__wobTmr);
+          wob.__wobTmr = setTimeout(() => wob.classList.remove('liquid-wobble-active'), 480);
+        }
       } catch (err) {}
     }, { passive: true });
     try {
@@ -3192,8 +3271,19 @@
       }
     }
 
-    if (dismissStageBtn) dismissStageBtn.addEventListener('click', closeHinataStage3D);
-    if (stageMicBtn) stageMicBtn.addEventListener('click', () => triggerVoiceListening(false));
+    if (dismissStageBtn) dismissStageBtn.addEventListener('click', () => {
+      try { if (listening && window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
+      listening = false;
+      closeHinataStage3D();
+    });
+    if (stageMicBtn) stageMicBtn.addEventListener('click', () => {
+      try { if (window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
+      if (listening && recognition) { try { recognition.stop(); } catch (e) {} }
+      listening = false;
+      if (micBtn) micBtn.classList.remove('mic-listening');
+      setAvatarState('idle');
+      closeHinataStage3D();
+    });
 
     const hinataImgMouth = document.getElementById('hinataImgMouth');
     const hinataImgShy = document.getElementById('hinataImgShy');
@@ -4212,6 +4302,9 @@
       activeSessionId = active.id;
       saveSessions();
       renderChat();
+      if (isAssistant && hinataStage3D && hinataStage3D.classList.contains('stage-open')) {
+        closeHinataStage3D();
+      }
     }
 
     let typingTimerId = null;
@@ -5552,7 +5645,7 @@
         const res = await Promise.race([
           fetch('https://generativelanguage.googleapis.com/v1beta/models', {
             method: 'GET',
-            headers: { 'x-goog-api-key': String(apiKey || '').trim() },
+            headers: { 'x-goog-api-key': sanitizeApiKey(apiKey) },
             signal: ctrl.signal
           }),
           timeoutRace
@@ -5629,7 +5722,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const res = await Promise.race([
           fetch(`https://generativelanguage.googleapis.com/v1beta/models/${fastModel}:generateContent`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sanitizeApiKey(savedApiKey) },
             body: JSON.stringify(bodyObj),
             signal: ctrl.signal
           }),
@@ -7195,7 +7288,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
             let res = await Promise.race([
               fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${trySse ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sanitizeApiKey(savedApiKey) },
                 signal: ctrl.signal,
                 body: JSON.stringify(payload)
               }),
@@ -7276,7 +7369,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               res = await Promise.race([
                 fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
+                  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sanitizeApiKey(savedApiKey) },
                   signal: ctrl.signal,
                   body: JSON.stringify(payload)
                 }),
@@ -7288,7 +7381,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               res = await Promise.race([
                 fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(savedApiKey || '').trim() },
+                  headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sanitizeApiKey(savedApiKey) },
                   signal: ctrl.signal,
                   body: JSON.stringify(payload)
                 }),
@@ -8300,10 +8393,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     window.onNativeSpeechReady = () => {
       listening = true;
       if (micBtn) micBtn.classList.add('mic-listening');
-      if (!isContinuousSpeechMode && stageMicBtn) stageMicBtn.textContent = 'Listening...';
+      if (!isContinuousSpeechMode && stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
       const listenMsg = isContinuousSpeechMode
         ? 'Long speech ON — aaram se bolte rahiye (pause/stop ke liye mic tap karein)...'
-        : 'Bolo, sun rahi hoon...';
+        : 'Sun rahi hoon...';
       voiceStatus.textContent = listenMsg;
       if (!isContinuousSpeechMode && stageCaption) stageCaption.textContent = listenMsg;
       setAvatarState('listening');
@@ -8339,7 +8432,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         lastPartialSegment = '';
       }
       if (micBtn) micBtn.classList.remove('mic-listening');
-      if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+      if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
       const finalBoxText = renderDictationBox('');
       speechPrefixBuffer = finalBoxText;
       speechCommittedBuffer = '';
@@ -8384,7 +8477,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const wLabel = String(wakeUsed || savedWakeName || 'Lucy').trim();
       openHinataStage3D(`Haan • "${wLabel}" Sun rahi hoon...`);
       if (micBtn) micBtn.classList.add('mic-listening');
-      if (stageMicBtn) stageMicBtn.textContent = 'Listening...';
+      if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
       if (voiceStatus) voiceStatus.textContent = `Haan • "${wLabel}" Sun rahi hoon...`;
       setAvatarState('listening');
     };
@@ -8397,7 +8490,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       askHinata(cleanCmd);
     };
 
-    window.onNativeSpeechResult = (txt) => {
+    window.onNativeSpeechResult = async (txt) => {
       if (isContinuousSpeechMode) {
         if (txt) window.onNativeSpeechSegment(txt);
         window.onNativeSpeechSegmentDone();
@@ -8405,7 +8498,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
-      if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+      if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
       const spoken = String(txt || chatInput.value || '').trim();
       chatInput.value = '';
       if (spoken) {
@@ -8418,10 +8511,17 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           return;
         }
         const cleaned = wakeCheck.matched ? wakeCheck.inlineCommand : spoken;
-        askHinata(cleaned || spoken);
+        if (stageCaption) stageCaption.textContent = cleaned || spoken;
+        await askHinata(cleaned || spoken);
+        if (hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
+          closeHinataStage3D();
+        }
       } else {
         voiceStatus.textContent = 'Tap Lucy to talk';
         setAvatarState('idle');
+        if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) {
+          closeHinataStage3D();
+        }
       }
     };
 
@@ -8433,13 +8533,15 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
-      if (stageMicBtn) stageMicBtn.textContent = 'Speak';
       const rescued = String(chatInput.value || '').trim();
       if (rescued && (!errCode || errCode === 'error_7' || errCode === 'error_6' || errCode === 'error_5' || errCode === 'error_8' || errCode === 'error_11')) {
         window.onNativeSpeechResult(rescued);
         return;
       }
       setAvatarState('idle');
+      if (hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
+        closeHinataStage3D();
+      }
       if (errCode && errCode !== 'error_7' && errCode !== 'error_6') {
         voiceStatus.textContent = 'Dobara Mic dabakar boliye.';
       }
@@ -8464,7 +8566,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           } else {
             listening = false;
             if (micBtn) micBtn.classList.remove('mic-listening');
-            if (stageMicBtn) stageMicBtn.textContent = 'Speak';
+            closeHinataStage3D();
           }
           return;
         }
@@ -8479,7 +8581,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           speechPrefixBuffer = '';
           speechCommittedBuffer = '';
           chatInput.value = '';
-          openHinataStage3D('Bolo, sun rahi hoon...');
+          openHinataStage3D('Sun rahi hoon...');
+          if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
         }
         if (micReadyWatchdog) clearTimeout(micReadyWatchdog);
         try {
@@ -8487,7 +8590,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           else window.AndroidBridge.startNativeMic();
         } catch (e) {}
         micReadyWatchdog = setTimeout(() => {
-          if (!listening && stageMicBtn) stageMicBtn.textContent = 'Speak';
+          if (!listening && hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
+            voiceStatus.textContent = 'Listening ready...';
+          }
         }, 2000);
         return;
       }
@@ -8495,6 +8600,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
         voiceStatus.textContent = 'Browser mic unavailable — use keyboard mic below!';
+        if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) closeHinataStage3D();
         addBubble('Hinata', 'Is browser me direct mic support nahi hai. Aap neeche text box par tap karke apne <strong>phone keyboard ke mic</strong> se bol sakte hain!');
         return;
       }
@@ -8512,10 +8618,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           speechPrefixBuffer = '';
           speechCommittedBuffer = '';
           chatInput.value = '';
-          openHinataStage3D('Bolo, sun rahi hoon...');
+          openHinataStage3D('Sun rahi hoon...');
+          if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
         }
         recognition = new SR();
-        recognition.lang = 'en-IN';
+        recognition.lang = 'hi-IN';
         recognition.continuous = true;
         recognition.interimResults = true;
         let finalText = '';

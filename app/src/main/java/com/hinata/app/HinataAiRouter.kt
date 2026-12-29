@@ -212,7 +212,7 @@ object HinataAiRouter {
             val cached = readCachedDiscoveredModels(context)
             if (cached.isNotEmpty()) return cached
         }
-        val cleanKey = apiKey.trim()
+        val cleanKey = apiKey.replace(Regex("[\\s'\"]+"), "").trim()
         if (cleanKey.isEmpty()) return emptyList()
         var conn: HttpURLConnection? = null
         return try {
@@ -295,7 +295,7 @@ object HinataAiRouter {
         readTimeoutMs: Int = 6000,
         overallBudgetMs: Long = 12000L
     ): TextCallResult {
-        val cleanKey = apiKey.trim()
+        val cleanKey = apiKey.replace(Regex("[\\s'\"]+"), "").trim()
         if (cleanKey.isEmpty()) {
             return TextCallResult(ok = false, stage = "Key Check", errorMessage = "API key empty", fatalAuthOrQuota = true)
         }

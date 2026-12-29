@@ -519,7 +519,7 @@ class HinataVoiceHelper(
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val voiceMode = prefs.getString(KEY_VOICE_MODE, "aoede")?.trim()?.lowercase().orEmpty()
-        val geminiKey = prefs.getString("gemini_api_key", "")?.trim() ?: ""
+        val geminiKey = prefs.getString("gemini_api_key", "")?.replace(Regex("[\\s'\"]+"), "")?.trim() ?: ""
         val elevenKey = prefs.getString("elevenlabs_api_key", "")?.trim() ?: ""
         val elevenVoiceId = prefs.getString("elevenlabs_voice_id", "21m00Tcm4TlvDq8ikWAM")?.trim()
             .orEmpty().ifEmpty { "21m00Tcm4TlvDq8ikWAM" }
@@ -883,7 +883,7 @@ class HinataVoiceHelper(
             return emptyList()
         }
         sharedTtsDiscoveryAttemptedAtMs = now
-        val cleanKey = apiKey.trim()
+        val cleanKey = apiKey.replace(Regex("[\\s'\"]+"), "").trim()
         return try {
             val req = Request.Builder()
                 .url("https://generativelanguage.googleapis.com/v1beta/models")
@@ -929,7 +929,7 @@ class HinataVoiceHelper(
         cacheKey: String,
         sid: Int
     ): File? {
-        val cleanKey = apiKey.trim()
+        val cleanKey = apiKey.replace(Regex("[\\s'\"]+"), "").trim()
         if (cleanKey.isEmpty() || !isDeviceOnline()) return null
         val lockedFemaleVoice = if (voiceName in ALLOWED_FEMALE_GEMINI_VOICES) voiceName else "Aoede"
         val apiFound = discoverLiveTtsModels(cleanKey)
