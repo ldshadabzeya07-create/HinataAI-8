@@ -251,24 +251,6 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private val vrmPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uri = result.data?.data ?: return@registerForActivityResult
-        HinataAvatarManager.saveCustomVrmFromUriAsync(this@MainActivity, uri) { ok, displayName, msg ->
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    val safeName = JSONObject.quote(displayName)
-                    val safeMsg = JSONObject.quote(msg)
-                    val urlJson = JSONObject.quote(if (ok) HinataAvatarManager.SERVE_CUSTOM_URL else "")
-                    webView.evaluateJavascript(
-                        "window.onNativeVrmImported && window.onNativeVrmImported($ok, $safeName, $safeMsg, $urlJson);",
-                        null
-                    )
-                }
-            }
-        }
-    }
     private val liveUpdateHost = "ldshadabzeya07-create.github.io"
     private val liveUpdatePathPrefix = "/HinataAI-8"
     private val liveUpdateUrl = "https://ldshadabzeya07-create.github.io/HinataAI-8/"
@@ -2158,41 +2140,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAvatar3dStatus(): String {
-            return HinataAvatarManager.getStatusJson(this@MainActivity).toString()
-        }
-
-        @JavascriptInterface
-        fun setAvatar3dEnabled(enabled: Boolean): Boolean {
-            return HinataAvatarManager.setModeEnabled(this@MainActivity, enabled)
-        }
-
-        @JavascriptInterface
-        fun importCustomVrm(): Boolean {
-            return try {
-                runOnUiThread {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                        putExtra(
-                            Intent.EXTRA_MIME_TYPES,
-                            arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream", "*/*")
-                        )
-                    }
-                    vrmPickerLauncher.launch(Intent.createChooser(intent, "3D VRM Avatar chunein (.vrm, max 50MB)"))
-                }
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        @JavascriptInterface
-        fun clearCustomVrm(): String {
-            return HinataAvatarManager.clearCustomVrm(this@MainActivity).toString()
-        }
-
-        @JavascriptInterface
         fun setWriteSystemSettings(): Boolean {
             runOnUiThread {
                 try {
@@ -3049,22 +2996,12 @@ class MainActivity : AppCompatActivity() {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
                 return try {
-                    val accepts = fileChooserParams?.acceptTypes?.joinToString(",")?.lowercase().orEmpty()
-                    val wantsVrm = accepts.contains("vrm") || accepts.contains("gltf") || accepts.contains("octet-stream")
                     val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "*/*"
-                        putExtra(
-                            Intent.EXTRA_MIME_TYPES,
-                            if (wantsVrm) {
-                                arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream", "*/*")
-                            } else {
-                                arrayOf("image/*", "application/pdf", "text/*")
-                            }
-                        )
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf", "text/*"))
                     }
-                    val title = if (wantsVrm) "3D VRM Avatar chunein (.vrm)" else "Photo ya PDF chunein"
-                    fileChooserLauncher.launch(Intent.createChooser(intent, title))
+                    fileChooserLauncher.launch(Intent.createChooser(intent, "Photo ya PDF chunein"))
                     true
                 } catch (_: Exception) {
                     this@MainActivity.filePathCallback = null
