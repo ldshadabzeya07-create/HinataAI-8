@@ -161,11 +161,6 @@ class MainActivity : AppCompatActivity() {
         cb.onReceiveValue(uris)
     }
 
-    @Volatile
-    private var pendingExamSubjectForImport: String = ""
-    @Volatile
-    private var pendingExamSubjectFromNotif: String = ""
-
     private val backupExportLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -212,67 +207,9 @@ class MainActivity : AppCompatActivity() {
                 if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
                     val safe = JSONObject.quote(resObj.toString())
                     webView.evaluateJavascript("window.onHinataBackupResult && window.onHinataBackupResult('import', $safe);", null)
-                    webView.evaluateJavascript("window.onExamCoachUpdated && window.onExamCoachUpdated();", null)
                 }
             }
         }.apply { name = "Hinata-BackupImport"; isDaemon = true }.start()
-    }
-
-    private val examPdfPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uri = result.data?.data ?: return@registerForActivityResult
-        try {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (_: Exception) {}
-        val subjectName = pendingExamSubjectForImport.trim().ifEmpty { "General" }
-        val apiKey = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
-            .getString("gemini_api_key", "")?.trim().orEmpty()
-        val docName = HinataDocReader.queryDisplayName(this@MainActivity, uri)
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
-                val safeMsg = JSONObject.quote("'$docName' se $subjectName ke Q&As extract kar rahi hoon...")
-                webView.evaluateJavascript("window.onExamCoachImportStatus && window.onExamCoachImportStatus(false, $safeMsg);", null)
-            }
-        }
-        Thread {
-            val extractRes = HinataPdfTextExtractor.extractPdfToQaBlocking(
-                context = this@MainActivity,
-                uri = uri,
-                apiKey = apiKey,
-                docName = docName,
-                subjectName = subjectName
-            )
-            var savedCount = 0
-            if (extractRes.ok && extractRes.qaPairs.isNotEmpty()) {
-                val db = HinataExamCoachDb(this@MainActivity)
-                try {
-                    savedCount = db.saveImportedQaItems(subjectName, docName, extractRes.qaPairs)
-                } finally {
-                    try { db.close() } catch (_: Exception) {}
-                }
-            }
-            val msg = if (extractRes.ok && savedCount > 0) {
-                "$docName se $savedCount $subjectName Q&As save ho gaye (${extractRes.method})!"
-            } else if (extractRes.ok) {
-                "$docName ke questions pehle se $subjectName library mein save hain."
-            } else {
-                extractRes.error.ifEmpty { "PDF import nahi ho saka." }
-            }
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
-                    val safeMsg = JSONObject.quote(msg)
-                    webView.evaluateJavascript("window.onExamCoachImportStatus && window.onExamCoachImportStatus(${extractRes.ok}, $safeMsg);", null)
-                    webView.evaluateJavascript("window.onExamCoachUpdated && window.onExamCoachUpdated();", null)
-                }
-            }
-        }.apply {
-            name = "Hinata-ExamPdfImport"
-            isDaemon = true
-        }.start()
     }
 
     private val docReaderLauncher = registerForActivityResult(
@@ -2345,172 +2282,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun examCoachGetDashboard(): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try { db.getDashboardJson() } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachCreateSubject(name: String): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val created = db.createOrGetSubject(name)
-                JSONObject().apply {
-                    put("ok", created != null)
-                    put("subjectName", created?.name ?: "")
-                }.toString()
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachDeleteSubject(subjectId: Long): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val ok = db.deleteSubject(subjectId)
-                JSONObject().put("ok", ok).toString()
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachPickPdfForSubject(subjectName: String): Boolean {
-            if (!requireTrusted()) return false
-            pendingExamSubjectForImport = subjectName.trim().ifEmpty { "General" }
-            runOnUiThread {
-                try {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/pdf"
-                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf"))
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                    }
-                    examPdfPickerLauncher.launch(intent)
-                } catch (_: Exception) {}
-            }
-            return true
-        }
-
-        @JavascriptInterface
-        fun examCoachSetSchedule(subjectName: String, hour: Int, minute: Int, enabled: Boolean): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val (ok, msg) = db.setSubjectSchedule(subjectName, hour, minute, enabled)
-                JSONObject().apply {
-                    put("ok", ok)
-                    put("message", msg)
-                }.toString()
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachAskNextQuestion(subjectName: String): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val q = db.getNextQuestionForSubject(subjectName)
-                if (q == null) {
-                    HinataAutoAuditEngine.logIssue(
-                        context = this@MainActivity,
-                        category = "EXAM_PDF",
-                        source = "AUTO_SYSTEM",
-                        userPrompt = subjectName,
-                        detail = "In-app Exam Coach empty question (subject='$subjectName')"
-                    )
-                    JSONObject().apply {
-                        put("ok", false)
-                        put("message", if (subjectName.isNotBlank()) "$subjectName mein koi pending question nahi hai — PDF import karein ya manual note add karein." else "Abhi koi pending question nahi hai — Exam Coach 2027 mein PDF add karein.")
-                    }.toString()
-                } else {
-                    JSONObject().apply {
-                        put("ok", true)
-                        put("id", q.id)
-                        put("subjectName", q.subjectName)
-                        put("sourceDoc", q.sourceDoc)
-                        put("question", q.question)
-                        put("answer", q.answer)
-                        put("reviewCount", q.reviewCount)
-                    }.toString()
-                }
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachAdvanceNextQuestion(subjectName: String): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val q = db.getNextQuestionForSubject(subjectName, advanceToNext = true)
-                if (q == null) {
-                    HinataAutoAuditEngine.logIssue(
-                        context = this@MainActivity,
-                        category = "EXAM_PDF",
-                        source = "AUTO_SYSTEM",
-                        userPrompt = subjectName,
-                        detail = "In-app Exam Coach advance empty question (subject='$subjectName')"
-                    )
-                    JSONObject().apply {
-                        put("ok", false)
-                        put("message", if (subjectName.isNotBlank()) "$subjectName mein koi pending question nahi hai — PDF import karein ya manual note add karein." else "Abhi koi pending question nahi hai — Exam Coach 2027 mein PDF add karein.")
-                    }.toString()
-                } else {
-                    JSONObject().apply {
-                        put("ok", true)
-                        put("id", q.id)
-                        put("subjectName", q.subjectName)
-                        put("sourceDoc", q.sourceDoc)
-                        put("question", q.question)
-                        put("answer", q.answer)
-                        put("reviewCount", q.reviewCount)
-                    }.toString()
-                }
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachClearActiveQuestion(): Boolean {
-            if (!requireTrusted()) return false
-            HinataExamCoachDb.clearActiveQuestionPrefs(this@MainActivity)
-            return true
-        }
-
-        @JavascriptInterface
-        fun examCoachConfirmMastered(): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val (ok, subj, nextQ) = db.confirmActiveQuestionMastered()
-                JSONObject().apply {
-                    put("ok", ok)
-                    put("subjectName", subj?.name ?: "")
-                    put("masteredCount", subj?.masteredCount ?: 0)
-                    put("totalCount", subj?.totalCount ?: 0)
-                    put("hasNext", nextQ != null)
-                    put("progressText", db.buildProgressSummary(subj?.name ?: ""))
-                }.toString()
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun examCoachAddQuickQuestion(subjectName: String, question: String, answer: String): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try {
-                val ok = db.addManualQuestion(subjectName, question, answer)
-                JSONObject().put("ok", ok).toString()
-            } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
-        fun getExamCoachProgressSummary(subjectName: String): String {
-            if (!requireTrusted()) return ""
-            val db = HinataExamCoachDb(this@MainActivity)
-            return try { db.buildProgressSummary(subjectName) } finally { try { db.close() } catch (_: Exception) {} }
-        }
-
-        @JavascriptInterface
         fun exportBackupViaSaf(): Boolean {
             if (!requireTrusted()) return false
             runOnUiThread {
@@ -2607,34 +2378,6 @@ class MainActivity : AppCompatActivity() {
                         put("speak", res.speakText)
                     }.toString()
                 }
-            } catch (_: Exception) {
-                "{\"ok\":false}"
-            }
-        }
-
-        @JavascriptInterface
-        fun getFinanceBriefConfig(): String {
-            return try {
-                val (lastText, lastAt) = HinataFinanceNewsManager.getLastSavedBrief(this@MainActivity)
-                JSONObject().apply {
-                    put("enabled", HinataFinanceScheduler.isEnabled(this@MainActivity))
-                    put("hour", HinataFinanceScheduler.getHour(this@MainActivity))
-                    put("minute", HinataFinanceScheduler.getMinute(this@MainActivity))
-                    put("lastBriefText", lastText)
-                    put("lastBriefAt", lastAt)
-                    put("cachedCount", HinataFinanceNewsManager.getCachedCount(this@MainActivity))
-                }.toString()
-            } catch (_: Exception) {
-                "{}"
-            }
-        }
-
-        @JavascriptInterface
-        fun setFinanceBriefConfig(enabled: Boolean, hour: Int, minute: Int): String {
-            if (!requireTrusted()) return "{\"ok\":false}"
-            return try {
-                HinataFinanceScheduler.setScheduleConfig(this@MainActivity, enabled, hour, minute)
-                getFinanceBriefConfig()
             } catch (_: Exception) {
                 "{\"ok\":false}"
             }
@@ -2766,60 +2509,6 @@ class MainActivity : AppCompatActivity() {
         fun notifyAiReplyReady(preview: String) {
             if (!requireTrusted()) return
             HinataTaskNotifier.notifyQuietReplyReady(this@MainActivity, preview)
-        }
-
-        @JavascriptInterface
-        fun fetchFinanceNewsBriefNow(): Boolean {
-            if (!requireTrusted()) return false
-            HinataFinanceNewsManager.fetchAndSummarizeBriefAsync(this@MainActivity, forceRefresh = true) { brief ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        val payload = JSONObject.quote(brief)
-                        webView.evaluateJavascript(
-                            "window.onHinataFinanceBrief && window.onHinataFinanceBrief($payload, true);",
-                            null
-                        )
-                    }
-                }
-            }
-            return true
-        }
-
-        @JavascriptInterface
-        fun getLiveFinancePromptContext(): String {
-            if (!requireTrusted()) return ""
-            return try {
-                HinataFinanceNewsManager.buildPromptHeadlineContextBlocking(this@MainActivity)
-            } catch (_: Exception) {
-                ""
-            }
-        }
-
-        @JavascriptInterface
-        fun getLivePublicNewsContext(query: String): String {
-            if (!requireTrusted()) return ""
-            return try {
-                HinataFinanceNewsManager.buildPublicNewsSearchContextBlocking(this@MainActivity, query, maxWallMs = 4000L)
-            } catch (_: Exception) {
-                ""
-            }
-        }
-
-        @JavascriptInterface
-        fun fetchLivePublicNewsContextAsync(requestId: Int, query: String): Boolean {
-            if (!requireTrusted()) return false
-            HinataFinanceNewsManager.fetchPublicNewsSearchAsync(this@MainActivity, query) { newsCtx ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        val payload = JSONObject.quote(newsCtx)
-                        webView.evaluateJavascript(
-                            "window.onHinataNewsContextReady && window.onHinataNewsContextReady($requestId, $payload);",
-                            null
-                        )
-                    }
-                }
-            }
-            return true
         }
 
         @JavascriptInterface
@@ -3186,10 +2875,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleTaskNotificationIntent(intent)
-        if (pendingExamSubjectFromNotif.isEmpty()) {
-            HinataExamCoachDb.clearActiveQuestionPrefs(this)
-        }
-        HinataFinanceScheduler.ensureScheduled(this)
         if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
             flushPendingUnifiedHistoryToWeb(webView)
         }
@@ -3311,18 +2996,6 @@ class MainActivity : AppCompatActivity() {
                 } else if (u.startsWith(localAssetUrl)) {
                     isLoadingLiveOta = false
                     cancelOtaWatchdog()
-                }
-                val brief = pendingFinanceBriefForWeb
-                if (brief.isNotEmpty() && isUrlTrustedForBridge(url)) {
-                    pendingFinanceBriefForWeb = ""
-                    val q = JSONObject.quote(brief)
-                    view?.evaluateJavascript("window.onHinataFinanceBrief && window.onHinataFinanceBrief($q, false);", null)
-                }
-                val pendingExam = pendingExamSubjectFromNotif
-                if (pendingExam.isNotEmpty() && isUrlTrustedForBridge(url)) {
-                    pendingExamSubjectFromNotif = ""
-                    val q = JSONObject.quote(pendingExam)
-                    view?.evaluateJavascript("window.onHinataOpenExamCoach && window.onHinataOpenExamCoach($q);", null)
                 }
                 flushPendingUnifiedHistoryToWeb(view)
             }
@@ -3902,18 +3575,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleSpecialActionIntent(srcIntent: Intent?) {
         if (srcIntent == null) return
-        val examSubj = srcIntent.getStringExtra(ExamCoachReceiver.EXTRA_START_EXAM_SUBJECT)?.trim().orEmpty()
-        if (examSubj.isNotEmpty()) {
-            srcIntent.removeExtra(ExamCoachReceiver.EXTRA_START_EXAM_SUBJECT)
-            pendingExamSubjectFromNotif = examSubj
-            if (::webView.isInitialized && webView.progress == 100 && isTrustedWebOrigin) {
-                val q = JSONObject.quote(examSubj)
-                pendingExamSubjectFromNotif = ""
-                webView.post {
-                    webView.evaluateJavascript("window.onHinataOpenExamCoach && window.onHinataOpenExamCoach($q);", null)
-                }
-            }
-        }
         if (srcIntent.getBooleanExtra(EXTRA_OPEN_DOC_READER, false)) {
             srcIntent.removeExtra(EXTRA_OPEN_DOC_READER)
             launchDocumentReaderPicker()
@@ -3931,20 +3592,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @Volatile
-    private var pendingFinanceBriefForWeb: String = ""
-
     private fun handleTaskNotificationIntent(srcIntent: Intent?) {
-        if (srcIntent?.getBooleanExtra(HinataTaskNotifier.EXTRA_OPEN_FINANCE_BRIEF, false) == true) {
-            val briefText = srcIntent.getStringExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)?.trim().orEmpty()
-                .ifEmpty { HinataFinanceNewsManager.getLastSavedBrief(this).first }
-            srcIntent.removeExtra(HinataTaskNotifier.EXTRA_OPEN_FINANCE_BRIEF)
-            srcIntent.removeExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)
-            if (briefText.isNotEmpty()) {
-                pendingFinanceBriefForWeb = briefText
-            }
-            return
-        }
         val cmd = srcIntent?.getStringExtra(HinataTaskNotifier.EXTRA_TASK_COMMAND)?.trim().orEmpty()
         val res = srcIntent?.getStringExtra(HinataTaskNotifier.EXTRA_TASK_RESULT)?.trim().orEmpty()
         if (cmd.isEmpty() && res.isEmpty()) return
@@ -4001,22 +3649,8 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {}
             }
         }
-        HinataFinanceScheduler.ensureScheduled(this)
         if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
             flushPendingUnifiedHistoryToWeb(webView)
-        }
-        if (pendingFinanceBriefForWeb.isNotEmpty() && ::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
-            webView.post {
-                if (!isFinishing && !isDestroyed && pendingFinanceBriefForWeb.isNotEmpty()) {
-                    val toDeliver = pendingFinanceBriefForWeb
-                    pendingFinanceBriefForWeb = ""
-                    val q = JSONObject.quote(toDeliver)
-                    webView.evaluateJavascript(
-                        "window.onHinataFinanceBrief && window.onHinataFinanceBrief($q, false);",
-                        null
-                    )
-                }
-            }
         }
         HinataVoicePrintEngine.onWakeTestListener = {
             runOnUiThread {

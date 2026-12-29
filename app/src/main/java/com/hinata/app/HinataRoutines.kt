@@ -188,40 +188,15 @@ object HinataRoutines {
             val timeStr = SimpleDateFormat("h:mm a", Locale.ENGLISH).apply { timeZone = istTz }.format(now)
             val dateStr = SimpleDateFormat("EEEE, d MMM yyyy", Locale.ENGLISH).apply { timeZone = istTz }.format(now)
             val batt = HinataBatteryMonitor.getBatteryCompactText(appCtx)
-
-            val freshCached = HinataFinanceNewsManager.getCachedHeadlines(appCtx, allowStale = false).take(3)
-            val headlines = if (freshCached.isNotEmpty()) {
-                freshCached
-            } else {
-                HinataFinanceNewsManager.fetchHeadlinesBlocking(appCtx, forceRefresh = false, maxWallMs = 4200L).take(3)
-            }
             val creator = HinataMemoryDb.isCreatorUnlocked(appCtx)
-            val greet = if (creator) "Good morning LD Sir!" else "Morning Brief ready!"
+            val greet = if (creator) "Good morning!" else "Morning Brief ready!"
 
             val popupText = buildString {
                 append("🕒 $dateStr • $timeStr IST\n")
-                append("🔋 Battery: $batt\n")
-                if (headlines.isNotEmpty()) {
-                    append("📈 Top Finance Updates:\n")
-                    headlines.forEachIndexed { idx, h ->
-                        append("${idx + 1}. ${h.title} (${h.source})\n")
-                    }
-                } else {
-                    append("📈 Finance News: Offline (cached headlines unavailable)")
-                }
+                append("🔋 Battery: $batt")
             }.trim()
 
-            val speakText = buildString {
-                append("$greet Abhi IST time $timeStr hai, aur phone ki battery $batt hai. ")
-                if (headlines.isNotEmpty()) {
-                    append("Aaj ki top ${headlines.size} finance headlines: ")
-                    headlines.forEachIndexed { idx, h ->
-                        append("${idx + 1}, ${h.source} ke mutabik ${h.title}. ")
-                    }
-                } else {
-                    append("Abhi live finance headlines offline hain.")
-                }
-            }.trim()
+            val speakText = "$greet Abhi IST time $timeStr hai, aur phone ki battery $batt hai."
 
             mainHandler.post {
                 onComplete(
@@ -272,12 +247,6 @@ object HinataRoutines {
                 false
             }
 
-            // 3. Confirm tomorrow's Daily Finance Brief time (defaults to 8:30 AM IST)
-            HinataFinanceScheduler.ensureScheduled(appCtx)
-            val briefHour = HinataFinanceScheduler.getHour(appCtx)
-            val briefMin = HinataFinanceScheduler.getMinute(appCtx)
-            val briefTimeStr = formatTime12h(briefHour, briefMin)
-            val briefEnabled = HinataFinanceScheduler.isEnabled(appCtx)
             val creator = HinataMemoryDb.isCreatorUnlocked(appCtx)
 
             mainHandler.post {
@@ -420,13 +389,10 @@ object HinataRoutines {
                 val (_, brightMsg) = HinataDeviceControls.setComfortableBrightness(appCtx, 55)
                 HinataMusicPlayer.stopMusic()
                 closeMiniPlayer?.invoke()
-                val examDb = HinataExamCoachDb(appCtx)
-                val (_, _, rem) = try { examDb.getOverallCounts() } finally { try { examDb.close() } catch (_: Exception) {} }
-                val nextNote = if (rem > 0) " • 📚 $rem Exam Q&As ready" else ""
                 RoutineOutcome(
                     title = "⚡ Protocol Study Active",
-                    popupText = "DND ON • Vol 15% • $brightMsg$nextNote",
-                    speakText = "Protocol Study chalu Boss! DND on kar diya hai, volume kam hai aur brightness comfortable set kar di hai. Chaliye shuru karte hain!"
+                    popupText = "DND ON • Vol 15% • $brightMsg",
+                    speakText = "Protocol Study chalu! DND on kar diya hai, volume kam hai aur brightness comfortable set kar di hai."
                 )
             }
             "game" -> {

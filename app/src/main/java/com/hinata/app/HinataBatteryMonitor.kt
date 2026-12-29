@@ -189,14 +189,6 @@ object HinataBatteryMonitor {
         val wakeOn = prefs.getBoolean("wake_word_enabled", false)
         val wakeName = prefs.getString("wake_word_name", "Hinata")?.trim().orEmpty().ifEmpty { "Hinata" }
         val remindersCount = try { HinataReminderManager.getTodayReminders(appCtx).size } catch (_: Exception) { 0 }
-        val examDb = HinataExamCoachDb(appCtx)
-        val (todayMastered, totalMast, totalQ) = try {
-            val tm = examDb.getTodayMasteredCount()
-            val (t, m, _) = examDb.getOverallCounts()
-            Triple(tm, m, t)
-        } finally {
-            try { examDb.close() } catch (_: Exception) {}
-        }
 
         val batTxt = if (pct >= 0) {
             "$pct%${if (charging) " Charging" else ""}${if (tempC > 0f) " (${String.format(java.util.Locale.US, "%.1f", tempC)}°C)" else ""}"
@@ -206,7 +198,7 @@ object HinataBatteryMonitor {
             append("⚡ JARVIS HUD\n")
             append("• Battery: $batTxt | Net: $netLabel | Free: $freeGb\n")
             append("• Systems: Acc ${if (accBound) "ON" else "OFF"} | Wake '$wakeName' ${if (wakeOn) "ARMED" else "TAP"}\n")
-            append("• Alerts: $remindersCount today | Exam Coach: $todayMastered today ($totalMast/$totalQ)")
+            append("• Alerts: $remindersCount today")
         }
         val hudSpeak = buildString {
             append("Tactical report ready Boss! ")

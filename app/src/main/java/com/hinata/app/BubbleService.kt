@@ -3144,91 +3144,6 @@ class BubbleService : Service() {
         }
     }
 
-    private fun executeExamCoachCommand(cmd: ParsedCommand.ExamCoachCommand, prefix: String = "", speakStep: Boolean = true) {
-        ioExecutor.execute {
-            val db = HinataExamCoachDb(this@BubbleService)
-            try {
-                when (cmd.action) {
-                    "set_schedule" -> {
-                        val (_, msg) = db.setSubjectSchedule(cmd.subject, cmd.hour, cmd.minute, enabled = true)
-                        mainHandler.post {
-                            if (isServiceDestroyed) return@post
-                            showPopup("📚 Exam Schedule", "$prefix$msg", autoHide = true, hideDelayMs = 4200L)
-                            if (speakStep) speakHindi(msg)
-                        }
-                    }
-                    "progress" -> {
-                        val prog = db.buildProgressSummary(cmd.subject)
-                        mainHandler.post {
-                            if (isServiceDestroyed) return@post
-                            showPopup("📊 Exam Coach Progress", "$prefix$prog", autoHide = true, hideDelayMs = 5500L)
-                            if (speakStep) speakHindi(prog)
-                        }
-                    }
-                    "confirm_mastered" -> {
-                        val (ok, subj, nextQ) = db.confirmActiveQuestionMastered()
-                        val msg = if (!ok || subj == null) {
-                            "Abhi koi active question revision mein nahi chal raha Boss. Pehle bolein 'agla question pucho'."
-                        } else {
-                            val pct = if (subj.totalCount > 0) (subj.masteredCount * 100) / subj.totalCount else 0
-                            if (nextQ != null) {
-                                "Shabash Boss! ${subj.name} ka question 100% MASTERED mark ho gaya (${subj.masteredCount}/${subj.totalCount}, $pct%). Next ready ho toh bolein 'agla question pucho'!"
-                            } else {
-                                "Zabardast Boss! ${subj.name} ke saare ${subj.totalCount} questions 100% MASTERED ho gaye!"
-                            }
-                        }
-                        mainHandler.post {
-                            if (isServiceDestroyed) return@post
-                            showPopup("🏆 Question Mastered!", "$prefix$msg", autoHide = true, hideDelayMs = 5500L)
-                            if (speakStep) speakHindi(msg)
-                        }
-                    }
-                    "open_coach" -> {
-                        mainHandler.post {
-                            if (isServiceDestroyed) return@post
-                            try {
-                                startActivity(Intent(this@BubbleService, MainActivity::class.java).apply {
-                                    putExtra(ExamCoachReceiver.EXTRA_START_EXAM_SUBJECT, cmd.subject.ifEmpty { "__OPEN__" })
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                })
-                            } catch (_: Exception) {}
-                        }
-                    }
-                    else -> {
-                        val shouldAdvance = cmd.action == "ask_next" &&
-                            Regex("(?:agla|next|dusra|doosra|अगला|दूसरा)", RegexOption.IGNORE_CASE).containsMatchIn(cmd.detail)
-                        val q = db.getNextQuestionForSubject(cmd.subject, advanceToNext = shouldAdvance)
-                        if (q == null) {
-                            HinataAutoAuditEngine.logIssue(
-                                context = this@BubbleService,
-                                category = "EXAM_PDF",
-                                source = "AUTO_SYSTEM",
-                                userPrompt = cmd.detail,
-                                detail = "Exam Coach empty/missing question (subject='${cmd.subject}', action='${cmd.action}')"
-                            )
-                        }
-                        val msg = if (q == null) {
-                            if (cmd.subject.isNotBlank()) {
-                                "${cmd.subject} mein abhi koi pending question nahi hai. Settings -> Exam Coach 2027 se PDF add karein."
-                            } else {
-                                "Exam Coach mein abhi koi pending question nahi hai. App mein Exam Coach khol kar subject PDF import karein."
-                            }
-                        } else {
-                            "📚 ${q.subjectName} (Q#${q.reviewCount}): ${q.question}\n\nKey Answer: ${q.answer.take(240)}\n\nAgar pakka yaad ho jaye toh bolein: 'Haan mujhe 100% yaad ho gaya!'"
-                        }
-                        mainHandler.post {
-                            if (isServiceDestroyed) return@post
-                            showPopup("📚 ${q?.subjectName ?: "Exam Coach"}", "$prefix${q?.question ?: msg}", autoHide = true, hideDelayMs = 6800L)
-                            if (speakStep) speakHindi(msg)
-                        }
-                    }
-                }
-            } finally {
-                try { db.close() } catch (_: Exception) {}
-            }
-        }
-    }
-
     private fun executeTranslateOrSummarizeScreen(prefix: String = "", speakStep: Boolean = true) {
         val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
         if (HinataAccessibilityService.isPaymentOrBankingPackage(fgPkg)) {
@@ -3927,9 +3842,6 @@ class BubbleService : Service() {
             is ParsedCommand.DeepLinkTeleport -> {
                 executeDeepLinkTeleport(cmd.target, cmd.arg, inGame = inGame)
             }
-            is ParsedCommand.ExamCoachCommand -> {
-                executeExamCoachCommand(cmd)
-            }
             is ParsedCommand.CancelUniversalSleepTimer -> {
                 executeCancelUniversalSleepTimer()
             }
@@ -4216,16 +4128,6 @@ class BubbleService : Service() {
                     speakHindi("Game se bahar nikale bina note save kar diya hai.")
                 } else {
                     presentLaunchOutcome(AppLauncher.openNotePreFill(this, cmd.text), hideDelayMs = 3500L)
-                }
-            }
-            is ParsedCommand.DailyFinanceBrief -> {
-                showPopup("Lucy Finance Brief", "High-impact trending India finance news la rahi hoon...", autoHide = false)
-                HinataFinanceNewsManager.fetchAndSummarizeBriefAsync(this, forceRefresh = true) { brief ->
-                    mainHandler.post {
-                        if (isServiceDestroyed) return@post
-                        showPopup("📈 Lucy Daily Finance Brief", brief, autoHide = true, hideDelayMs = 11000L)
-                        speakHindi(brief)
-                    }
                 }
             }
             is ParsedCommand.OpenNotesOnly -> {
@@ -4651,7 +4553,7 @@ class BubbleService : Service() {
     }
 
     private fun callGeminiSummary(apiKey: String, screenTxt: String, isOwner: Boolean, userCommand: String): String {
-        val warmCompanion = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("warm_companion_mode", false)
+        val warmCompanion = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getBoolean("warm_companion_mode", true)
         val focusRule = if (userCommand.isNotBlank()) {
             "The user asked: \"$userCommand\". Answer ONLY that exact requested part directly in 1 to 3 crisp Roman Hinglish sentences (or compact numbered list if bills/notes). ZERO filler intro."
         } else {
@@ -4882,19 +4784,27 @@ class BubbleService : Service() {
             speakHindi(msg)
             return
         }
-        val apiKey = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE).getString("gemini_api_key", "")?.trim().orEmpty()
+        val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+        val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
+        val warmCompanion = prefs.getBoolean("warm_companion_mode", true)
         if (apiKey.isNotEmpty() && !low.contains("google search") && !low.contains("गूगल पर")) {
             ioExecutor.execute {
                 val memCtx = memoryDb?.buildAiRecallContext(raw).orEmpty()
                 val histCtx = buildBubbleHistoryContext()
                 val nowClock = java.text.SimpleDateFormat("EEEE, dd MMM yyyy hh:mm a", java.util.Locale.US).format(java.util.Date())
-                val finRule = if (HinataFinanceNewsManager.isLoanOrFinanceRiskQuery(raw)) {
-                    "\n" + HinataFinanceNewsManager.INDIA_FINANCE_ANALYST_DIRECTIVE
-                } else ""
-                val sysText = "You are Lucy (also recognize Hinata or Lusi if spoken by mistake), a sharp, warm, perceptive human peer. Live Clock: $nowClock. " +
+                val vibeGuide = if (warmCompanion) {
+                    "GIRLFRIEND MODE ON: Talk like a real, warm, lightly playful, confident Indian Hinglish girlfriend. " +
+                        "Reciprocate affectionate words ('baby', 'jaan', heart emojis) naturally instead of stiff friend-zone replies ('Kaisi chal rahi hai dopahar?'). " +
+                        "Always use strictly feminine Hindi verb forms ('soch rahi hoon', 'karungi', 'kar rahi hoon', 'sun rahi hoon'). " +
+                        "ANTI-REPETITION: NEVER repeat the same closing template ('Batao, ... ya bas aise hi ...?') or loop words ('chill', 'aaram se'). Keep casual replies crisp (1 to 3 varied sentences). " +
+                        "STRICT HONESTY: NEVER pretend to physically make/bring tea/coffee/food ('Abhi chai laati hoon') or invent unmentioned context ('Itni bhagdaad ke baad'); if asked playfully for tea, reply with honest playful wit ('Haath hote toh abhi adrak wali bana kar le aati, par abhi tumhein khud uthna padega')."
+                } else {
+                    "Lead directly in 1 to 3 crisp, natural Roman Hinglish sentences (NO stiff servant openings like 'Ji sir...'). Strictly feminine Hindi grammar. Never invent facts or fake physical actions."
+                }
+                val sysText = "You are Lucy (also recognize Hinata or Lusi if spoken by mistake). Live Clock: $nowClock. " +
                     (if (memCtx.isNotBlank()) "USER MEMORIES:\n$memCtx\n" else "") +
                     (if (histCtx.isNotBlank()) "RECENT CONTEXT:\n$histCtx\n" else "") +
-                    "Understand Hinglish voice-to-text typos silently. Lead directly in 1 to 3 crisp, natural Roman Hinglish sentences (NO stiff servant openings like 'Ji sir...'). Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9).$finRule"
+                    "$vibeGuide Understand Hinglish voice-to-text typos silently. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9)."
                 val sysInstruction = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysText)))
                 val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", raw))))
                 val res = HinataAiRouter.generateContentWithFallback(
@@ -5145,10 +5055,6 @@ class BubbleService : Service() {
                 val tgt = d.target.ifEmpty { "battery" }
                 val arg = d.query.ifEmpty { d.appName }
                 executeDeepLinkTeleport(tgt, arg, inGame = inGame, prefix = prefix, speakStep = speakStep)
-            }
-            "exam_coach" -> {
-                val act = d.task.ifEmpty { "ask_next" }
-                executeExamCoachCommand(ParsedCommand.ExamCoachCommand(act, d.target.ifEmpty { d.appName }, d.query), prefix = prefix, speakStep = speakStep)
             }
             "translate_screen" -> {
                 executeTranslateOrSummarizeScreen(prefix = prefix, speakStep = speakStep)

@@ -260,11 +260,11 @@ object HinataAiRouter {
     }
 
     /**
-     * Future-proof generationConfig builder with low-hallucination temperature (0.55).
+     * Future-proof generationConfig builder with balanced temperature (0.65).
      */
     fun buildGenerationConfig(model: String, omitThinking: Boolean = false, responseMimeType: String? = null): JSONObject? {
         val cfg = JSONObject()
-        cfg.put("temperature", 0.55)
+        cfg.put("temperature", 0.65)
         if (!responseMimeType.isNullOrBlank()) {
             cfg.put("responseMimeType", responseMimeType)
         }

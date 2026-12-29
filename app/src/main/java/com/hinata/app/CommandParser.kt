@@ -34,7 +34,6 @@ sealed class ParsedCommand {
     object PerformHome : ParsedCommand()
     object PerformRecents : ParsedCommand()
     object ToggleMediaPlayPause : ParsedCommand()
-    object DailyFinanceBrief : ParsedCommand()
     object RunSelfAudit : ParsedCommand()
     object GmailSmartTriage : ParsedCommand()
     data class ReadNamedEmail(val query: String) : ParsedCommand()
@@ -52,13 +51,6 @@ sealed class ParsedCommand {
     object JarvisStatusReport : ParsedCommand()
     object JarvisScreenScan : ParsedCommand()
     data class DeepLinkTeleport(val target: String, val arg: String = "") : ParsedCommand()
-    data class ExamCoachCommand(
-        val action: String,
-        val subject: String = "",
-        val detail: String = "",
-        val hour: Int = -1,
-        val minute: Int = -1
-    ) : ParsedCommand()
     data class RecallMemory(val query: String) : ParsedCommand()
     data class DeleteMemory(val keyword: String, val deleteAll: Boolean) : ParsedCommand()
     data class SaveMemory(val fact: String) : ParsedCommand()
@@ -348,14 +340,6 @@ object CommandParser {
     private val PROTOCOL_SLEEP_RX = Regex("(?:\\bprotocol\\s+sleep\\b|\\bsleep\\s+protocol\\b|प्रोटोकॉल\\s*स्लीप|स्लीप\\s*प्रोटोकॉल)", RegexOption.IGNORE_CASE)
     private val JARVIS_HUD_RX = Regex("(?:\\bstatus\\s+report\\b|\\btactical\\s+hud\\b|\\bjarvis\\s+(?:hud|status)\\b|system\\s+status\\s*(?:batao|dikhao|report)?|सिस्टम\\s*स्टेटस|स्टेटस\\s*रिपोर्ट)", RegexOption.IGNORE_CASE)
     private val JARVIS_SCAN_RX = Regex("(?:(?:is\\s+)?screen\\s+(?:ko\\s+)?(?:scan|analyze)\\s*(?:karo|kijiye)?|\\bscan\\s+karo\\b|\\bjarvis\\s+scan\\b|स्क्रीन\\s*स्कैन\\s*करो|स्कैन\\s*करो)", RegexOption.IGNORE_CASE)
-    private val EXAM_MASTERED_RX = Regex("(?:100\\s*%\\s*(?:yaad|yad|master|complete)|mujhe\\s+(?:100\\s*%\\s*)?(?:yaad|yad)\\s+ho\\s+gaya|khud\\s+likh\\s+sakt[ae]|पक्का\\s+याद\\s+हो\\s+गया|खुद\\s+लिख\\s+सकता)", RegexOption.IGNORE_CASE)
-    private val EXAM_TODAY_REV_RX = Regex("(?:revision|revise|रिवीजन|pdf\\s*(?:se\\s*)?padhao|pdf\\s*(?:se\\s*)?(?:revise|revision|taiyari)|पीडीएफ\\s*(?:से\\s*)?पढ़ाओ|पीडीएफ\\s*(?:से\\s*)?(?:रिवीजन|तैयारी)|notes\\s*(?:se\\s*)?padhao|नोट्स\\s*(?:से\\s*)?पढ़ाओ|exam\\s*ki\\s*taiyari|एग्जाम\\s*की\\s*तैयारी|exam\\s*quiz|test\\s*lo|टेस्ट\\s*लो|quiz\\s*(?:shuru|start|lo|karo)|(?:pdf|exam|chapter|notes|पीडीएफ|एग्जाम|चैप्टर|नोट्स)\\s*(?:se\\s*)?(?:padhao|पढ़ाओ|पढ़ाइए))", RegexOption.IGNORE_CASE)
-    private val EXAM_PROGRESS_RX = Regex("(?:exam\\s+(?:coach\\s+)?progress|revision\\s+progress|kitna\\s+(?:yaad|master)\\s+hua|एग्जाम\\s+प्रोग्रेस)", RegexOption.IGNORE_CASE)
-    private val EXAM_OPEN_RX = Regex("(?:exam\\s*coach\\s*(?:kholo|open|dikhao|chalu)?|pdf\\s*mastery\\s*coach|एग्जाम\\s*कोच)", RegexOption.IGNORE_CASE)
-    private val EXAM_ASK_NEXT_RX = Regex("(?:(?:agla\\s+)?(?:question|sawal|sawāl)\\s*(?:pucho|batao|dikhao)|next\\s+question\\s*(?:please|pucho)?|अगला\\s*(?:सवाल|क्वेश्चन)\\s*(?:पूछो|बताओ)?|सवाल\\s*पूछो|क्वेश्चन\\s*पूछो)", RegexOption.IGNORE_CASE)
-    private val EXAM_SUBJ_STUDY_VERB_RX = Regex("(?:padhao|पढ़ाओ|पढ़ाइए|revision|रिवीजन|revise|test\\s*lo|टेस्ट\\s*लो|quiz|practice|taiyari|तैयारी)", RegexOption.IGNORE_CASE)
-    private val EXAM_SUBJ_HINT_RX = Regex("(?:^|[\\s,.:;?!'\"()\\-])(social\\s*science|सामाजिक\\s*विज्ञान|सोशल\\s*साइंस|non[-\\s]*hindi|नॉन[-\\s]*हिंदी|history|geography|civics|economics|social|sst|mathematics|maths|math|गणित|मैथ्स|मैथ|physics|chemistry|biology|science|विज्ञान|साइंस|फिजिक्स|केमिस्ट्री|बायोलॉजी|urdu|उर्दू|hindi|हिंदी|english|इंग्लिश|commerce|computer)(?=$|[\\s,.:;?!'\"()\\-])", RegexOption.IGNORE_CASE)
-    private val EXAM_ROZ_SCHED_RX = Regex("\\b(?:roz|daily|har\\s+din|रोज|डेली)\\b.*\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:baje|am|pm|बजे)?", RegexOption.IGNORE_CASE)
     private val TELEPORT_BAT_RX = Regex("(?:battery\\s+(?:usage\\s+|settings\\s+)?(?:kholo|open|pe\\s+jao|teleport)|बैटरी\\s*सेटिंग)", RegexOption.IGNORE_CASE)
     private val TELEPORT_STR_RX = Regex("(?:(?:internal\\s+|phone\\s+)?storage\\s+(?:settings\\s+)?(?:kholo|open|pe\\s+jao|teleport)|स्टोरेज\\s*सेटिंग)", RegexOption.IGNORE_CASE)
     private val TELEPORT_APPINFO_RX = Regex("(?:app\\s+info\\s*(?:kholo|open|pe\\s+jao)?|app\\s+details\\s*(?:kholo|open)?)", RegexOption.IGNORE_CASE)
@@ -375,7 +359,6 @@ object CommandParser {
     private val SOCIAL_BOTTOM_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(?:(?:sabse|ekdum)\\s+)?(?:niche|neeche|nichle|bottom|last|\\u0928\\u0940\\u091A\\u0947|\\u0906\\u0916\\u093F\\u0930\\u0940|\\u0928\\u093F\\u091A\\u0932\\u093E|\\u0928\\u093F\\u091A\\u0932\\u0940)\\s*(?:wala|wali|wale|ka|ki|post|article|tweet|news|feed|\\u0935\\u093E\\u0932\\u093E|\\u0935\\u093E\\u0932\\u0940)?(?:\\s*(?:post|article|tweet|news|feed|\\u092A\\u094B\\u0938\\u094D\\u091F))?(?:\\s*(?:ko|ki|ka))?\\s*(?:padho|padh\\s*ke\\s*sunao|read(?:\\s*karo)?|sunao|summary\\s+batao|summarize(?:\\s*(?:it|this|karo))?|\\u092A\\u0922\\u093C\\u094B|\\u092A\\u0922\\u093C\\s*\\u0915\\u0947\\s*\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913)[.!\\s]*$", RegexOption.IGNORE_CASE)
     private val SOCIAL_TOPIC_RX = Regex("^(?:(?:lucy|lusi|luci|hinata|jarvis|ld|hey)[\\s,]+)*(.+?)\\s+(?:(?:wala|wali|wale|\\u0935\\u093E\\u0932\\u093E|\\u0935\\u093E\\u0932\\u0940|\\u0935\\u093E\\u0932\\u0947)(?:\\s+(?:post|article|tweet|feed|news|\\u092A\\u094B\\u0938\\u094D\\u091F))?|(?:post|article|tweet|\\u092A\\u094B\\u0938\\u094D\\u091F))(?:\\s+(?:ko|ka|ki))?\\s+(?:padho|padh\\s*ke\\s*sunao|summary\\s+batao|summarize(?:\\s*(?:it|this|karo))?|read(?:\\s*(?:this|it|karo))?|sunao|\\u092A\\u0922\\u093C\\u094B|\\u092A\\u0922\\u093C\\s*\\u0915\\u0947\\s*\\u0938\\u0941\\u0928\\u093E\\u0913|\\u0938\\u092E\\u0930\\u0940\\s*\\u092C\\u0924\\u093E\\u0913)[.!\\s]*$", RegexOption.IGNORE_CASE)
     private val CLEAN_COMPOSE_RX = Regex("(?:reply\\s+box\\s+(?:kholo|open)|(?:is\\s+)?(?:email|mail|post|tweet|page)\\s+(?:mein|me|par|pe)\\s+(?:reply|comment)|(?:isme|is\\s+mein|is\\s+me)\\s+comment\\s+(?:likho|likh\\s+do|type)|(?:reply|comment)\\s+(?:likho|likh\\s+do|type\\s+karo)(?:\\s+ki|\\s+ke)?\\s+.+)", RegexOption.IGNORE_CASE)
-    private val FINANCE_BRIEF_RX = Regex("((aaj\\s*ki|aaj\\s*ka|today'?s?|daily|morning|latest)?\\s*(finance|market|stock\\s*market|share\\s*market|business|economy|nifty|sensex)\\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\\s*news\\s*(batao|sunao|padho|dikhao|do)|आज\\s*(?:की|का)?\\s*(?:फाइनेंस|मार्केट|शेयर\\s*बाजार|बिजनेस)\\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))", RegexOption.IGNORE_CASE)
     private val TURN_OFF_RX = Regex("(off|band|stop|disable|बंद|ऑफ)", RegexOption.IGNORE_CASE)
 
     private val STOP_MUSIC_RX = Regex("((music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग)(?:\\s+(?:ko|ka|abhi|zara|please|को|का|अभी|जरा))*\\s*(band(?:\\s*kar(?:\\s*do)?)?|stop|off|pause|rok|roko|बंद(?:\\s*कर(?:\\s*दो)?)?|रोक|रोको|पॉज़|पॉज|ऑफ)|(stop|pause|band(?:\\s*kar(?:\\s*do)?)?|rok|roko|पॉज़\\s*करो|पॉज\\s*करो|बंद\\s*कर(?:\\s*दो)?|रोको)\\s*(music|song|songs|gaana|gana|audio|म्यूजिक|म्यूज़िक|गाना|गाने|गीत|सॉन्ग|सॉंग))", RegexOption.IGNORE_CASE)
@@ -477,23 +460,6 @@ object CommandParser {
         return 0
     }
 
-    private fun normalizeSubjectName(raw: String): String {
-        val norm = raw.trim().lowercase().replace(Regex("\\s+"), " ")
-        return when (norm) {
-            "social science", "social", "sst", "सोशल साइंस", "सामाजिक विज्ञान",
-            "history", "geography", "civics", "economics" -> "Social Science"
-            "math", "maths", "mathematics", "गणित", "मैथ", "मैथ्स" -> "Maths"
-            "science", "physics", "chemistry", "biology",
-            "विज्ञान", "साइंस", "फिजिक्स", "केमिस्ट्री", "बायोलॉजी" -> "Science"
-            "urdu", "उर्दू" -> "Urdu"
-            "non hindi", "non-hindi", "nonhindi", "hindi", "नॉन हिंदी", "नॉन-हिंदी", "हिंदी" -> "Non-Hindi"
-            "english", "इंग्लिश" -> "English"
-            "computer" -> "Computer"
-            "commerce" -> "Commerce"
-            else -> raw.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-        }
-    }
-
     private fun hasNoSplitProtectedIntent(raw: String): Boolean {
         return NO_SPLIT_DICTATION_RX.containsMatchIn(raw) ||
             NO_SPLIT_MEMORY_RX.containsMatchIn(raw) ||
@@ -505,9 +471,6 @@ object CommandParser {
             SOCIAL_TOP_RX.containsMatchIn(raw) ||
             SOCIAL_BOTTOM_RX.containsMatchIn(raw) ||
             SOCIAL_TOPIC_RX.containsMatchIn(raw) ||
-            EXAM_MASTERED_RX.containsMatchIn(raw) ||
-            EXAM_TODAY_REV_RX.containsMatchIn(raw) ||
-            EXAM_ASK_NEXT_RX.containsMatchIn(raw) ||
             CAMERA_VISION_RX.containsMatchIn(raw) ||
             (EXPLICIT_SLEEP_LOCK_RX.containsMatchIn(raw) && LOCAL_MUSIC_KEYWORD_RX.containsMatchIn(raw)) ||
             (NOTE_WORD_RX.containsMatchIn(raw) && NOTE_WRITE_VERB_RX.containsMatchIn(raw))
@@ -667,34 +630,6 @@ object CommandParser {
             return ParsedCommand.JarvisScreenScan
         }
 
-        // Board Exam 2027 Subject-Wise PDF Mastery Coach
-        if (EXAM_MASTERED_RX.containsMatchIn(l)) {
-            return ParsedCommand.ExamCoachCommand(action = "confirm_mastered", detail = normalizedRaw)
-        }
-        val subjHit = EXAM_SUBJ_HINT_RX.find(normalizedRaw)?.groupValues?.get(1)?.let { normalizeSubjectName(it) }.orEmpty()
-        if (subjHit.isNotEmpty()) {
-            val rozM = EXAM_ROZ_SCHED_RX.find(l)
-            if (rozM != null) {
-                var h = rozM.groupValues[1].toIntOrNull() ?: 18
-                val m = rozM.groupValues[2].toIntOrNull() ?: 0
-                if ((PM_RX.containsMatchIn(l) || h in 4..11 && l.contains("shaam")) && h < 12) h += 12
-                if (AM_RX.containsMatchIn(l) && h == 12) h = 0
-                return ParsedCommand.ExamCoachCommand(action = "set_schedule", subject = subjHit, detail = normalizedRaw, hour = h.coerceIn(0, 23), minute = m.coerceIn(0, 59))
-            }
-        }
-        if (EXAM_TODAY_REV_RX.containsMatchIn(l) || (subjHit.isNotEmpty() && EXAM_SUBJ_STUDY_VERB_RX.containsMatchIn(l))) {
-            return ParsedCommand.ExamCoachCommand(action = "today_revision", subject = subjHit, detail = normalizedRaw)
-        }
-        if (EXAM_PROGRESS_RX.containsMatchIn(l)) {
-            return ParsedCommand.ExamCoachCommand(action = "progress", subject = subjHit, detail = normalizedRaw)
-        }
-        if (EXAM_ASK_NEXT_RX.containsMatchIn(l)) {
-            return ParsedCommand.ExamCoachCommand(action = "ask_next", subject = subjHit, detail = normalizedRaw)
-        }
-        if (EXAM_OPEN_RX.containsMatchIn(l)) {
-            return ParsedCommand.ExamCoachCommand(action = "open_coach", subject = subjHit, detail = normalizedRaw)
-        }
-
         // Deep-Link Teleport (Battery / Storage / App Info / Direct WhatsApp Chat / Maps Navigation)
         if (TELEPORT_BAT_RX.containsMatchIn(l)) return ParsedCommand.DeepLinkTeleport("battery")
         if (TELEPORT_STR_RX.containsMatchIn(l)) return ParsedCommand.DeepLinkTeleport("storage")
@@ -820,11 +755,6 @@ object CommandParser {
         // Read-Only System Self-Audit
         if (SELF_AUDIT_RX.containsMatchIn(l)) {
             return ParsedCommand.RunSelfAudit
-        }
-
-        // Daily Finance Brief / Live Market & Business Headlines
-        if (FINANCE_BRIEF_RX.containsMatchIn(l)) {
-            return ParsedCommand.DailyFinanceBrief
         }
 
         // Hands-Free Reel / Shorts Auto-Scroll, YouTube Seek / Next / Prev, Notifications & Quick Settings

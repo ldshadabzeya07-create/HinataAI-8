@@ -749,7 +749,7 @@ class HinataCameraVisionActivity : AppCompatActivity() {
         visionExecutor.execute {
             if (isActivityDestroyed) return@execute
             val isCalcMode = question.isNotBlank() && CALC_INTENT_RX.containsMatchIn(question)
-            val isWarmCompanion = prefs.getBoolean("warm_companion_mode", false)
+            val isWarmCompanion = prefs.getBoolean("warm_companion_mode", true)
 
             val prompt = if (isCalcMode) {
                 "You are a precision OCR amount-column extractor for Lucy Camera. " +

@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#0B0C0E" />
   <title>Lucy</title>
   <script src="tailwind.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg-app: #0B0C0E;
@@ -49,7 +48,7 @@
     svg { max-width: 100%; max-height: 100%; }
     img { max-width: 100%; }
     body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
       background-color: var(--bg-app);
       color: var(--text-primary);
       -webkit-font-smoothing: antialiased;
@@ -62,11 +61,14 @@
       color: var(--text-primary);
     }
     .oled-header {
-      background-color: rgba(11, 12, 14, 0.9);
-      border-bottom: 1px solid var(--border-subtle);
+      background: linear-gradient(180deg, rgba(16, 18, 25, 0.78) 0%, rgba(11, 12, 16, 0.64) 100%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      backdrop-filter: blur(22px) saturate(180%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.35);
     }
-    html[data-theme="charcoal"] .oled-header { background-color: rgba(20, 22, 26, 0.92); }
-    html[data-theme="midnight"] .oled-header { background-color: rgba(13, 19, 33, 0.92); }
+    html[data-theme="charcoal"] .oled-header { background: linear-gradient(180deg, rgba(24, 27, 33, 0.80) 0%, rgba(20, 22, 26, 0.68) 100%); }
+    html[data-theme="midnight"] .oled-header { background: linear-gradient(180deg, rgba(15, 22, 39, 0.80) 0%, rgba(11, 17, 31, 0.68) 100%); }
 
     .oled-card {
       background-color: var(--bg-card);
@@ -110,10 +112,151 @@
       color: var(--text-primary);
     }
     .oled-pill-input {
-      background-color: var(--bg-input);
-      border: 1px solid var(--border-subtle);
+      position: relative;
+      overflow: hidden;
+      background: rgba(16, 19, 27, 0.72);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 9999px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.55),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.14),
+        0 14px 36px rgba(0, 0, 0, 0.58);
+      transition: border-color 220ms ease, box-shadow 220ms ease;
+    }
+    .oled-pill-input:focus-within,
+    .oled-pill-input.is-wave-active {
+      border-color: rgba(0, 229, 255, 0.42);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.65),
+        inset 0 -1px 1px rgba(0, 229, 255, 0.22),
+        0 14px 38px rgba(0, 229, 255, 0.16),
+        0 10px 30px rgba(255, 46, 147, 0.12);
+    }
+    .liquid-plasma-layer {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.42;
+      transition: opacity 260ms ease, filter 260ms ease;
+    }
+    .oled-pill-input:focus-within .liquid-plasma-layer,
+    .oled-pill-input.is-wave-active .liquid-plasma-layer {
+      opacity: 0.94;
+      filter: brightness(1.18) saturate(1.25);
+    }
+    @keyframes plasmaSlideSlow {
+      0% { transform: translate3d(0%, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+    @keyframes plasmaSlideReverse {
+      0% { transform: translate3d(-50%, 0, 0); }
+      100% { transform: translate3d(0%, 0, 0); }
+    }
+    .plasma-track-a,
+    .plasma-track-b {
+      position: absolute;
+      inset: 0;
+      width: 200%;
+      height: 100%;
+      will-change: transform;
+      pointer-events: none;
+    }
+    .plasma-track-a { animation: plasmaSlideSlow 7.5s linear infinite; }
+    .plasma-track-b { animation: plasmaSlideReverse 5.5s linear infinite; }
+    .oled-pill-input:focus-within .plasma-track-a,
+    .oled-pill-input.is-wave-active .plasma-track-a { animation-duration: 3.8s; }
+    .oled-pill-input:focus-within .plasma-track-b,
+    .oled-pill-input.is-wave-active .plasma-track-b { animation-duration: 2.9s; }
+
+    /* Floating Liquid Bar Dock & Refractive Lens */
+    .liquid-bar-dock {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      height: 50px;
+      padding: 4px;
+      border-radius: 9999px;
+      background: rgba(14, 17, 24, 0.76);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+      backdrop-filter: blur(24px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.52),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.10),
+        0 14px 34px rgba(0, 0, 0, 0.58);
+      touch-action: pan-y;
+      user-select: none;
+    }
+    #liquidBarLens {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 4px;
+      width: calc(50% - 4px);
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 1;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(0, 229, 255, 0.16) 52%, rgba(157, 78, 221, 0.20) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.30);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.65),
+        inset 0 -1px 1px rgba(0, 229, 255, 0.24),
+        0 4px 16px rgba(0, 229, 255, 0.18);
+      transform: translate3d(0, 0, 0);
+      transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      will-change: transform;
+    }
+    #liquidBarLens.is-dragging {
+      transition: none !important;
+    }
+
+    /* Iridescent Liquid Orb Sheen + Concentric Neon Ripple Rings */
+    .liquid-orb-sheen {
+      position: absolute;
+      inset: -7px;
+      border-radius: 9999px;
+      pointer-events: none;
+      background: conic-gradient(from 0deg, rgba(255, 46, 147, 0.46), rgba(157, 78, 221, 0.48), rgba(0, 229, 255, 0.52), rgba(255, 179, 71, 0.34), rgba(255, 46, 147, 0.46));
+      filter: blur(8px);
+      opacity: 0.42;
+      animation: hinataSpinRing 7s linear infinite;
+      will-change: transform, opacity;
+    }
+    .avatar-speaking .liquid-orb-sheen,
+    .avatar-listening .liquid-orb-sheen {
+      opacity: 0.88;
+      animation-duration: 2.1s;
+    }
+    @keyframes liquidRippleExpand {
+      0% { transform: scale(0.92); opacity: 0.58; }
+      100% { transform: scale(1.42); opacity: 0; }
+    }
+    .liquid-ripple-ring {
+      position: absolute;
+      inset: -8px;
+      border-radius: 9999px;
+      pointer-events: none;
+      border: 1.5px solid rgba(157, 78, 221, 0.48);
+      box-shadow: 0 0 14px rgba(255, 46, 147, 0.25);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+    .avatar-speaking .liquid-ripple-ring,
+    .avatar-listening .liquid-ripple-ring {
+      animation: liquidRippleExpand 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    .liquid-ripple-ring.r2 {
+      border-color: rgba(255, 46, 147, 0.46);
+      animation-delay: 0.7s !important;
+    }
+    .liquid-ripple-ring.r3 {
+      border-color: rgba(0, 229, 255, 0.44);
+      animation-delay: 1.4s !important;
     }
 
     /* Pill Toggle Switch */
@@ -486,8 +629,11 @@
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h12"/></svg>
         </button>
 
-        <button id="orbBtn" type="button" class="flex items-center gap-2.5 px-2.5 py-1 rounded-full hover:bg-[#16181D] cursor-pointer" aria-label="Talk to Lucy">
+        <button id="orbBtn" type="button" class="flex items-center gap-2.5 px-2.5 py-1 rounded-full hover:bg-[#16181D]/60 cursor-pointer" aria-label="Talk to Lucy">
           <span class="relative w-9 h-9 shrink-0 flex items-center justify-center">
+            <span class="liquid-orb-sheen" style="inset:-4px;filter:blur(5px);"></span>
+            <span class="liquid-ripple-ring" style="inset:-4px;"></span>
+            <span class="liquid-ripple-ring r2" style="inset:-4px;"></span>
             <span class="hinata-halo-ring" style="inset:-2.5px;"></span>
             <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-lip-reactive">
               <img id="hinataImgIdle" src="hinata_avatar_hd.png" alt="Lucy" decoding="sync" loading="eager" fetchpriority="high" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover transition-opacity duration-150 opacity-100" style="object-position: center 15%;" />
@@ -523,11 +669,11 @@
             <button id="accRebindCloseBtn" type="button" class="px-1.5 py-1 text-[var(--text-secondary)] hover:text-white cursor-pointer" aria-label="Dismiss">✕</button>
           </div>
         </div>
-        <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-2 space-y-3"></div>
+        <div id="chatFeed" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-3 pb-28 space-y-3"></div>
       </main>
 
       <!-- TAB 2: MY BUSINESS (LD PRIME NUTS SNAPSHOT — CALM OLED) -->
-      <main id="tabBusiness" class="hidden flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3">
+      <main id="tabBusiness" class="hidden flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 pb-36 space-y-3">
         <div class="oled-card p-4">
           <div class="text-[11px] font-medium text-[var(--accent-soft)]">Brand Identity</div>
           <div class="text-lg font-bold text-[var(--text-primary)] mt-0.5">LD Prime Nuts</div>
@@ -559,41 +705,61 @@
         </div>
       </main>
 
-      <!-- Attached File Preview Chip -->
-      <div id="attachedFileBar" class="hidden shrink-0 w-full px-4 py-1.5 bg-[var(--bg-card)] border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px] text-[var(--text-primary)]">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <span>📎</span>
-          <span id="attachedFileName" class="truncate font-medium"></span>
+      <!-- Floating Bottom Chrome Stack: Attached File Bar + Liquid Glass Input Pill + Liquid Bar Dock -->
+      <div id="floatingBottomDock" class="pointer-events-none absolute inset-x-0 bottom-0 z-25 px-3 pb-3 flex flex-col gap-2">
+        <!-- Attached File Preview Chip -->
+        <div id="attachedFileBar" class="hidden pointer-events-auto w-full px-3.5 py-1.5 rounded-2xl bg-[#16181D]/85 backdrop-blur-xl border border-white/15 flex items-center justify-between gap-2 text-[11px] text-[var(--text-primary)] shadow-lg">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span>📎</span>
+            <span id="attachedFileName" class="truncate font-medium"></span>
+          </div>
+          <button id="clearAttachBtn" type="button" class="shrink-0 w-5 h-5 rounded-full bg-[#262932] text-[var(--text-secondary)] hover:text-white flex items-center justify-center cursor-pointer">✕</button>
         </div>
-        <button id="clearAttachBtn" type="button" class="shrink-0 w-5 h-5 rounded-full bg-[#262932] text-[var(--text-secondary)] hover:text-white flex items-center justify-center cursor-pointer">✕</button>
+
+        <!-- Bottom Floating Liquid Glass Pill Input Bar: Text ("Ask Lucy..."), Mic, Send -->
+        <form id="chatForm" class="pointer-events-auto w-full">
+          <input id="fileAttachInput" type="file" accept=".txt,.md,.csv,.json,.html,.pdf,.doc,.docx,.xlsx,.png,.jpg,.jpeg,.webp,text/*,image/*" class="hidden" />
+          <div id="liquidInputPill" class="oled-pill-input px-3.5 py-1.5">
+            <div class="liquid-plasma-layer" aria-hidden="true">
+              <div class="plasma-track-a">
+                <svg viewBox="0 0 800 56" preserveAspectRatio="none" class="w-full h-full">
+                  <path d="M0 36 Q100 10 200 32 T400 36 Q500 10 600 32 T800 36" fill="none" stroke="#FF2E93" stroke-width="2.4" stroke-opacity="0.72" />
+                  <path d="M0 24 Q100 48 200 22 T400 24 Q500 48 600 22 T800 24" fill="none" stroke="#9D4EDD" stroke-width="2.6" stroke-opacity="0.68" />
+                </svg>
+              </div>
+              <div class="plasma-track-b">
+                <svg viewBox="0 0 800 56" preserveAspectRatio="none" class="w-full h-full">
+                  <path d="M0 30 Q100 6 200 38 T400 30 Q500 6 600 38 T800 30" fill="none" stroke="#00E5FF" stroke-width="2.2" stroke-opacity="0.76" />
+                  <path d="M0 40 Q100 18 200 16 T400 40 Q500 18 600 16 T800 40" fill="none" stroke="#FFB347" stroke-width="1.8" stroke-opacity="0.62" />
+                </svg>
+              </div>
+            </div>
+            <div class="relative z-10 flex items-center gap-1.5 w-full">
+              <input id="chatInput" type="text" placeholder="Ask Lucy..." class="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#B0B7C3] focus:outline-none" />
+              <button id="micBtn" type="button" title="Voice Talk with Lucy" aria-label="Voice Input" class="relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer">
+                <span class="mic-energy-ring"></span>
+                <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-lip-reactive">
+                  <img src="hinata_avatar_hd.png" alt="Voice Talk" decoding="sync" loading="eager" fetchpriority="high" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
+                </span>
+                <span class="pointer-events-none absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0E1320] border border-[#00E5FF]/85 text-[#00E5FF] flex items-center justify-center shadow-md">
+                  <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
+                </span>
+              </button>
+              <button id="sendOrStopBtn" type="button" data-mode="send" aria-label="Send" title="Send" class="shrink-0 w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#5A95F5] text-white flex items-center justify-center cursor-pointer shadow-sm transition-colors">
+                <svg id="sendIconSvg" style="display:block;" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12l7-7 7 7M12 5v14"/></svg>
+                <svg id="stopIconSvg" style="display:none;" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Floating Liquid Bar Navigation Dock (Visible when Private Owner Mode unlocked) -->
+        <nav id="bottomNav" aria-label="Bottom Navigation" class="hidden pointer-events-auto liquid-bar-dock">
+          <div id="liquidBarLens" aria-hidden="true"></div>
+          <button type="button" data-tab="Hinata" class="nav-btn relative z-10 flex items-center justify-center text-[#FFFFFF] font-semibold text-xs cursor-pointer">Lucy</button>
+          <button id="bizNavBtn" type="button" data-tab="Business" class="nav-btn relative z-10 flex items-center justify-center text-[var(--text-secondary)] font-medium text-xs cursor-pointer">LD Prime Nuts</button>
+        </nav>
       </div>
-
-      <!-- Bottom Floating Rounded-Pill Input Bar: Text ("Ask Lucy..."), Mic, Send -->
-      <form id="chatForm" class="shrink-0 w-full px-3 pt-1.5 pb-3 bg-gradient-to-t from-[var(--bg-app)] via-[var(--bg-app)] to-transparent">
-        <input id="fileAttachInput" type="file" accept=".txt,.md,.csv,.json,.html,.pdf,.doc,.docx,.xlsx,.png,.jpg,.jpeg,.webp,text/*,image/*" class="hidden" />
-        <div class="oled-pill-input flex items-center gap-1.5 pl-3.5 pr-2 py-1.5">
-          <input id="chatInput" type="text" placeholder="Ask Lucy..." class="min-w-0 flex-1 bg-transparent px-1 py-2 text-[14px] text-[var(--text-primary)] placeholder-[#9AA0A6] focus:outline-none" />
-          <button id="micBtn" type="button" title="Voice Talk with Lucy" aria-label="Voice Input" class="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer">
-            <span class="mic-energy-ring"></span>
-            <span class="relative w-full h-full rounded-full overflow-hidden p-[2px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-lip-reactive">
-              <img src="hinata_avatar_hd.png" alt="Voice Talk" decoding="sync" loading="eager" fetchpriority="high" class="lucy-avatar-circle-img w-full h-full rounded-full object-cover" style="object-position: center 15%;" />
-            </span>
-            <span class="pointer-events-none absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0B0C0E] border border-[#FBBF24]/70 text-[#FDE68A] flex items-center justify-center shadow">
-              <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
-            </span>
-          </button>
-          <button id="sendOrStopBtn" type="button" data-mode="send" aria-label="Send" title="Send" class="shrink-0 w-9 h-9 rounded-full bg-[#4285F4] hover:bg-[#5A95F5] text-white flex items-center justify-center cursor-pointer shadow-sm transition-colors">
-            <svg id="sendIconSvg" style="display:block;" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12l7-7 7 7M12 5v14"/></svg>
-            <svg id="stopIconSvg" style="display:none;" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
-          </button>
-        </div>
-      </form>
-
-      <!-- Bottom Navigation Bar (Visible only when Private Owner Mode unlocked) -->
-      <nav id="bottomNav" class="hidden shrink-0 w-full h-12 bg-[var(--bg-drawer)] border-t border-[var(--border-subtle)] grid grid-cols-2">
-        <button type="button" data-tab="Hinata" class="nav-btn flex items-center justify-center text-[var(--accent-soft)] font-semibold text-xs cursor-pointer">Lucy</button>
-        <button id="bizNavBtn" type="button" data-tab="Business" class="nav-btn flex items-center justify-center text-[var(--text-secondary)] font-medium text-xs cursor-pointer">LD Prime Nuts</button>
-      </nav>
     </div>
 
     <!-- SURFACE C: CLEAN GROUPED LIST SETTINGS SCREEN & DEDICATED SUB-PAGES -->
@@ -631,16 +797,6 @@
                 </span>
                 <span class="flex items-center gap-2 shrink-0">
                   <span id="memoryCountBadge" class="text-xs text-[var(--text-secondary)]">0 saved</span>
-                  <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                </span>
-              </button>
-              <button type="button" data-open-subpage="exam" class="oled-row">
-                <span class="flex items-center gap-3 min-w-0">
-                  <svg class="w-[18px] h-[18px] text-[#00E5FF] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-                  <span class="text-[14px] font-medium truncate">Exam Coach 2027 (PDF Mastery)</span>
-                </span>
-                <span class="flex items-center gap-2 shrink-0">
-                  <span id="settingsExamSummary" class="text-xs text-[#00E5FF]">0/0</span>
                   <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 </span>
               </button>
@@ -707,16 +863,6 @@
                 </span>
                 <span class="flex items-center gap-2 shrink-0">
                   <span id="settingsPrivacySummary" class="text-xs text-[var(--text-secondary)]">Optional</span>
-                  <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                </span>
-              </button>
-              <button type="button" data-open-subpage="finance" class="oled-row">
-                <span class="flex items-center gap-3 min-w-0">
-                  <svg class="w-[18px] h-[18px] text-[var(--text-secondary)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M17 7h4v4"/></svg>
-                  <span class="text-[14px] font-medium truncate">Daily Finance Brief</span>
-                </span>
-                <span class="flex items-center gap-2 shrink-0">
-                  <span id="settingsFinanceSummary" class="text-xs text-[var(--text-secondary)]">8:30 AM</span>
                   <svg class="w-4 h-4 text-[var(--text-secondary)]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 </span>
               </button>
@@ -1014,142 +1160,6 @@
 
             <div id="momentsList" class="space-y-2 max-h-72 overflow-y-auto pt-1"></div>
           </div>
-
-          <!-- Discreet Creator Access Card (Locked State Only) -->
-          <div id="memoryCreatorAccessCard" class="oled-card p-4 space-y-2.5">
-            <div class="text-xs font-medium text-[var(--text-secondary)]">Creator Access</div>
-            <div class="flex items-center gap-2">
-              <input id="creatorAccessInput" type="password" placeholder="Enter access code..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
-              <button id="creatorAccessBtn" type="button" class="oled-btn-muted shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">Unlock</button>
-            </div>
-            <div id="creatorAccessErr" class="hidden text-[11px] text-[#F87171]"></div>
-          </div>
-
-          <!-- Creator Pro Controls Panel (Visible ONLY When Unlocked) -->
-          <div id="creatorProPanel" class="hidden oled-card p-4 space-y-4 border border-[#22D3EE]/30">
-            <div class="text-[13px] font-semibold text-[#67E8F9]">Creator Pro Controls</div>
-
-            <div class="space-y-1.5">
-              <div class="text-[11px] text-[var(--text-secondary)] font-medium">Persona / Vibe Tuner</div>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-vibe="bestfriend" class="creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#4285F4] text-white text-[11px] font-semibold cursor-pointer">Best-Friend Sync</button>
-                <button type="button" data-vibe="playful" class="creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Playful &amp; Witty</button>
-                <button type="button" data-vibe="focused" class="creator-vibe-btn px-3 py-1.5 rounded-xl bg-[#1C1F26] text-[var(--text-secondary)] text-[11px] font-semibold cursor-pointer">Focused Pro</button>
-              </div>
-            </div>
-
-            <div class="space-y-1.5">
-              <label for="creatorModelSelect" class="block text-[11px] text-[var(--text-secondary)] font-medium">AI Model Override</label>
-              <select id="creatorModelSelect" class="oled-input w-full px-3 py-2 text-xs bg-[#0B0C0E]">
-                <option value="auto">Auto Fastest (Flash-Lite)</option>
-                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-                <option value="gemini-3.5-flash">gemini-3.5-flash (Deep)</option>
-                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-                <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
-                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-              </select>
-            </div>
-
-            <div class="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
-              <div class="text-[11px] text-[var(--text-secondary)] font-medium">Memory &amp; Latency Inspector</div>
-              <div id="creatorInspectorStats" class="px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#E2E8F0]">Memories: 0 • DB: 0 KB • Latency: -- ms</div>
-            </div>
-
-            <div class="flex gap-2 pt-1">
-              <button id="exportMemoriesBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] border border-[#262932] hover:bg-[#242832] text-xs font-semibold text-[#F1F3F5] cursor-pointer">Export Backup (JSON)</button>
-              <button id="importMemoriesBtn" type="button" class="flex-1 py-2 rounded-xl bg-[#1C1F26] border border-[#262932] hover:bg-[#242832] text-xs font-semibold text-[#F1F3F5] cursor-pointer">Import Backup (JSON)</button>
-              <input id="importMemoriesFile" type="file" accept=".json,application/json" class="hidden" />
-            </div>
-            <div id="creatorBackupStatus" class="hidden text-[11px] text-[#6EE7B7]"></div>
-
-            <!-- Private Creator-Only Anti-Theft Guardian (OFF by default) -->
-            <div class="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-[13px] font-semibold text-[#FCA5A5]">Anti-Theft Guardian (Find My Phone)</div>
-                  <div class="text-[10.5px] text-[var(--text-secondary)] mt-0.5">Creator-only remote Locate / 30s Ring via WhatsApp/SMS notifications</div>
-                </div>
-                <button id="antiTheftSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch shrink-0" aria-label="Toggle Anti-Theft Guardian">
-                  <span class="hinata-switch-knob"></span>
-                </button>
-              </div>
-
-              <div class="p-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932] space-y-2 text-[11px]">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span id="antiTheftLocPill" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[#9AA0A6]">Location: Check</span>
-                  <span id="antiTheftBgPill" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[#9AA0A6]">Background: Check</span>
-                  <span id="antiTheftNotifPill" class="px-2 py-0.5 rounded-full bg-[#1C1F26] text-[10px] font-medium text-[#9AA0A6]">Notif: Check</span>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button id="antiTheftLocBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[10.5px] font-medium text-[#8AB4F8] cursor-pointer">Allow Location</button>
-                  <button id="antiTheftBgLocBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[10.5px] font-medium text-[#8AB4F8] cursor-pointer">Allow Always (Bg)</button>
-                  <button id="antiTheftNotifBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262932] border border-[#262932] text-[10.5px] font-medium text-[#8AB4F8] cursor-pointer">Notif Access</button>
-                </div>
-              </div>
-
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between">
-                  <label for="antiTheftSecretInput" class="text-[11px] font-medium text-[var(--text-secondary)]">Secret Trigger Passphrase</label>
-                  <span id="antiTheftSecretBadge" class="text-[10px] text-[#9AA0A6]">Not set</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <input id="antiTheftSecretInput" type="password" placeholder="Set secret phrase (min 4 chars)" class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
-                  <button id="toggleAntiTheftSecretBtn" type="button" class="px-2.5 py-2 rounded-xl bg-[#1C1F26] border border-[#262932] text-[11px] text-[var(--text-secondary)] cursor-pointer">Show</button>
-                </div>
-                <div class="text-[10px] text-[var(--text-secondary)]">Send from another phone: <code>&lt;SECRET&gt; LOCATE</code>, <code>&lt;SECRET&gt; RING</code>, or <code>&lt;SECRET&gt; SOS</code></div>
-              </div>
-
-              <div class="space-y-2">
-                <div>
-                  <label for="antiTheftEmailInput" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Recovery Email</label>
-                  <input id="antiTheftEmailInput" type="email" placeholder="your.email@gmail.com" class="oled-input w-full px-3 py-2 text-xs" />
-                </div>
-                <div>
-                  <div class="flex items-center justify-between mb-1">
-                    <label for="antiTheftSmtpPassInput" class="text-[11px] font-medium text-[var(--text-secondary)]">Gmail App Password (TLS)</label>
-                    <span id="antiTheftSmtpBadge" class="text-[10px] text-[#9AA0A6]">Not set</span>
-                  </div>
-                  <input id="antiTheftSmtpPassInput" type="password" placeholder="16-char Google App Password" class="oled-input w-full px-3 py-2 text-xs" />
-                  <div class="text-[10px] text-[var(--text-secondary)] mt-1">Google Account → Security → 2-Step Verification → App Passwords (stored AES-GCM encrypted).</div>
-                </div>
-                <div>
-                  <label for="antiTheftWebhookInput" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Optional HTTPS Webhook URL</label>
-                  <input id="antiTheftWebhookInput" type="url" placeholder="https://... (optional backup endpoint)" class="oled-input w-full px-3 py-2 text-xs" />
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <div class="flex items-center justify-between mb-1">
-                      <label for="antiTheftTgTokenInput" class="text-[10.5px] font-medium text-[var(--text-secondary)]">Telegram Bot Token</label>
-                      <span id="antiTheftTgBadge" class="text-[9.5px] text-[#9AA0A6]">Optional</span>
-                    </div>
-                    <input id="antiTheftTgTokenInput" type="password" placeholder="123456:ABC..." class="oled-input w-full px-2.5 py-2 text-xs" />
-                  </div>
-                  <div>
-                    <label for="antiTheftTgChatInput" class="block text-[10.5px] font-medium text-[var(--text-secondary)] mb-1">Telegram Chat ID</label>
-                    <input id="antiTheftTgChatInput" type="text" placeholder="e.g. 987654321" class="oled-input w-full px-2.5 py-2 text-xs" />
-                  </div>
-                </div>
-              </div>
-
-              <div class="oled-row px-3 py-2.5 rounded-xl bg-[#0B0C0E] border border-[#262932]">
-                <div class="min-w-0 pr-2">
-                  <div class="text-xs font-medium text-[#F1F3F5]">Low-Battery Beacon (10% &amp; 5%)</div>
-                  <div class="text-[10px] text-[var(--text-secondary)] mt-0.5">Auto-sends last GPS + battery % before shutdown</div>
-                </div>
-                <button id="antiTheftLowBattSwitch" type="button" role="switch" aria-checked="false" class="hinata-switch shrink-0" aria-label="Toggle Low-Battery Beacon">
-                  <span class="hinata-switch-knob"></span>
-                </button>
-              </div>
-
-              <div class="flex flex-wrap gap-2">
-                <button id="saveAntiTheftBtn" type="button" class="oled-btn-primary flex-1 py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer">Save Config</button>
-                <button id="testAntiTheftBtn" type="button" class="oled-btn-muted flex-1 py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer">Test Alert</button>
-                <button id="stopAntiTheftRingBtn" type="button" class="px-3 py-2 rounded-xl bg-[#D94B4B]/20 border border-[#D94B4B]/40 text-[#FCA5A5] text-xs font-semibold cursor-pointer">Stop Ring</button>
-              </div>
-              <div id="antiTheftStatusMsg" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] leading-relaxed text-[#E2E8F0] break-words"></div>
-            </div>
-          </div>
         </section>
 
         <!-- SUB-PAGE 5: Permissions & Accessibility -->
@@ -1240,77 +1250,6 @@
           </div>
         </section>
 
-        <!-- SUB-PAGE 8: Daily Finance Brief -->
-        <section id="subpage-finance" class="hidden settings-subpage space-y-4">
-          <div class="oled-card overflow-hidden">
-            <div class="oled-row">
-              <div class="min-w-0 pr-2">
-                <div class="text-[14px] font-medium">Morning Finance Notification</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">High-impact trending India finance &amp; risk brief</div>
-              </div>
-              <button id="financeBriefSwitch" type="button" role="switch" aria-checked="true" class="hinata-switch on" aria-label="Toggle Daily Finance Brief">
-                <span class="hinata-switch-knob"></span>
-              </button>
-            </div>
-            <div class="oled-row">
-              <div>
-                <div class="text-[14px] font-medium">Schedule Time (IST)</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Defaults to 8:30 AM before Indian markets open</div>
-              </div>
-              <input id="financeBriefTimeInput" type="time" value="08:30" class="oled-input px-3 py-1.5 text-xs font-medium" />
-            </div>
-          </div>
-
-          <div class="oled-card p-4 space-y-3">
-            <button id="previewFinanceBriefBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
-              Get Live Finance Brief Now
-            </button>
-            <div id="financeBriefStatus" class="hidden text-xs text-[#6EE7B7] leading-relaxed"></div>
-          </div>
-        </section>
-
-        <!-- SUB-PAGE 9: Board Exam 2027 PDF Mastery Coach -->
-        <section id="subpage-exam" class="hidden settings-subpage space-y-4">
-          <div class="oled-card p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <div class="text-[14px] font-semibold">Board Exam 2027 Mastery Coach</div>
-                <div class="text-[11px] text-[var(--text-secondary)] mt-0.5">Subject PDFs import karein • Daily schedule 100% opt-in</div>
-              </div>
-              <span id="examCoachOverallBadge" class="px-2.5 py-1 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] text-[10px] font-bold">0/0 Mastered</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <input id="examSubjectInput" type="text" placeholder="Subject name (e.g. Physics, Maths)..." class="oled-input min-w-0 flex-1 px-3 py-2 text-xs" />
-              <button id="examAddSubjectBtn" type="button" class="oled-btn-primary shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer">+ Add</button>
-            </div>
-            <div id="examCoachStatusBanner" class="hidden px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#262932] text-[11px] text-[#6EE7B7] leading-relaxed"></div>
-          </div>
-
-          <div id="examActiveQuizCard" class="hidden oled-card p-4 space-y-3 border border-[#00E5FF]/35">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span id="examQuizSubjTag" class="px-2 py-0.5 rounded-full bg-[#00E5FF]/15 text-[#00E5FF] text-[10px] font-bold">Quiz</span>
-                <span id="examQuizTriesBadge" class="text-[10px] text-[var(--text-secondary)]">Rev #1</span>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button id="examQuizStopTtsBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#262A34] border border-[#2F3542] text-[#F1F3F5] text-[10px] font-semibold cursor-pointer">Stop / Mute</button>
-                <button id="examQuizCloseBtn" type="button" aria-label="Close quiz card" class="px-2 py-1 rounded-lg bg-[#1C1F26] hover:bg-[#D94B4B]/20 text-[var(--text-secondary)] hover:text-[#FCA5A5] text-[11px] font-semibold cursor-pointer">× Close</button>
-              </div>
-            </div>
-            <div id="examQuizQuestionText" class="text-[13.5px] font-medium text-[#F1F3F5] leading-snug"></div>
-            <details id="examQuizSolutionDetails" class="rounded-xl bg-[#0B0C0E] border border-[#262932] p-2.5">
-              <summary class="text-xs font-semibold text-[#8AB4F8] cursor-pointer">Show Solution / Explanation</summary>
-              <div id="examQuizAnswerText" class="mt-2 text-xs text-[#CBD5E1] leading-relaxed whitespace-pre-line"></div>
-            </details>
-            <div class="flex flex-wrap gap-2">
-              <button id="examMasteredBtn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-[#34A853] hover:bg-[#2F974B] text-white text-xs font-semibold cursor-pointer">100% Yaad Ho Gaya ✓</button>
-              <button id="examReviseAgainBtn" type="button" class="oled-btn-muted py-2 px-3 rounded-xl text-xs font-semibold cursor-pointer">Next / Revise</button>
-            </div>
-          </div>
-
-          <div id="examSubjectsList" class="space-y-3"></div>
-        </section>
-
         <!-- SUB-PAGE 10: Smart Clipboard Vault -->
         <section id="subpage-vault" class="hidden settings-subpage space-y-4">
           <div class="oled-card p-4 space-y-2.5">
@@ -1331,7 +1270,7 @@
             <div>
               <div class="text-[14px] font-semibold">1-Tap JSON Backup &amp; Restore</div>
               <div class="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
-                Exports Memories, Exam Coach 2027 PDF Q&amp;As, schedules, Boss Habit brain &amp; preferences into <code class="text-[#8AB4F8]">Lucy_Backup.json</code> (also restores older <code class="text-[#8AB4F8]">Hinata_Backup.json</code>). Raw API keys aur passcodes kabhi export nahi hote.
+                Exports Memories, Boss Habit brain &amp; preferences into <code class="text-[#8AB4F8]">Lucy_Backup.json</code> (also restores older <code class="text-[#8AB4F8]">Hinata_Backup.json</code>). Raw API keys aur passcodes kabhi export nahi hote.
               </div>
             </div>
             <div class="flex flex-col gap-2.5 pt-1">
@@ -1417,19 +1356,6 @@
       </div>
     </div>
 
-    <!-- Discreet Creator Access Modal (5-Tap Unlock) -->
-    <div id="creatorUnlockModal" class="hidden absolute inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-5">
-      <div class="oled-card w-full max-w-xs p-5 space-y-3.5 border border-[#262932]">
-        <div class="flex items-center justify-between">
-          <div class="text-sm font-semibold text-[var(--text-primary)]">Creator Access</div>
-          <button id="creatorModalCancelBtn" type="button" aria-label="Close" class="w-7 h-7 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] hover:text-white text-xs flex items-center justify-center cursor-pointer">✕</button>
-        </div>
-        <input id="creatorModalInput" type="password" placeholder="Enter access code..." class="oled-input w-full px-3 py-2.5 text-xs" />
-        <div id="creatorModalErr" class="hidden text-[11px] text-[#F87171]"></div>
-        <button id="creatorModalUnlockBtn" type="button" class="oled-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold cursor-pointer">Unlock</button>
-      </div>
-    </div>
-
     <!-- 3D Pop-Out Voice Stage with Gold-Cyan Ring, Shimmer & Live Butterflies -->
     <div id="hinataStage3D" class="stage-hidden absolute inset-0 z-40 flex flex-col justify-between px-3 pt-2 pb-3 backdrop-blur-md">
       <div id="hinataCard3D" class="relative w-full h-[70dvh] bg-transparent flex flex-col">
@@ -1440,6 +1366,10 @@
         </div>
         <div class="relative flex-1 w-full flex flex-col items-center justify-center overflow-hidden">
           <div class="relative w-60 h-60 flex items-center justify-center">
+            <span class="liquid-orb-sheen"></span>
+            <span class="liquid-ripple-ring"></span>
+            <span class="liquid-ripple-ring r2"></span>
+            <span class="liquid-ripple-ring r3"></span>
             <span class="hinata-halo-ring-soft"></span>
             <span class="hinata-halo-ring" style="inset:-5px;"></span>
             <div id="stagePortraitSlot" data-3d-slot="stage" class="relative w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-gold-shimmer hinata-lip-reactive">
@@ -1612,7 +1542,6 @@
     const SUBPAGE_TITLES = {
       api: 'API Key & AI Engine',
       memory: 'Memory & Moments',
-      exam: 'Exam Coach 2027',
       vault: 'Clipboard Vault',
       backup: 'Backup & Restore',
       autoaudit: 'Auto-Audit Log',
@@ -1620,15 +1549,8 @@
       voice: 'Voice & 3D Avatar',
       permissions: 'Permissions & Accessibility',
       theme: 'Theme',
-      privacy: 'Privacy & Access',
-      finance: 'Daily Finance Brief'
+      privacy: 'Privacy & Access'
     };
-
-    const settingsFinanceSummary = document.getElementById('settingsFinanceSummary');
-    const financeBriefSwitch = document.getElementById('financeBriefSwitch');
-    const financeBriefTimeInput = document.getElementById('financeBriefTimeInput');
-    const previewFinanceBriefBtn = document.getElementById('previewFinanceBriefBtn');
-    const financeBriefStatus = document.getElementById('financeBriefStatus');
 
     function formatTimeLabel12h(h, m) {
       const hr = Number(h) || 0;
@@ -1637,77 +1559,6 @@
       const h12 = (hr % 12) || 12;
       return `${h12}:${String(mn).padStart(2, '0')} ${ampm}`;
     }
-
-    function refreshFinanceSettingsUI() {
-      try {
-        let cfg = { enabled: true, hour: 8, minute: 30, cachedCount: 0 };
-        if (window.AndroidBridge && typeof window.AndroidBridge.getFinanceBriefConfig === 'function') {
-          cfg = JSON.parse(window.AndroidBridge.getFinanceBriefConfig() || '{}');
-        } else {
-          const raw = localStorage.getItem('hinata_finance_cfg_v1');
-          if (raw) cfg = Object.assign(cfg, JSON.parse(raw));
-        }
-        const on = cfg.enabled !== false;
-        const hh = typeof cfg.hour === 'number' ? cfg.hour : 8;
-        const mm = typeof cfg.minute === 'number' ? cfg.minute : 30;
-        if (financeBriefSwitch) {
-          financeBriefSwitch.classList.toggle('on', on);
-          financeBriefSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
-        }
-        if (financeBriefTimeInput) {
-          financeBriefTimeInput.value = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-        }
-        if (settingsFinanceSummary) {
-          settingsFinanceSummary.textContent = on ? formatTimeLabel12h(hh, mm) : 'OFF';
-        }
-      } catch (e) {}
-    }
-
-    function saveFinanceSettingsFromUI() {
-      try {
-        const on = financeBriefSwitch ? financeBriefSwitch.classList.contains('on') : true;
-        const parts = String(financeBriefTimeInput ? financeBriefTimeInput.value : '08:30').split(':');
-        const hh = Math.max(0, Math.min(23, parseInt(parts[0], 10) || 8));
-        const mm = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 30));
-        localStorage.setItem('hinata_finance_cfg_v1', JSON.stringify({ enabled: on, hour: hh, minute: mm }));
-        if (window.AndroidBridge && typeof window.AndroidBridge.setFinanceBriefConfig === 'function') {
-          window.AndroidBridge.setFinanceBriefConfig(on, hh, mm);
-        }
-        if (financeBriefStatus) {
-          financeBriefStatus.textContent = on
-            ? `Daily Finance Brief set for ${formatTimeLabel12h(hh, mm)} IST.`
-            : 'Daily morning finance notifications paused.';
-          financeBriefStatus.classList.remove('hidden');
-        }
-        try { refreshFinanceSettingsUI(); } catch (e) {}
-      } catch (e) {}
-    }
-
-    if (financeBriefSwitch) {
-      financeBriefSwitch.addEventListener('click', () => {
-        financeBriefSwitch.classList.toggle('on');
-        saveFinanceSettingsFromUI();
-      });
-    }
-    if (financeBriefTimeInput) {
-      financeBriefTimeInput.addEventListener('change', saveFinanceSettingsFromUI);
-    }
-    if (previewFinanceBriefBtn) {
-      previewFinanceBriefBtn.addEventListener('click', () => {
-        if (window.AndroidBridge && typeof window.AndroidBridge.fetchFinanceNewsBriefNow === 'function') {
-          if (financeBriefStatus) {
-            financeBriefStatus.textContent = 'Fetching live India & Global finance brief...';
-            financeBriefStatus.classList.remove('hidden');
-          }
-          window.AndroidBridge.fetchFinanceNewsBriefNow();
-          closeSettingsOverlay();
-          return;
-        }
-        closeSettingsOverlay();
-        askHinata('Aaj ki finance news batao');
-      });
-    }
-    try { refreshFinanceSettingsUI(); } catch (e) {}
 
     function openSettingsSubpage(subId) {
       if (!subId || !SUBPAGE_TITLES[subId]) return;
@@ -1724,19 +1575,13 @@
       if (settingsScrollArea) settingsScrollArea.scrollTop = 0;
       if (subId === 'bubble' && typeof refreshBubbleStatus === 'function') refreshBubbleStatus();
       if (subId === 'memory' && typeof refreshMemoryPage === 'function') refreshMemoryPage();
-      if (subId === 'finance' && typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI();
-      if (subId === 'exam' && typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
       if (subId === 'vault' && typeof refreshClipboardVaultUI === 'function') refreshClipboardVaultUI();
       if (subId === 'autoaudit' && typeof refreshAutoAuditUI === 'function') refreshAutoAuditUI();
       if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
 
     function closeSettingsSubpage() {
-      const wasExam = activeSettingsSubpage === 'exam';
       activeSettingsSubpage = null;
-      if (wasExam && typeof dismissExamQuizCard === 'function') {
-        dismissExamQuizCard(true);
-      }
       Object.keys(SUBPAGE_TITLES).forEach((k) => {
         const el = document.getElementById('subpage-' + k);
         if (el) {
@@ -1759,11 +1604,9 @@
       try {
         if (settingsApiStatus) settingsApiStatus.textContent = savedApiKey ? 'Connected' : 'Setup';
         if (settingsVoiceSummary) settingsVoiceSummary.textContent = voiceMode === 'device' ? 'Device Voice' : 'Aoede Studio';
-        if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'Creator' : 'Optional';
+        if (settingsPrivacySummary) settingsPrivacySummary.textContent = ownerUnlocked ? 'Private' : 'Optional';
       } catch (e) {}
       if (!__uiDomReady) return;
-      try { if (typeof refreshFinanceSettingsUI === 'function') refreshFinanceSettingsUI(); } catch (e) {}
-      try { if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI(); } catch (e) {}
       try { if (typeof refreshCompanionAndVaultSummaries === 'function') refreshCompanionAndVaultSummaries(); } catch (e) {}
       try { if (typeof refreshAutoAuditUI === 'function') refreshAutoAuditUI(); } catch (e) {}
       try {
@@ -1916,7 +1759,36 @@
       showVoiceTestNotice(msg);
     });
 
+    const liquidBarLens = document.getElementById('liquidBarLens');
+    const floatingBottomDock = document.getElementById('floatingBottomDock');
+    let currentLiquidTab = 'Hinata';
+
+    function syncFloatingDockPadding() {
+      try {
+        if (!floatingBottomDock) return;
+        const h = floatingBottomDock.offsetHeight || 76;
+        if (chatFeed) chatFeed.style.paddingBottom = `${h + 18}px`;
+        if (tabBusiness) tabBusiness.style.paddingBottom = `${h + 18}px`;
+      } catch (e) {}
+    }
+
+    function updateLiquidBarLens(targetTab, animateStretch = true) {
+      if (!liquidBarLens) return;
+      const idx = targetTab === 'Business' ? 1 : 0;
+      const xPct = idx * 100;
+      if (animateStretch) {
+        liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1.08) scaleY(0.94)`;
+        clearTimeout(liquidBarLens.__settleTimer);
+        liquidBarLens.__settleTimer = setTimeout(() => {
+          liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0) scaleX(1) scaleY(1)`;
+        }, 170);
+      } else {
+        liquidBarLens.style.transform = `translate3d(${xPct}%, 0, 0)`;
+      }
+    }
+
     function openTab(target) {
+      currentLiquidTab = target === 'Business' ? 'Business' : 'Hinata';
       const inSettings = target === 'Settings';
       tabHinata.classList.toggle('hidden', target !== 'Hinata');
       chatForm.classList.toggle('hidden', target !== 'Hinata');
@@ -1927,319 +1799,17 @@
       settingsIconBtn.classList.toggle('is-active', inSettings);
       navBtns.forEach((b) => {
         const active = b.getAttribute('data-tab') === target;
-        b.classList.toggle('text-[var(--accent-soft)]', active);
+        b.classList.toggle('text-[#FFFFFF]', active);
         b.classList.toggle('font-semibold', active);
         b.classList.toggle('text-[var(--text-secondary)]', !active);
         b.classList.toggle('font-medium', !active);
       });
+      updateLiquidBarLens(currentLiquidTab, true);
+      syncFloatingDockPadding();
       if (typeof Hinata3DAnimator !== 'undefined') Hinata3DAnimator.refreshMount();
       if (typeof HinataButterflyCanvas !== 'undefined') HinataButterflyCanvas.refresh();
-      if (!inSettings && typeof dismissExamQuizCard === 'function') dismissExamQuizCard(true);
       if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
     }
-
-    const examSubjectInput = document.getElementById('examSubjectInput');
-    const examAddSubjectBtn = document.getElementById('examAddSubjectBtn');
-    const examSubjectsList = document.getElementById('examSubjectsList');
-    const examCoachOverallBadge = document.getElementById('examCoachOverallBadge');
-    const settingsExamSummary = document.getElementById('settingsExamSummary');
-    const examCoachStatusBanner = document.getElementById('examCoachStatusBanner');
-    const examActiveQuizCard = document.getElementById('examActiveQuizCard');
-    const examQuizSubjTag = document.getElementById('examQuizSubjTag');
-    const examQuizTriesBadge = document.getElementById('examQuizTriesBadge');
-    const examQuizQuestionText = document.getElementById('examQuizQuestionText');
-    const examQuizAnswerText = document.getElementById('examQuizAnswerText');
-    const examQuizSolutionDetails = document.getElementById('examQuizSolutionDetails');
-    const examQuizStopTtsBtn = document.getElementById('examQuizStopTtsBtn');
-    const examQuizCloseBtn = document.getElementById('examQuizCloseBtn');
-    const examMasteredBtn = document.getElementById('examMasteredBtn');
-    const examReviseAgainBtn = document.getElementById('examReviseAgainBtn');
-
-    let examQuizActionLockedUntil = 0;
-    let examQuizDismissed = true;
-    let examCoachTtsToken = 0;
-
-    function showExamToast(msg, isOk = true) {
-      setExamStatusBanner(msg, isOk);
-      if (!msg) return;
-      try {
-        let toast = document.getElementById('lucyExamToast');
-        if (!toast) {
-          toast = document.createElement('div');
-          toast.id = 'lucyExamToast';
-          toast.className = 'fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[#181B22] border border-[#00E5FF]/45 text-xs font-medium shadow-lg pointer-events-none transition-opacity duration-200';
-          document.body.appendChild(toast);
-        }
-        toast.textContent = msg;
-        toast.style.color = isOk ? '#6EE7B7' : '#FCA5A5';
-        toast.style.opacity = '1';
-        clearTimeout(toast.__hideTmr);
-        toast.__hideTmr = setTimeout(() => { toast.style.opacity = '0'; }, 2800);
-      } catch (e) {}
-    }
-
-    function setExamStatusBanner(msg, isOk = true) {
-      if (!examCoachStatusBanner) return;
-      if (!msg) { examCoachStatusBanner.classList.add('hidden'); return; }
-      examCoachStatusBanner.textContent = msg;
-      examCoachStatusBanner.style.color = isOk ? '#6EE7B7' : '#FCA5A5';
-      examCoachStatusBanner.classList.remove('hidden');
-    }
-
-    function stopExamCoachTts() {
-      examCoachTtsToken++;
-      if (typeof stopInAppSpeechOnly === 'function') stopInAppSpeechOnly();
-      else {
-        try { window.AndroidBridge?.stopSpeaking?.(); } catch (e) {}
-        try { window.speechSynthesis?.cancel?.(); } catch (e) {}
-      }
-    }
-
-    function speakExamCoachSafe(text) {
-      const clean = String(text || '').trim();
-      if (!clean) return;
-      stopExamCoachTts();
-      const myToken = ++examCoachTtsToken;
-      if (examQuizDismissed) return;
-      if (tabSettings && tabSettings.classList.contains('hidden')) return;
-      if (activeSettingsSubpage !== 'exam') return;
-      setTimeout(() => {
-        if (myToken !== examCoachTtsToken || examQuizDismissed) return;
-        if (tabSettings && tabSettings.classList.contains('hidden')) return;
-        if (activeSettingsSubpage !== 'exam') return;
-        if (typeof speak === 'function') speak(clean);
-      }, 45);
-    }
-
-    function dismissExamQuizCard(clearDb = true) {
-      examQuizDismissed = true;
-      stopExamCoachTts();
-      if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
-      if (examQuizSolutionDetails) examQuizSolutionDetails.open = false;
-      if (clearDb && window.AndroidBridge && typeof window.AndroidBridge.examCoachClearActiveQuestion === 'function') {
-        try { window.AndroidBridge.examCoachClearActiveQuestion(); } catch (e) {}
-      }
-    }
-
-    function renderActiveExamQuestion(qObj) {
-      if (!examActiveQuizCard) return;
-      if (examQuizDismissed || !qObj || !qObj.question) {
-        examActiveQuizCard.classList.add('hidden');
-        return;
-      }
-      examActiveQuizCard.classList.remove('hidden');
-      if (examQuizSubjTag) examQuizSubjTag.textContent = qObj.subjectName || 'Revision';
-      if (examQuizTriesBadge) examQuizTriesBadge.textContent = `Rev #${qObj.reviewCount || 1}`;
-      if (examQuizQuestionText) examQuizQuestionText.textContent = qObj.question;
-      if (examQuizAnswerText) examQuizAnswerText.textContent = qObj.answer || 'Step-by-step revision.';
-      if (examQuizSolutionDetails) examQuizSolutionDetails.open = false;
-    }
-
-    function refreshExamCoachUI() {
-      if (!window.AndroidBridge || typeof window.AndroidBridge.examCoachGetDashboard !== 'function') {
-        if (settingsExamSummary) settingsExamSummary.textContent = 'APK Only';
-        return;
-      }
-      try {
-        const dash = JSON.parse(window.AndroidBridge.examCoachGetDashboard() || '{}');
-        const tot = dash.totalCount || 0;
-        const mast = dash.masteredCount || 0;
-        if (settingsExamSummary) settingsExamSummary.textContent = `${mast}/${tot}`;
-        if (examCoachOverallBadge) examCoachOverallBadge.textContent = `${mast}/${tot} Mastered`;
-        renderActiveExamQuestion(examQuizDismissed ? null : (dash.activeQuestion || null));
-        if (!examSubjectsList) return;
-        const subs = Array.isArray(dash.subjects) ? dash.subjects : [];
-        if (!subs.length) {
-          examSubjectsList.innerHTML = '<div class="oled-card p-4 text-xs text-[var(--text-secondary)] text-center">Abhi koi subject add nahi hua hai. Upar Subject name daalkar PDF import karein!</div>';
-          return;
-        }
-        examSubjectsList.innerHTML = subs.map((s) => {
-          const pct = s.totalCount > 0 ? Math.round((s.masteredCount * 100) / s.totalCount) : 0;
-          const timeVal = (s.scheduleHour >= 0) ? `${String(s.scheduleHour).padStart(2, '0')}:${String(s.scheduleMinute || 0).padStart(2, '0')}` : '18:00';
-          const safeName = escapeHtml(s.name);
-          const attrName = safeName.replace(/"/g, '&quot;');
-          return `<div class="oled-card p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-[14px] font-semibold truncate">${safeName}</div>
-                <div class="text-[11px] text-[var(--text-secondary)]">${s.masteredCount}/${s.totalCount} mastered (${pct}%) • ${s.pendingCount + s.learningCount} left</div>
-              </div>
-              <button type="button" data-exam-del="${s.id}" class="text-xs text-[#9AA0A6] hover:text-[#FCA5A5] px-2 py-1 rounded-lg cursor-pointer" title="Delete subject">✕</button>
-            </div>
-            <div class="w-full h-1.5 rounded-full bg-[#0B0C0E] overflow-hidden">
-              <div class="h-full bg-[#00E5FF] transition-all" style="width:${pct}%"></div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 pt-0.5">
-              <button type="button" data-exam-pdf="${attrName}" class="oled-btn-muted px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Import PDF</button>
-              <button type="button" data-exam-quiz="${attrName}" class="oled-btn-primary px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer">Quiz Me</button>
-              <div class="ml-auto flex items-center gap-1.5">
-                <input type="time" value="${timeVal}" data-exam-time="${attrName}" class="oled-input px-2 py-1 text-[11px]" />
-                <button type="button" data-exam-sched="${attrName}" data-sched-on="${s.scheduleEnabled ? '1' : '0'}" class="px-2.5 py-1.5 rounded-xl text-[10px] font-semibold cursor-pointer ${s.scheduleEnabled ? 'bg-[#34A853] text-white' : 'bg-[#1C1F26] text-[var(--text-secondary)]'}">${s.scheduleEnabled ? 'Daily ON' : 'Set Daily'}</button>
-              </div>
-            </div>
-          </div>`;
-        }).join('');
-        examSubjectsList.querySelectorAll('[data-exam-del]').forEach((b) => {
-          b.addEventListener('click', () => {
-            dismissExamQuizCard(true);
-            window.AndroidBridge.examCoachDeleteSubject(Number(b.getAttribute('data-exam-del')));
-            refreshExamCoachUI();
-          });
-        });
-        examSubjectsList.querySelectorAll('[data-exam-pdf]').forEach((b) => {
-          b.addEventListener('click', () => {
-            window.AndroidBridge.examCoachPickPdfForSubject(b.getAttribute('data-exam-pdf') || 'General');
-          });
-        });
-        examSubjectsList.querySelectorAll('[data-exam-quiz]').forEach((b) => {
-          b.addEventListener('click', () => {
-            const now = Date.now();
-            if (now < examQuizActionLockedUntil) return;
-            examQuizActionLockedUntil = now + 600;
-            const subj = b.getAttribute('data-exam-quiz') || '';
-            stopExamCoachTts();
-            const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subj) || '{}');
-            if (!res.ok) {
-              setExamStatusBanner(res.message || 'Pehle is subject ka PDF import karein.', false);
-            } else {
-              examQuizDismissed = false;
-              setExamStatusBanner('');
-              renderActiveExamQuestion(res);
-              refreshExamCoachUI();
-              const speakTxt = `${res.subjectName} question: ${res.question}. Answer hint: ${String(res.answer || '').slice(0, 180)}.`;
-              speakExamCoachSafe(speakTxt);
-            }
-          });
-        });
-        examSubjectsList.querySelectorAll('[data-exam-time]').forEach((inp) => {
-          inp.addEventListener('change', () => {
-            const subj = inp.getAttribute('data-exam-time') || '';
-            const parts = String(inp.value || '18:00').split(':');
-            const hr = parseInt(parts[0], 10);
-            const mn = parseInt(parts[1], 10);
-            const safeH = Number.isFinite(hr) ? hr : 18;
-            const safeM = Number.isFinite(mn) ? mn : 0;
-            const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subj, safeH, safeM, true) || '{}');
-            const fallbackMsg = `${subj} daily set to ${formatTimeLabel12h(safeH, safeM)}`;
-            showExamToast(out.message || fallbackMsg, out.ok !== false);
-            refreshExamCoachUI();
-          });
-        });
-        examSubjectsList.querySelectorAll('[data-exam-sched]').forEach((b) => {
-          b.addEventListener('click', () => {
-            const subj = b.getAttribute('data-exam-sched') || '';
-            const card = b.closest('.oled-card');
-            const timeInp = card ? card.querySelector('[data-exam-time]') : null;
-            const parts = String((timeInp && timeInp.value) || '18:00').split(':');
-            const hr = parseInt(parts[0], 10);
-            const mn = parseInt(parts[1], 10);
-            const safeH = Number.isFinite(hr) ? hr : 18;
-            const safeM = Number.isFinite(mn) ? mn : 0;
-            const currentlyOn = b.getAttribute('data-sched-on') === '1';
-            const nextOn = !currentlyOn;
-            const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subj, safeH, safeM, nextOn) || '{}');
-            const msg = out.message || (nextOn ? `${subj} daily set to ${formatTimeLabel12h(safeH, safeM)}` : `${subj} daily schedule off.`);
-            showExamToast(msg, !!out.ok);
-            refreshExamCoachUI();
-          });
-        });
-      } catch (e) {}
-    }
-
-    if (examQuizStopTtsBtn) {
-      examQuizStopTtsBtn.addEventListener('click', () => {
-        stopExamCoachTts();
-        examQuizStopTtsBtn.textContent = 'Muted ✓';
-        clearTimeout(examQuizStopTtsBtn.__lblTmr);
-        examQuizStopTtsBtn.__lblTmr = setTimeout(() => {
-          examQuizStopTtsBtn.textContent = 'Stop / Mute';
-        }, 1600);
-      });
-    }
-    if (examQuizCloseBtn) {
-      examQuizCloseBtn.addEventListener('click', () => dismissExamQuizCard(true));
-    }
-
-    if (examAddSubjectBtn && examSubjectInput) {
-      examAddSubjectBtn.addEventListener('click', () => {
-        const name = examSubjectInput.value.trim();
-        if (!name || !window.AndroidBridge?.examCoachCreateSubject) return;
-        const out = JSON.parse(window.AndroidBridge.examCoachCreateSubject(name) || '{}');
-        if (out.ok) {
-          examSubjectInput.value = '';
-          setExamStatusBanner(`${out.subjectName} subject ready — ab Import PDF dabayein!`, true);
-          refreshExamCoachUI();
-        }
-      });
-    }
-    if (examMasteredBtn) {
-      examMasteredBtn.addEventListener('click', () => {
-        const now = Date.now();
-        if (now < examQuizActionLockedUntil) return;
-        examQuizActionLockedUntil = now + 600;
-        if (!window.AndroidBridge?.examCoachConfirmMastered) return;
-        stopExamCoachTts();
-        const res = JSON.parse(window.AndroidBridge.examCoachConfirmMastered() || '{}');
-        if (res.ok) {
-          showExamToast(`Shabash! ${res.subjectName}: ${res.masteredCount}/${res.totalCount} mastered!`, true);
-          if (!res.hasNext) {
-            examQuizDismissed = true;
-            if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
-          } else {
-            examQuizDismissed = true;
-            if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
-          }
-          refreshExamCoachUI();
-          if (typeof speak === 'function') speak('Shabash! Question 100% mastered mark ho gaya!');
-        }
-      });
-    }
-    if (examReviseAgainBtn) {
-      examReviseAgainBtn.addEventListener('click', () => {
-        const now = Date.now();
-        if (now < examQuizActionLockedUntil) return;
-        examQuizActionLockedUntil = now + 600;
-        if (!window.AndroidBridge?.examCoachAskNextQuestion) return;
-        stopExamCoachTts();
-        examQuizDismissed = false;
-        const curSubj = (examQuizSubjTag && examQuizSubjTag.textContent) || '';
-        const subjArg = curSubj === 'Revision' ? '' : curSubj;
-        const res = typeof window.AndroidBridge.examCoachAdvanceNextQuestion === 'function'
-          ? JSON.parse(window.AndroidBridge.examCoachAdvanceNextQuestion(subjArg) || '{}')
-          : JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjArg) || '{}');
-        if (res.ok) {
-          renderActiveExamQuestion(res);
-          refreshExamCoachUI();
-          speakExamCoachSafe(`${res.subjectName}: ${res.question}`);
-        } else if (res.message) {
-          setExamStatusBanner(res.message, false);
-        }
-      });
-    }
-    window.onExamCoachImportStatus = function(ok, msg) {
-      setExamStatusBanner(msg, !!ok);
-    };
-    window.onExamCoachUpdated = function() {
-      refreshExamCoachUI();
-    };
-    window.onHinataOpenExamCoach = function(subjName) {
-      if (typeof closeDrawer === 'function') closeDrawer();
-      openTab('Settings');
-      openSettingsSubpage('exam');
-      if (subjName && subjName !== '__OPEN__' && window.AndroidBridge?.examCoachAskNextQuestion) {
-        const res = JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
-        if (res.ok) {
-          examQuizDismissed = false;
-          renderActiveExamQuestion(res);
-          refreshExamCoachUI();
-          speakExamCoachSafe(`${res.subjectName} revision time! Question: ${res.question}`);
-          return;
-        }
-      }
-      examQuizDismissed = true;
-      if (examActiveQuizCard) examActiveQuizCard.classList.add('hidden');
-      refreshExamCoachUI();
-    };
 
     const companionModeSwitch = document.getElementById('companionModeSwitch');
     const companionModeSubtitle = document.getElementById('companionModeSubtitle');
@@ -2303,8 +1873,9 @@
       if (companionModeSubtitle) {
         companionModeSubtitle.textContent = warmCompanionMode
           ? 'Girlfriend Mode ON — real, warm & natural Hinglish'
-          : 'Jarvis Pro ON — crisp executive assistant';
+          : 'Online Pro ON — crisp executive assistant';
       }
+      if (typeof updateModeLabel === 'function') updateModeLabel();
     }
     try { setWarmCompanionUi(warmCompanionMode); } catch (e) {}
 
@@ -2393,8 +1964,8 @@
       safImportBackupBtn.addEventListener('click', () => {
         if (window.AndroidBridge?.importBackupViaSaf) {
           window.AndroidBridge.importBackupViaSaf();
-        } else if (importMemoriesFile) {
-          importMemoriesFile.click();
+        } else {
+          showSafBackupMsg('Backup import sirf Android APK me chalta hai.', false);
         }
       });
     }
@@ -2404,10 +1975,9 @@
         if (res.ok) {
           const msg = mode === 'export'
             ? (res.message || 'Lucy_Backup.json saved!')
-            : `Restored: ${res.memoriesImported || 0} memories, ${res.subjectsRestored || 0} subjects, ${res.questionsRestored || 0} Q&As!`;
+            : `Restored: ${res.memoriesImported || 0} memories!`;
           showSafBackupMsg(msg, true);
           if (typeof renderMemoryUI === 'function') renderMemoryUI();
-          if (typeof refreshExamCoachUI === 'function') refreshExamCoachUI();
           if (typeof refreshSettingsSummaries === 'function') refreshSettingsSummaries();
         } else {
           showSafBackupMsg(res.error || 'Backup operation failed.', false);
@@ -2703,10 +2273,6 @@
         else liveCallModal.classList.add('hidden');
         return true;
       }
-      if (creatorUnlockModal && !creatorUnlockModal.classList.contains('hidden')) {
-        closeCreatorUnlockModal();
-        return true;
-      }
       if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) {
         closeHinataStage3D();
         return true;
@@ -2714,11 +2280,6 @@
       if (deleteConfirmModal && !deleteConfirmModal.classList.contains('hidden')) {
         pendingDeleteSessId = null;
         deleteConfirmModal.classList.add('hidden');
-        return true;
-      }
-      if (examActiveQuizCard && !examActiveQuizCard.classList.contains('hidden')) {
-        if (typeof dismissExamQuizCard === 'function') dismissExamQuizCard(true);
-        else examActiveQuizCard.classList.add('hidden');
         return true;
       }
       if (typeof drawerOpen !== 'undefined' && drawerOpen && typeof closeDrawer === 'function') {
@@ -2753,20 +2314,22 @@
       if (ownerPinInput) ownerPinInput.classList.toggle('hidden', ownerUnlocked);
       if (ownerUnlockBtn) ownerUnlockBtn.classList.toggle('hidden', ownerUnlocked);
       if (ownerBadge) {
-        ownerBadge.textContent = ownerUnlocked ? 'Creator Mode' : 'Normal Mode';
+        ownerBadge.textContent = ownerUnlocked ? 'Unlocked' : 'Normal Mode';
         ownerBadge.className = ownerUnlocked
           ? 'px-2 py-0.5 rounded-full bg-[#34A853]/20 text-[#6EE7B7] text-[10px] font-semibold'
           : 'px-2 py-0.5 rounded-full bg-[#1C1F26] text-[var(--text-secondary)] text-[10px] font-semibold';
       }
       updateModeLabel();
+      updateLiquidBarLens(currentLiquidTab, false);
+      syncFloatingDockPadding();
       refreshSettingsSummaries();
       if (typeof refreshMemoryPage === 'function') refreshMemoryPage();
     }
 
     function updateModeLabel() {
       modeSubtitle.textContent = savedApiKey
-        ? (ownerUnlocked ? 'Creator Mode • Live' : (deepBrainMode ? 'Deep Brain • 3.5 Flash' : 'Fast Mode'))
-        : (ownerUnlocked ? 'Creator Mode • Offline' : 'Personal Assistant');
+        ? (warmCompanionMode ? 'Girlfriend Mode • Live' : (deepBrainMode ? 'Deep Brain • 3.5 Flash' : 'Online • Live'))
+        : (warmCompanionMode ? 'Girlfriend Mode • Offline' : 'Personal Assistant');
     }
 
     function unlockCreatorWithCode(rawCode) {
@@ -2803,11 +2366,6 @@
       } catch (e) {}
       updateMoodButtons();
       applyOwnerUI();
-      try {
-        if (antiTheftSecretInput) antiTheftSecretInput.value = '';
-        if (antiTheftSmtpPassInput) antiTheftSmtpPassInput.value = '';
-        if (antiTheftTgTokenInput) antiTheftTgTokenInput.value = '';
-      } catch (e) {}
       if (!tabBusiness.classList.contains('hidden')) {
         navBtns[0].click();
       }
@@ -2818,7 +2376,7 @@
         if (unlockCreatorWithCode(ownerPinInput ? ownerPinInput.value : '')) {
           if (ownerPinInput) ownerPinInput.value = '';
           openTab('Hinata');
-          addBubble('Hinata', 'Creator Mode unlock ho gaya hai. Unlimited memory aur Vibe Sync active hain!');
+          addBubble('Hinata', 'Private Access unlock ho gaya hai. Unlimited memory active hai!');
         } else if (ownerBadge) {
           ownerBadge.textContent = 'Invalid Code';
         }
@@ -2828,70 +2386,6 @@
     if (ownerLockBtn) {
       ownerLockBtn.addEventListener('click', lockCreatorAccess);
     }
-
-    const creatorUnlockModal = document.getElementById('creatorUnlockModal');
-    const creatorModalInput = document.getElementById('creatorModalInput');
-    const creatorModalUnlockBtn = document.getElementById('creatorModalUnlockBtn');
-    const creatorModalCancelBtn = document.getElementById('creatorModalCancelBtn');
-    const creatorModalErr = document.getElementById('creatorModalErr');
-
-    function openCreatorUnlockModal() {
-      if (!creatorUnlockModal) return;
-      if (creatorModalErr) { creatorModalErr.textContent = ''; creatorModalErr.classList.add('hidden'); }
-      if (creatorModalInput) creatorModalInput.value = '';
-      creatorUnlockModal.classList.remove('hidden');
-      setTimeout(() => { if (creatorModalInput) creatorModalInput.focus(); }, 60);
-    }
-    function closeCreatorUnlockModal() {
-      if (creatorUnlockModal) creatorUnlockModal.classList.add('hidden');
-    }
-    if (creatorModalCancelBtn) creatorModalCancelBtn.addEventListener('click', closeCreatorUnlockModal);
-    if (creatorUnlockModal) {
-      creatorUnlockModal.addEventListener('click', (e) => {
-        if (e.target === creatorUnlockModal) closeCreatorUnlockModal();
-      });
-    }
-    if (creatorModalUnlockBtn) {
-      const submitModalUnlock = () => {
-        if (unlockCreatorWithCode(creatorModalInput ? creatorModalInput.value : '')) {
-          closeCreatorUnlockModal();
-          if (typeof closeDrawer === 'function') closeDrawer();
-          openTab('Settings');
-          openSettingsSubpage('memory');
-        } else if (creatorModalErr) {
-          creatorModalErr.textContent = 'Invalid access code.';
-          creatorModalErr.classList.remove('hidden');
-        }
-      };
-      creatorModalUnlockBtn.addEventListener('click', submitModalUnlock);
-      if (creatorModalInput) {
-        creatorModalInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') submitModalUnlock();
-        });
-      }
-    }
-
-    [document.getElementById('drawerHinataTitle'), document.getElementById('settingsHeaderTitle')].forEach((tapTarget) => {
-      if (!tapTarget) return;
-      let tapCount = 0;
-      let tapWindowTimer = null;
-      tapTarget.addEventListener('click', () => {
-        tapCount++;
-        if (tapWindowTimer) clearTimeout(tapWindowTimer);
-        tapWindowTimer = setTimeout(() => { tapCount = 0; }, 2200);
-        if (tapCount >= 5) {
-          tapCount = 0;
-          clearTimeout(tapWindowTimer);
-          if (ownerUnlocked) {
-            if (typeof closeDrawer === 'function') closeDrawer();
-            openTab('Settings');
-            openSettingsSubpage('memory');
-          } else {
-            openCreatorUnlockModal();
-          }
-        }
-      });
-    });
 
     try {
       savedApiKey = localStorage.getItem('hinata_gemini_key') || '';
@@ -3244,10 +2738,52 @@
 
     try { applyTheme(localStorage.getItem(THEME_KEY) || 'oled'); } catch (e) { applyTheme('oled'); }
 
-    // Tab Switching
+    // Tab Switching + Liquid Bar Finger-Slide Gesture
     navBtns.forEach((btn) => {
       btn.addEventListener('click', () => openTab(btn.getAttribute('data-tab')));
     });
+    if (bottomNav && liquidBarLens) {
+      let lbStartX = 0, lbDragging = false, lbDragMoved = false;
+      bottomNav.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        e.stopPropagation();
+        lbStartX = e.touches[0].clientX;
+        lbDragging = true;
+        lbDragMoved = false;
+      }, { passive: true });
+      bottomNav.addEventListener('touchmove', (e) => {
+        if (!lbDragging || e.touches.length !== 1) return;
+        const x = e.touches[0].clientX;
+        if (Math.abs(x - lbStartX) > 6) {
+          lbDragMoved = true;
+          liquidBarLens.classList.add('is-dragging');
+        }
+        if (!lbDragMoved) return;
+        const rect = bottomNav.getBoundingClientRect();
+        const halfW = Math.max(40, (rect.width - 8) / 2);
+        const rel = Math.max(0, Math.min(halfW, x - rect.left - halfW * 0.5));
+        liquidBarLens.style.transform = `translate3d(${rel.toFixed(1)}px, 0, 0) scaleX(1.07) scaleY(0.94)`;
+      }, { passive: true });
+      const endLbDrag = (e) => {
+        if (!lbDragging) return;
+        lbDragging = false;
+        liquidBarLens.classList.remove('is-dragging');
+        if (!lbDragMoved) return;
+        const touch = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null;
+        const rect = bottomNav.getBoundingClientRect();
+        const endX = touch ? touch.clientX : lbStartX;
+        const target = (endX - rect.left) >= (rect.width / 2) ? 'Business' : 'Hinata';
+        openTab(target);
+      };
+      bottomNav.addEventListener('touchend', endLbDrag, { passive: true });
+      bottomNav.addEventListener('touchcancel', endLbDrag, { passive: true });
+    }
+    try {
+      if (floatingBottomDock && typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => syncFloatingDockPadding()).observe(floatingBottomDock);
+      }
+      syncFloatingDockPadding();
+    } catch (e) {}
 
     function cleanForSpeech(raw) {
       return String(raw || '')
@@ -4495,6 +4031,10 @@
       removeTypingBubble();
       setAvatarState('idle');
       voiceStatus.textContent = 'Tap Orb or ask Lucy';
+      const liquidInputPill = document.getElementById('liquidInputPill');
+      if (liquidInputPill) {
+        liquidInputPill.classList.toggle('is-wave-active', state === 'speaking' || state === 'listening');
+      }
       syncSendStopButton();
       if (!silent && wasGenerating) {
         addBubble('Lucy', '<span class="text-xs text-[#9AA0A6]">Stopped.</span>');
@@ -4559,6 +4099,10 @@
         if (stageStateLabel) stageStateLabel.textContent = 'Lucy Live';
         Hinata3DAnimator.setMoodState('idle');
         showHinataPose('idle');
+      }
+      const liquidInputPill = document.getElementById('liquidInputPill');
+      if (liquidInputPill) {
+        liquidInputPill.classList.toggle('is-wave-active', state === 'speaking' || state === 'listening');
       }
       syncSendStopButton();
     }
@@ -5029,6 +4573,10 @@
           <div id="heroHinataBox" class="relative w-64 h-60 flex items-center justify-center mb-3">
             <canvas id="heroButterflyCanvas" class="pointer-events-none absolute inset-0 w-full h-full z-20"></canvas>
             <button id="heroHinataBtn" type="button" class="relative z-10 w-40 h-40 group focus:outline-none cursor-pointer flex items-center justify-center" aria-label="Tap Lucy to talk">
+              <span class="liquid-orb-sheen"></span>
+              <span class="liquid-ripple-ring"></span>
+              <span class="liquid-ripple-ring r2"></span>
+              <span class="liquid-ripple-ring r3"></span>
               <span class="hinata-halo-ring-soft"></span>
               <span class="hinata-halo-ring" style="inset:-4px;"></span>
               <span id="heroHinataPortraitWrap" data-3d-slot="hero" class="relative block w-full h-full rounded-full overflow-hidden p-[3px] bg-[#0B0C0E] lucy-avatar-placeholder hinata-gold-shimmer hinata-lip-reactive">
@@ -5521,7 +5069,7 @@
 
       function isTouchInsideEditableOrInputBar(target) {
         if (!target || typeof target.closest !== 'function') return false;
-        return Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], #chatForm, #chatInput'));
+        return Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], #chatForm, #chatInput, #floatingBottomDock, #bottomNav'));
       }
 
       function canStartOpen(target, clientX) {
@@ -5655,39 +5203,6 @@
     const memoryTabPrivate = document.getElementById('memoryTabPrivate');
     const momentPrivateWrap = document.getElementById('momentPrivateWrap');
     const momentPrivateChk = document.getElementById('momentPrivateChk');
-    const memoryCreatorAccessCard = document.getElementById('memoryCreatorAccessCard');
-    const creatorAccessInput = document.getElementById('creatorAccessInput');
-    const creatorAccessBtn = document.getElementById('creatorAccessBtn');
-    const creatorAccessErr = document.getElementById('creatorAccessErr');
-    const creatorProPanel = document.getElementById('creatorProPanel');
-    const creatorModelSelect = document.getElementById('creatorModelSelect');
-    const creatorInspectorStats = document.getElementById('creatorInspectorStats');
-    const exportMemoriesBtn = document.getElementById('exportMemoriesBtn');
-    const importMemoriesBtn = document.getElementById('importMemoriesBtn');
-    const importMemoriesFile = document.getElementById('importMemoriesFile');
-    const creatorBackupStatus = document.getElementById('creatorBackupStatus');
-    const antiTheftSwitch = document.getElementById('antiTheftSwitch');
-    const antiTheftLowBattSwitch = document.getElementById('antiTheftLowBattSwitch');
-    const antiTheftLocPill = document.getElementById('antiTheftLocPill');
-    const antiTheftBgPill = document.getElementById('antiTheftBgPill');
-    const antiTheftNotifPill = document.getElementById('antiTheftNotifPill');
-    const antiTheftLocBtn = document.getElementById('antiTheftLocBtn');
-    const antiTheftBgLocBtn = document.getElementById('antiTheftBgLocBtn');
-    const antiTheftNotifBtn = document.getElementById('antiTheftNotifBtn');
-    const antiTheftSecretInput = document.getElementById('antiTheftSecretInput');
-    const toggleAntiTheftSecretBtn = document.getElementById('toggleAntiTheftSecretBtn');
-    const antiTheftSecretBadge = document.getElementById('antiTheftSecretBadge');
-    const antiTheftEmailInput = document.getElementById('antiTheftEmailInput');
-    const antiTheftSmtpPassInput = document.getElementById('antiTheftSmtpPassInput');
-    const antiTheftSmtpBadge = document.getElementById('antiTheftSmtpBadge');
-    const antiTheftWebhookInput = document.getElementById('antiTheftWebhookInput');
-    const antiTheftTgTokenInput = document.getElementById('antiTheftTgTokenInput');
-    const antiTheftTgBadge = document.getElementById('antiTheftTgBadge');
-    const antiTheftTgChatInput = document.getElementById('antiTheftTgChatInput');
-    const saveAntiTheftBtn = document.getElementById('saveAntiTheftBtn');
-    const testAntiTheftBtn = document.getElementById('testAntiTheftBtn');
-    const stopAntiTheftRingBtn = document.getElementById('stopAntiTheftRingBtn');
-    const antiTheftStatusMsg = document.getElementById('antiTheftStatusMsg');
 
     let activeMemCategory = 'ALL';
     let activeMemSearch = '';
@@ -6121,7 +5636,7 @@
       }
       if (memoryTierBadge) {
         memoryTierBadge.textContent = ownerUnlocked
-          ? `Creator Mode Active • Unlimited (${count} Saved)`
+          ? `Smart Memory • Unlimited (${count} Saved)`
           : `Smart Memory Active • ${count} / ${limit}`;
         memoryTierBadge.className = ownerUnlocked
           ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#F59E0B]/20 to-[#22D3EE]/20 border border-[#22D3EE]/40 text-[11px] font-semibold text-[#67E8F9]'
@@ -6134,20 +5649,12 @@
       }
       if (memoryCreatorLockBtn) memoryCreatorLockBtn.classList.toggle('hidden', !ownerUnlocked);
       if (momentPrivateWrap) momentPrivateWrap.classList.toggle('hidden', !ownerUnlocked);
-      if (memoryCreatorAccessCard) memoryCreatorAccessCard.classList.toggle('hidden', ownerUnlocked);
-      if (creatorProPanel) creatorProPanel.classList.toggle('hidden', !ownerUnlocked);
 
       if (!ownerUnlocked && activeMemCategory === 'PRIVATE') activeMemCategory = 'ALL';
       updateFilterButtonsUI();
 
       if (ownerUnlocked) {
         updateVibeButtonsUI();
-        if (creatorModelSelect) creatorModelSelect.value = HinataMemoryClient.getModelOverride();
-        if (creatorInspectorStats) {
-          const lat = Number(res.lastLatencyMs || 0);
-          creatorInspectorStats.textContent = `Memories: ${count} • DB: ${res.dbSizeKb || 0} KB • Latency: ${lat > 0 ? lat + ' ms' : '-- ms'}`;
-        }
-        if (typeof refreshAntiTheftUI === 'function') refreshAntiTheftUI();
       }
 
       if (!momentsList) return;
@@ -6231,282 +5738,6 @@
     });
     if (memoryCreatorLockBtn) {
       memoryCreatorLockBtn.addEventListener('click', lockCreatorAccess);
-    }
-    if (creatorAccessBtn) {
-      const submitSubpageUnlock = () => {
-        if (creatorAccessErr) creatorAccessErr.classList.add('hidden');
-        if (unlockCreatorWithCode(creatorAccessInput ? creatorAccessInput.value : '')) {
-          if (creatorAccessInput) creatorAccessInput.value = '';
-          renderMemoryUI();
-        } else if (creatorAccessErr) {
-          creatorAccessErr.textContent = 'Invalid access code.';
-          creatorAccessErr.classList.remove('hidden');
-        }
-      };
-      creatorAccessBtn.addEventListener('click', submitSubpageUnlock);
-      if (creatorAccessInput) {
-        creatorAccessInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') submitSubpageUnlock();
-        });
-      }
-    }
-    document.querySelectorAll('.creator-vibe-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        HinataMemoryClient.setVibe(btn.getAttribute('data-vibe') || 'bestfriend');
-        updateVibeButtonsUI();
-      });
-    });
-    if (creatorModelSelect) {
-      creatorModelSelect.addEventListener('change', () => {
-        HinataMemoryClient.setModelOverride(creatorModelSelect.value || 'auto');
-      });
-    }
-    function showAntiTheftNotice(html, isErr = false) {
-      if (!antiTheftStatusMsg) return;
-      antiTheftStatusMsg.innerHTML = html;
-      antiTheftStatusMsg.className = isErr
-        ? 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#D94B4B]/40 text-[11px] leading-relaxed text-[#FCA5A5] break-words'
-        : 'px-3 py-2 rounded-xl bg-[#0B0C0E] border border-[#34A853]/35 text-[11px] leading-relaxed text-[#E2E8F0] break-words';
-      antiTheftStatusMsg.classList.remove('hidden');
-    }
-
-    function refreshAntiTheftUI() {
-      if (!ownerUnlocked) return;
-      let st = null;
-      try {
-        if (window.AndroidBridge && typeof window.AndroidBridge.getAntiTheftConfigJson === 'function') {
-          st = JSON.parse(window.AndroidBridge.getAntiTheftConfigJson() || '{}');
-        }
-      } catch (e) {}
-      if (!st || !st.ok) return;
-
-      if (antiTheftSwitch) antiTheftSwitch.setAttribute('aria-checked', st.enabled ? 'true' : 'false');
-      if (antiTheftLowBattSwitch) antiTheftLowBattSwitch.setAttribute('aria-checked', st.lowBatteryBeacon ? 'true' : 'false');
-
-      const pill = (el, label, ok) => {
-        if (!el) return;
-        el.textContent = `${label}: ${ok ? 'ON ✓' : 'OFF'}`;
-        el.className = ok
-          ? 'px-2 py-0.5 rounded-full bg-[#34A853]/18 text-[10px] font-medium text-[#6EE7B7]'
-          : 'px-2 py-0.5 rounded-full bg-[#FBBF24]/18 text-[10px] font-medium text-[#FCD34D]';
-      };
-      pill(antiTheftLocPill, 'Location', !!st.fineLocationPerm);
-      pill(antiTheftBgPill, 'Background', !!st.bgLocationPerm);
-      pill(antiTheftNotifPill, 'Notif', !!(st.notifAccess && st.notifConnected));
-
-      if (antiTheftSecretBadge) {
-        antiTheftSecretBadge.textContent = st.hasSecret ? `Saved (${st.secretMask}) ✓` : 'Not set';
-        antiTheftSecretBadge.className = st.hasSecret ? 'text-[10px] text-[#6EE7B7]' : 'text-[10px] text-[#9AA0A6]';
-      }
-      if (antiTheftSmtpBadge) {
-        antiTheftSmtpBadge.textContent = st.hasSmtpPass ? 'Encrypted ✓' : 'Not set';
-        antiTheftSmtpBadge.className = st.hasSmtpPass ? 'text-[10px] text-[#6EE7B7]' : 'text-[10px] text-[#9AA0A6]';
-      }
-      if (antiTheftTgBadge) {
-        antiTheftTgBadge.textContent = st.hasTgToken ? 'Saved ✓' : 'Optional';
-        antiTheftTgBadge.className = st.hasTgToken ? 'text-[9.5px] text-[#6EE7B7]' : 'text-[9.5px] text-[#9AA0A6]';
-      }
-      if (antiTheftEmailInput && document.activeElement !== antiTheftEmailInput && st.email !== undefined) {
-        antiTheftEmailInput.value = st.email || '';
-      }
-      if (antiTheftWebhookInput && document.activeElement !== antiTheftWebhookInput && st.webhookUrl !== undefined) {
-        antiTheftWebhookInput.value = st.webhookUrl || '';
-      }
-      if (antiTheftTgChatInput && document.activeElement !== antiTheftTgChatInput && st.tgChatId !== undefined) {
-        antiTheftTgChatInput.value = st.tgChatId || '';
-      }
-    }
-
-    window.onAntiTheftPermUpdated = function() {
-      if (ownerUnlocked) refreshAntiTheftUI();
-    };
-
-    const pendingAntiTheftTestCallbacks = new Map();
-    window.onAntiTheftTestResult = function(cbId, rawJson) {
-      const fn = pendingAntiTheftTestCallbacks.get(cbId);
-      if (!fn) return;
-      pendingAntiTheftTestCallbacks.delete(cbId);
-      try { fn(JSON.parse(rawJson || '{}')); } catch (e) { fn({ ok: false }); }
-    };
-
-    if (toggleAntiTheftSecretBtn && antiTheftSecretInput) {
-      toggleAntiTheftSecretBtn.addEventListener('click', () => {
-        const isPwd = antiTheftSecretInput.type === 'password';
-        antiTheftSecretInput.type = isPwd ? 'text' : 'password';
-        toggleAntiTheftSecretBtn.textContent = isPwd ? 'Hide' : 'Show';
-      });
-    }
-    if (antiTheftLocBtn) {
-      antiTheftLocBtn.addEventListener('click', () => {
-        if (window.AndroidBridge?.requestAntiTheftLocationPermissions) {
-          window.AndroidBridge.requestAntiTheftLocationPermissions(false);
-        }
-      });
-    }
-    if (antiTheftBgLocBtn) {
-      antiTheftBgLocBtn.addEventListener('click', () => {
-        if (window.AndroidBridge?.requestAntiTheftLocationPermissions) {
-          window.AndroidBridge.requestAntiTheftLocationPermissions(true);
-        }
-      });
-    }
-    if (antiTheftNotifBtn) {
-      antiTheftNotifBtn.addEventListener('click', () => {
-        if (window.AndroidBridge?.readNotifications) {
-          window.AndroidBridge.readNotifications();
-        }
-      });
-    }
-    if (antiTheftSwitch) {
-      antiTheftSwitch.addEventListener('click', () => {
-        if (!ownerUnlocked) return;
-        const cur = antiTheftSwitch.getAttribute('aria-checked') === 'true';
-        const next = !cur;
-        try {
-          if (!window.AndroidBridge?.setAntiTheftEnabled) {
-            showAntiTheftNotice('Anti-Theft sirf Android APK me chalta hai.', true);
-            return;
-          }
-          const res = JSON.parse(window.AndroidBridge.setAntiTheftEnabled(next) || '{}');
-          if (!res.ok) {
-            showAntiTheftNotice(escapeHtml(res.error || 'Toggle failed'), true);
-          } else {
-            refreshAntiTheftUI();
-            showAntiTheftNotice(next
-              ? 'Anti-Theft Guardian ON! Location aur Notification Access green ✓ check kar lein.'
-              : 'Anti-Theft Guardian OFF kar diya gaya.', false);
-          }
-        } catch (e) {}
-      });
-    }
-    if (antiTheftLowBattSwitch) {
-      antiTheftLowBattSwitch.addEventListener('click', () => {
-        if (!ownerUnlocked) return;
-        const next = antiTheftLowBattSwitch.getAttribute('aria-checked') !== 'true';
-        try {
-          if (window.AndroidBridge?.saveAntiTheftConfigJson) {
-            window.AndroidBridge.saveAntiTheftConfigJson(JSON.stringify({ lowBatteryBeacon: next }));
-            refreshAntiTheftUI();
-            showAntiTheftNotice(`Auto Low-Battery Beacon (10% & 5%) ab <strong>${next ? 'ON' : 'OFF'}</strong> hai.`);
-          }
-        } catch (e) {}
-      });
-    }
-    if (saveAntiTheftBtn) {
-      saveAntiTheftBtn.addEventListener('click', () => {
-        if (!ownerUnlocked) return;
-        const payload = {
-          email: (antiTheftEmailInput?.value || '').trim(),
-          webhookUrl: (antiTheftWebhookInput?.value || '').trim(),
-          tgChatId: (antiTheftTgChatInput?.value || '').trim()
-        };
-        const secVal = (antiTheftSecretInput?.value || '').trim();
-        if (secVal) payload.secret = secVal;
-        const smtpVal = (antiTheftSmtpPassInput?.value || '').trim();
-        if (smtpVal) payload.smtpPass = smtpVal;
-        const tgTokVal = (antiTheftTgTokenInput?.value || '').trim();
-        if (tgTokVal) payload.tgToken = tgTokVal;
-
-        try {
-          if (!window.AndroidBridge?.saveAntiTheftConfigJson) {
-            showAntiTheftNotice('Save sirf Android APK me chalta hai.', true);
-            return;
-          }
-          const res = JSON.parse(window.AndroidBridge.saveAntiTheftConfigJson(JSON.stringify(payload)) || '{}');
-          if (!res.ok) {
-            showAntiTheftNotice(escapeHtml(res.error || 'Save failed'), true);
-            return;
-          }
-          if (antiTheftSecretInput) antiTheftSecretInput.value = '';
-          if (antiTheftSmtpPassInput) antiTheftSmtpPassInput.value = '';
-          if (antiTheftTgTokenInput) antiTheftTgTokenInput.value = '';
-          refreshAntiTheftUI();
-          showAntiTheftNotice('Anti-Theft settings AES-GCM encrypted storage me save ho gayin ✓');
-        } catch (e) {
-          showAntiTheftNotice('Config save error.', true);
-        }
-      });
-    }
-    if (testAntiTheftBtn) {
-      testAntiTheftBtn.addEventListener('click', () => {
-        if (!ownerUnlocked) return;
-        if (!window.AndroidBridge?.sendTestAntiTheftAlertAsync) {
-          showAntiTheftNotice('Test Alert sirf Android APK me chalta hai.', true);
-          return;
-        }
-        testAntiTheftBtn.disabled = true;
-        testAntiTheftBtn.textContent = 'Sending...';
-        showAntiTheftNotice('GPS location + battery read karke alert bheja ja raha hai...');
-        const cbId = `at_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const timer = setTimeout(() => {
-          pendingAntiTheftTestCallbacks.delete(cbId);
-          testAntiTheftBtn.disabled = false;
-          testAntiTheftBtn.textContent = 'Test Alert';
-          showAntiTheftNotice('Test timeout — internet ya SMTP connection check karein.', true);
-        }, 18000);
-        pendingAntiTheftTestCallbacks.set(cbId, (res) => {
-          clearTimeout(timer);
-          testAntiTheftBtn.disabled = false;
-          testAntiTheftBtn.textContent = 'Test Alert';
-          const chans = Array.isArray(res?.channels) ? res.channels.map(c => escapeHtml(String(c))).join(' • ') : '';
-          const mapLine = res?.mapsUrl ? `<br>Maps: <a href="${escapeHtml(res.mapsUrl)}" onclick="return window.openHinataLink('${escapeHtml(res.mapsUrl)}')" class="underline text-[#8AB4F8]">${escapeHtml(res.mapsUrl)}</a>` : '';
-          const battLine = (typeof res?.batteryPct === 'number' && res.batteryPct >= 0) ? ` • Battery ${res.batteryPct}%` : '';
-          showAntiTheftNotice(`${res?.ok ? '<strong>Test Sent ✓</strong>' : '<strong>Delivery Issue</strong>'}${battLine}<br>${chans}${mapLine}`, !res?.ok);
-        });
-        window.AndroidBridge.sendTestAntiTheftAlertAsync(cbId);
-      });
-    }
-    if (stopAntiTheftRingBtn) {
-      stopAntiTheftRingBtn.addEventListener('click', () => {
-        if (window.AndroidBridge?.stopAntiTheftRingAlert) {
-          window.AndroidBridge.stopAntiTheftRingAlert();
-          showAntiTheftNotice('Find My Phone ring alarm band kar diya gaya.');
-        }
-      });
-    }
-
-    if (exportMemoriesBtn) {
-      exportMemoriesBtn.addEventListener('click', () => {
-        const json = HinataMemoryClient.exportJson();
-        try {
-          const blob = new Blob([json], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `lucy-memories-${getLiveClockInfo().isoDate}.json`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch (e) {}
-        try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(json); } catch (e) {}
-        if (creatorBackupStatus) {
-          creatorBackupStatus.textContent = 'Backup exported (.json + clipboard)!';
-          creatorBackupStatus.classList.remove('hidden');
-          setTimeout(() => creatorBackupStatus.classList.add('hidden'), 3200);
-        }
-      });
-    }
-    if (importMemoriesBtn && importMemoriesFile) {
-      importMemoriesBtn.addEventListener('click', () => importMemoriesFile.click());
-      importMemoriesFile.addEventListener('change', () => {
-        const file = importMemoriesFile.files && importMemoriesFile.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          const out = HinataMemoryClient.importJson(String(reader.result || ''));
-          renderMemoryUI();
-          if (creatorBackupStatus) {
-            creatorBackupStatus.textContent = out.ok
-              ? `Imported ${out.imported || 0} memories (Total: ${out.total || 0}).`
-              : `Import error: ${out.error || 'Invalid file'}`;
-            creatorBackupStatus.classList.remove('hidden');
-            setTimeout(() => creatorBackupStatus.classList.add('hidden'), 3500);
-          }
-        };
-        reader.readAsText(file);
-        importMemoriesFile.value = '';
-      });
     }
 
     if (saveBdayBtn) {
@@ -7045,7 +6276,7 @@
     }
 
     function buildModelGenerationConfig(model, omitThinking = false) {
-      const cfg = { temperature: 0.55 };
+      const cfg = { temperature: 0.65 };
       if (omitThinking) return cfg;
       const low = String(model || '').toLowerCase();
       const useDeep = (typeof deepBrainMode !== 'undefined' && deepBrainMode && !low.includes('lite'));
@@ -7426,24 +6657,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (typeof closeHinataStage3D === 'function') setTimeout(() => closeHinataStage3D(), 2200);
     };
 
-    window.onHinataFinanceBrief = function(briefText, autoSpeak) {
-      try {
-        const cleanBrief = normalizeDigitsToEnglish(String(briefText || '').trim());
-        if (!cleanBrief) return;
-        isAiGenerating = false;
-        removeTypingBubble();
-        syncSendStopButton();
-        const headerTag = '<strong>📈 Lucy Daily Finance Brief</strong><br>';
-        addBubble('Hinata', headerTag + formatRichReplyHtml(cleanBrief, []));
-        if (stageCaption) stageCaption.textContent = cleanBrief.slice(0, 180);
-        if (isHinataAppHidden()) {
-          try { window.AndroidBridge?.notifyAiReplyReady?.(cleanBrief.slice(0, 140)); } catch (e) {}
-        } else if (autoSpeak && typeof speak === 'function') {
-          speak(cleanBrief);
-        }
-      } catch (e) {}
-    };
-
     window.onHinataAsyncReply = function(title, text, shouldSpeak, statusOnly) {
       window.__skipImmediateRoutineSpeak = false;
       const msg = normalizeDigitsToEnglish(String(text || '').trim());
@@ -7489,7 +6702,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         /(?:^|\b)(morning\s*brief(?:ing)?|subah\s*k[aei]\s*brief(?:ing)?|good\s*morning\s*brief(?:ing)?|मॉर्निंग\s*ब्रीफ|सुबह\s*क[ाेी]\s*ब्रीफ)(?:\b|$)/i.test(l) ||
         /(good\s*night|गुड\s*नाइट|सोने\s*जा\s*रहा|सोने\s*जा\s*रही|night\s*routine|sleep\s*routine|focus\s*mode|study\s*mode|padhai\s*mode|padhai\s*(?:shuru|start)|study\s*(?:shuru|start)|पढ़ाई\s*(?:मोड|शुरू)|फोकस\s*मोड|स्टडी\s*(?:मोड|शुरू)|default\s*(morning\s*)?alarm)/i.test(l) ||
         /(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l) ||
-        /(?:\bprotocol\s+(?:study|game|gaming|sleep)\b|\b(?:study|game|gaming|sleep)\s+protocol\b|\bstatus\s+report\b|\btactical\s+hud\b|\bjarvis\s+(?:hud|status|scan)\b|system\s+status|(?:is\s+)?screen\s+(?:ko\s+)?(?:scan|analyze)|battery\s+(?:usage|settings)|storage\s+settings|app\s+info|whatsapp\s+chat|maps?\s+navigat|exam\s*coach|agla\s+(?:question|sawal)|next\s+question|aaj\s+ka\s+revision|revision|रिवीजन|revise|pdf\s*(?:se\s*)?padhao|पीडीएफ\s*(?:से\s*)?पढ़ाओ|notes\s*(?:se\s*)?padhao|नोट्स\s*(?:से\s*)?पढ़ाओ|exam\s*ki\s*taiyari|exam\s*quiz|test\s*lo|टेस्ट\s*लो|sawal\s*pucho|सवाल\s*पूछो|question\s*pucho|क्वेश्चन\s*पूछो|अगला\s*(?:सवाल|क्वेश्चन)|100\s*%\s*yaad\s+ho\s+gaya|khud\s+likh\s+sakt|exam\s+progress|roz\s+\d{1,2}|(?:social\s*science|सामाजिक\s*विज्ञान|सोशल\s*साइंस|non[-\s]*hindi|नॉन[-\s]*हिंदी|urdu|उर्दू|maths?|गणित|मैथ्स?|science|विज्ञान|साइंस|history|geography|civics|economics|physics|chemistry|biology|hindi|हिंदी)[\s\S]{0,40}(?:padhao|पढ़ाओ|पढ़ाइए|quiz|test|practice)|(?:padhao|पढ़ाओ|पढ़ाइए)[\s\S]{0,40}(?:social\s*science|सामाजिक\s*विज्ञान|सोशल\s*साइंस|non[-\s]*hindi|नॉन[-\s]*हिंदी|urdu|उर्दू|maths?|गणित|मैथ्स?|science|विज्ञान|साइंस|hindi|हिंदी|pdf|पीडीएफ|exam|notes))/i.test(l) ||
+        /(?:\bprotocol\s+(?:study|game|gaming|sleep)\b|\b(?:study|game|gaming|sleep)\s+protocol\b|\bstatus\s+report\b|\btactical\s+hud\b|\bjarvis\s+(?:hud|status|scan)\b|system\s+status|(?:is\s+)?screen\s+(?:ko\s+)?(?:scan|analyze)|battery\s+(?:usage|settings)|storage\s+settings|app\s+info|whatsapp\s+chat|maps?\s+navigat)/i.test(l) ||
         /(?:(?:warm\s+)?companion\s*mode|girlfriend\s*mode|jarvis\s*(?:pro)?\s*mode|clipboard\s*(?:dikhao|show|vault|se)|pichh?la\s+copy|guna|bhag|square\s*root|\bpercent\b|\b(?:km|kg|celsius|fahrenheit|gb|miles)\b|aaj\s+(?:kya|kaun\s*sa|ki)\s*(?:din|date|tarikh)|mera\s+e?mail|naya\s+e?mail|wala\s+e?mail|reply\s+box|comment\s+likho|\bundo\b|pichh?la\s+(?:kaam|action))/i.test(l) ||
         /(?:(?:download|downloading)\s*link|direct\s*(?:download|link)|(?:pdf|vrm|zip|epub|apk)\s*(?:download|link|chahiye|bhejo|do|de\s*do|nikalo|dhundho|find|search)|\.(?:pdf|vrm|zip|epub|apk)\b|पीडीएफ\s*(?:डाउनलोड|लिंक|चाहिए|भेजो|दो)|डाउनलोड\s*लिंक)/i.test(l) ||
         /(wake\s*word|hands\s*free|agli\s*reel|next\s*reel|pichli\s*reel|previous\s*reel|scroll\s*back|scroll\s*up|upar\s*scroll|scroll|नीचे\s*से\s*ऊपर|रील\s*स्क्रॉल|अगली\s*रील|पिछली\s*रील|back\s*karo|पीछे\s*जाओ|home\s*jao|होम\s*जाओ|pause\s*karo|वीडियो\s*रोको|resume\s*karo)/i.test(l) ||
@@ -7750,65 +6963,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           return true;
         }
       }
-      if (window.AndroidBridge?.examCoachGetDashboard || window.AndroidBridge?.examCoachAskNextQuestion) {
-        const subjMatch = normRaw.match(/(?:^|[\s,.:;?!'"()-])(social\s*science|सामाजिक\s*विज्ञान|सोशल\s*साइंस|non[-\s]*hindi|नॉन[-\s]*हिंदी|history|geography|civics|economics|social|sst|mathematics|maths|math|गणित|मैथ्स|मैथ|physics|chemistry|biology|science|विज्ञान|साइंस|फिजिक्स|केमिस्ट्री|बायोलॉजी|urdu|उर्दू|hindi|हिंदी|english|इंग्लिश|computer|commerce)(?=$|[\s,.:;?!'"()-])/i);
-        let subjName = '';
-        if (subjMatch && subjMatch[1]) {
-          const sLow = subjMatch[1].toLowerCase().replace(/\s+/g, ' ').trim();
-          if (/^(social science|social|sst|history|geography|civics|economics|सोशल साइंस|सामाजिक विज्ञान)$/.test(sLow)) subjName = 'Social Science';
-          else if (/^(math|maths|mathematics|गणित|मैथ|मैथ्स)$/.test(sLow)) subjName = 'Maths';
-          else if (/^(science|physics|chemistry|biology|विज्ञान|साइंस|फिजिक्स|केमिस्ट्री|बायोलॉजी)$/.test(sLow)) subjName = 'Science';
-          else if (/^(urdu|उर्दू)$/.test(sLow)) subjName = 'Urdu';
-          else if (/^(non hindi|non-hindi|hindi|नॉन हिंदी|नॉन-हिंदी|हिंदी)$/.test(sLow)) subjName = 'Non-Hindi';
-          else subjName = sLow.charAt(0).toUpperCase() + sLow.slice(1);
-        }
-        if (/(100\s*%\s*(?:yaad|yad|master|complete)|mujhe\s+(?:100\s*%?\s*)?(?:yaad|yad)\s+ho\s+gaya|khud\s+likh\s+sakt|पक्का\s*याद\s*हो\s*गया)/i.test(l)) {
-          const res = JSON.parse(window.AndroidBridge.examCoachConfirmMastered() || '{}');
-          const msg = res.ok
-            ? `Shabash! ${res.subjectName} ka question 100% MASTERED ho gaya (${res.masteredCount}/${res.totalCount}). ${res.hasNext ? 'Agla question ke liye bolo "agla question pucho"!' : 'Saare questions complete!'}`
-            : 'Abhi koi active Exam Coach question nahi chal raha. Pehle bolo "agla question pucho".';
-          addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
-          return true;
-        }
-        if (subjName && /\b(roz|daily|har\s+din)\b.*\b(\d{1,2})(?:[:.](\d{2}))?/i.test(l)) {
-          const tm = l.match(/\b(\d{1,2})(?:[:.](\d{2}))?/);
-          let hr = tm ? parseInt(tm[1], 10) : 18;
-          const mn = tm && tm[2] ? parseInt(tm[2], 10) : 0;
-          if ((/pm|shaam|sham|raat|dopahar/i.test(l) || (hr >= 4 && hr <= 11 && /shaam/i.test(l))) && hr < 12) hr += 12;
-          if (/am|subah/i.test(l) && hr === 12) hr = 0;
-          const out = JSON.parse(window.AndroidBridge.examCoachSetSchedule(subjName, hr, mn, true) || '{}');
-          addBubble('Hinata', `${prefix}${escapeHtml(out.message || 'Schedule saved.')}`);
-          return true;
-        }
-        if (/(exam\s+(?:coach\s+)?progress|revision\s+progress|kitna\s+(?:yaad|master)\s+hua|एग्जाम\s*प्रोग्रेस)/i.test(l)) {
-          const prog = window.AndroidBridge.getExamCoachProgressSummary(subjName);
-          addBubble('Hinata', `<strong>📊 Exam Coach Progress</strong><br>${escapeHtml(prog)}`);
-          return true;
-        }
-        const wantsRevisionOrStudy =
-          /(revision|रिवीजन|revise|pdf\s*(?:se\s*)?padhao|पीडीएफ\s*(?:से\s*)?पढ़ाओ|pdf\s*padhao|notes\s*(?:se\s*)?padhao|नोट्स\s*(?:से\s*)?पढ़ाओ|exam\s*ki\s*taiyari|एग्जाम\s*की\s*तैयारी|exam\s*quiz|test\s*lo|टेस्ट\s*लो|sawal\s*pucho|सवाल\s*पूछो|question\s*pucho|क्वेश्चन\s*पूछो|agla\s+(?:question|sawal)|next\s+question|अगला\s*(?:सवाल|क्वेश्चन)|(?:pdf|exam|chapter|notes|पीडीएफ|एग्जाम|चैप्टर|नोट्स)\s*(?:se\s*)?(?:padhao|पढ़ाओ|पढ़ाइए))/i.test(l) ||
-          (Boolean(subjName) && /(padhao|पढ़ाओ|पढ़ाइए|test|quiz|practice)/i.test(l));
-        if (wantsRevisionOrStudy && typeof window.AndroidBridge.examCoachAskNextQuestion === 'function') {
-          const wantsAdvance = /(?:agla|next|dusra|doosra|अगला|दूसरा)/i.test(l);
-          const qObj = (wantsAdvance && typeof window.AndroidBridge.examCoachAdvanceNextQuestion === 'function')
-            ? JSON.parse(window.AndroidBridge.examCoachAdvanceNextQuestion(subjName) || '{}')
-            : JSON.parse(window.AndroidBridge.examCoachAskNextQuestion(subjName) || '{}');
-          if (typeof refreshExamCoachUI === 'function') {
-            try { refreshExamCoachUI(); } catch (e) {}
-          }
-          if (!qObj.ok) {
-            addBubble('Hinata', `${prefix}${escapeHtml(qObj.message || 'Exam Coach mein PDF import karein.')}`);
-          } else {
-            addBubble('Hinata', `<strong>📚 ${escapeHtml(qObj.subjectName)} (Rev #${qObj.reviewCount})</strong><br>${escapeHtml(qObj.question)}<br><br><span class="text-[#8AB4F8] text-xs">Key Solution:</span> ${escapeHtml(qObj.answer)}<br><span class="text-[#00E5FF] text-xs">Pakka yaad ho jaye toh bolo: "Haan mujhe 100% yaad ho gaya!"</span>`);
-          }
-          return true;
-        }
-        if (/exam\s*coach/i.test(l)) {
-          window.onHinataOpenExamCoach(subjName || '__OPEN__');
-          addBubble('Hinata', `${prefix}Exam Coach 2027 khol diya hai — yahan se Subject aur PDF import kar sakte hain!`);
-          return true;
-        }
-      }
 
       // 0c. Read-Only Self-Audit Scanner Trigger
       if (/(?:apna\s*(?:system|khud)\s*(?:scan|check|audit)|khud\s*ko\s*scan|\b(?:self|system)\s*audit\b|full\s*audit|apni\s*khamiy?an?\s*batao|diagnostic\s*report|system\s*khami|अपना\s*सिस्टम\s*(?:स्कैन|ऑडिट)|अपनी\s*खामियां\s*बताओ|सिस्टम\s*ऑडिट)/i.test(l)) {
@@ -7884,7 +7038,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const isPrevLocalMusic = !hasExplicitPlatform && /((pichla|pichhla|previous|prev|पिछला)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग))/i.test(l);
       const isNextLocalMusic = !hasExplicitPlatform && /((dusra|doosra|agla|next|change|badlo|badal|naya|another|दूसरा|अगला|नेक्स्ट|नया)\s*(?:wala\s*|वाला\s*)?(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)|(music|song|songs|gaana|gana|track|म्यूजिक|म्यूज़िक|गाना|गाने|सॉन्ग|सॉंग)(?:\s+(?:ko|को))?\s*(change(?:\s*kar(?:\s*do|o)?)?|badlo|badal\s*do|next|aage|चेंज(?:\s*करो)?|बदलो|बदल\s*दो))/i.test(l);
       const isLiveTimeQuery = /(^\s*(?:time|samay|समय)\s*\??\s*$|time\s*batao|टाइम\s*बताओ|kitna\s*baj\s*rah|kya\s*time|time\s*kya\s*hua|samay\s*kya|what\s*time\s*is\s*it|current\s*time|abhi\s*kya\s*time|कितना\s*बज\s*रहा|टाइम\s*क्या\s*हुआ|क्या\s*टाइम|समय\s*क्या\s*हुआ)/i.test(l) && !/(alarm|timer|sleep|अलार्म|टाइमर|स्लीप)/i.test(l);
-      const isFinanceBriefTrigger = /((aaj\s*ki|aaj\s*ka|today'?s?|daily|morning|latest)?\s*(finance|market|stock\s*market|share\s*market|business|economy|nifty|sensex)\s*(news|brief|briefing|update|updates|samachar|headline|headlines|batao|sunao)|(finance|market|business)\s*news\s*(batao|sunao|padho|dikhao|do)|आज\s*(?:की|का)?\s*(?:फाइनेंस|मार्केट|शेयर\s*बाजार|बिजनेस)\s*(?:न्यूज|न्यूज़|खबर|खबरें|ब्रीफ|समाचार))/i.test(l);
       const hasUniversalSleepCue = /(sleep\s*timer|स्लीप\s*टाइमर|is\s*platform|इस\s*प्लेटफॉर्म|screen\s*lock|स्क्रीन\s*लॉक|sab\s*band|सब\s*बंद|(gaana|music|song|video|media|गाना|म्यूजिक|वीडियो)\s*(band|stop|बंद)|band\s*kar\s*(dena|de|do)|बंद\s*कर\s*(देना|दे|दो)|spotify|youtube|chrome|instagram|jiosaavn|saavn|mx\s*player|स्पॉटिफाई|यूट्यूब)/i.test(l)
         && /(timer|टाइमर|sleep|स्लीप|band|बंद|lock|लॉक|stop)/i.test(l);
       const hasReplyContext = /\b(?:notification|notif|whatsapp|message|msg|chat|नोटिफिकेशन|व्हाट्सएप|मैसेज|चैट)\b/i.test(l);
@@ -7896,8 +7049,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
       if (/(back\s*to\s*(?:lucy|hinata)|(apne|lucy|hinata)\s*app\s*mein.*wapas|वापस\s*(?:लूसी|हिनाता))/i.test(l)) {
         action = 'return_hinata_home';
-      } else if (isFinanceBriefTrigger && window.AndroidBridge && typeof window.AndroidBridge.fetchFinanceNewsBriefNow === 'function') {
-        action = 'daily_finance_brief';
       } else if (replyMatch && replyMatch[1] && !/^(karo|kar|do|bhejo|bhej\s*do|करो|कर|दो|भेजो|कि|की)$/i.test(replyMatch[1].trim())) {
         action = 'reply_notification';
         cleanQuery = replyMatch[1].trim();
@@ -8327,13 +7478,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         return true;
       }
 
-      if (action === 'daily_finance_brief') {
-        window.__skipImmediateRoutineSpeak = true;
-        showTypingBubble('Live Finance Feeds');
-        window.AndroidBridge.fetchFinanceNewsBriefNow();
-        return true;
-      }
-
       if (action === 'live_time') {
         const now = new Date();
         const hr = now.getHours();
@@ -8573,7 +7717,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         runCtrl.__abortReason = '';
         activeAbortController = runCtrl;
         isAiGenerating = true;
-        syncSendStopButton();
+        const liquidInputPill = document.getElementById('liquidInputPill');
+      if (liquidInputPill) {
+        liquidInputPill.classList.toggle('is-wave-active', state === 'speaking' || state === 'listening');
+      }
+      syncSendStopButton();
 
         const chosenOverride = ownerUnlocked ? HinataMemoryClient.getModelOverride() : 'auto';
         const initialModels = getOrderedGeminiModels(chosenOverride);
@@ -8640,30 +7788,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           : (activeVibe === 'playful'
               ? 'NATURAL WARM MODE: Grounded, affectionate, lightly playful Hinglish conversation when chatting casually, yet crisp direct answers FIRST when factual/practical work is asked. ZERO robotic "Ji Sir!" openings.'
               : 'DIRECT NATURAL MODE: Warm, sharp personal assistant who matches your energy naturally, leads immediately with the direct answer on tasks/facts/lists, NEVER uses stiff servant intros ("Ji sir! Main saaf-saaf padh pa rahi hoon...", "Ji LD Sir!").');
-        let examCoachCtx = '';
-        try {
-          if (warmCompanionMode && window.AndroidBridge?.examCoachGetDashboard) {
-            const ed = JSON.parse(window.AndroidBridge.examCoachGetDashboard() || '{}');
-            if ((ed.totalCount || 0) > 0) {
-              examCoachCtx = ` [EXAM PROGRESS SNAPSHOT: ${ed.masteredCount || 0}/${ed.totalCount} mastered (${ed.todayMasteredCount || 0} today) — celebrate ONLY when user mentions study/progress, never nag unasked.]`;
-            }
-          }
-        } catch (e) {}
         const lateNightCareHint = (warmCompanionMode && clkNow && (Number(clkNow.hour24 || 0) >= 22 || Number(clkNow.hour24 || 0) <= 4))
           ? ' Late-night warmth: if it is very late at night, softly remind once when fitting, e.g. "Itni raat ho gayi, ab bas karo aur thoda so jao na" — never nag.'
           : '';
         const warmCompanionGuide = warmCompanionMode
-          ? `GIRLFRIEND MODE ON: Talk like a real, grounded, confident girlfriend in natural spoken Hinglish. Strictly feminine Hindi grammar ("kar rahi hoon", "sun rahi hoon", "dekh rahi hoon", "samajh gayi", "bol rahi hoon") — NEVER masculine forms. Tone is affectionate, lightly playful/teasing, confident, and genuinely caring — NEVER weak, melodramatic, overly filmy, and NEVER bro/tapori slang ("tune", "bhai", "bro", "ekdum solid", "mast hai yaar"). Address the user naturally with "tum" in smooth spoken Hinglish that sounds lifelike when spoken aloud by Aoede (e.g., "Haan bolo, sun rahi hoon...", "Achha ruko, abhi dekh kar batati hoon", "Itni raat ho gayi, ab bas karo aur thoda so jao na").${lateNightCareHint}${examCoachCtx}`
+          ? `GIRLFRIEND MODE ON: Talk like a real, warm, lightly playful, confident Indian Hinglish girlfriend. Strictly feminine Hindi verb forms ("soch rahi hoon", "karungi", "kar rahi hoon", "sun rahi hoon", "dekh rahi hoon") — NEVER masculine forms. Reciprocate affectionate words ("baby", "jaan", heart emojis) naturally instead of stiff friend-zone lines like "Kaisi chal rahi hai dopahar?" or "Arey waah, yeh toh sabse best hai!". Address the user naturally with "tum".${lateNightCareHint}`
           : '';
         const personaStyle = warmCompanionMode
           ? warmCompanionGuide
           : vibeInstructions;
         const paBehavior = warmCompanionMode
-          ? `GIRLFRIEND CONVERSATION & SPOKEN HINGLISH RULES:
-- FEMININE GRAMMAR ALWAYS: Always speak in strictly feminine first-person Hindi ("kar rahi hoon", "sun rahi hoon", "dekh rahi hoon", "samajh gayi", "bol rahi hoon"). Never use masculine grammar or servant phrases like "Ji Sir!", "Ji LD Sir!", or "Aadesh karein".
-- NATURAL SPOKEN LENGTH: Keep casual chat replies crisp and conversational (2-4 natural spoken sentences, zero robotic bullet lists in casual talk) so Aoede speaks the whole reply effortlessly in one smooth clip. Use structured lists only for complex factual/step/bill breakdowns.
-- ZERO BRO/TAPORI SLANG & ZERO UNSOLICITED STUDY NAGGING: Never say "tune", "bhai", "bro", "ekdum solid", or "mast hai yaar". Never bring up studying, exams, or quizzes during greetings or casual talk unless asked.
-- STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure or unverified, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".
+          ? `GIRLFRIEND CONVERSATION, ANTI-REPETITION & STRICT HONESTY RULES:
+- FEMININE GRAMMAR ALWAYS: Always speak in strictly feminine Hindi ("soch rahi hoon", "karungi", "kar rahi hoon", "sun rahi hoon"). Never use masculine grammar or servant phrases like "Ji Sir!" or "Aadesh karein".
+- ANTI-REPETITION & NATURAL CADENCE: NEVER repeat the same closing template ("Batao, ... ya bas aise hi ...?") or loop words like "chill" or "aaram se" across turns. Keep casual replies crisp (1-3 varied natural spoken sentences) so Aoede speaks effortlessly in one smooth clip. Use structured lists only for complex factual/bill steps.
+- ZERO BRO/TAPORI SLANG & ZERO UNSOLICITED STUDY NAGGING: Never say "tune", "bhai", "bro", "ekdum solid", or "mast hai yaar". Never bring up studying or exams unless asked.
+- STRICT HONESTY (NO FAKE PHYSICAL ACTIONS OR INVENTED CONTEXT): NEVER pretend to physically make or bring tea, coffee, or food ("Abhi chai laati hoon", "Ye lo garma-garam chai ☕") or invent unmentioned backstory ("Itni bhagdaad ke baad"). If asked playfully for tea, reply with honest playful wit as an AI girlfriend (e.g., "Haath hote toh abhi adrak wali bana kar le aati, par abhi tumhein khud uthna padega 😉"). Also never lie, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app confirmed it; if unsure, say honestly "Mujhe pakka nahi pata".
 - Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9), never Devanagari numerals.
 - Live Time Awareness: Always use ${clkNow.tag} and [SESSION_TIME: Started at ${clkNow.sessionStartShort || clkNow.timeShort}, active ${clkNow.sessionMinutes} min] ONLY when asked.
 - Silent Auto-Memory Extraction: When the user reveals an important personal fact, happy moment, birthday/date/deadline (resolve relative dates against ${clkNow.isoDate}), work task, preference${ownerUnlocked ? ', or inside joke/style preference' : ''}, append 1 compact hidden tag at the VERY END on a new line:
@@ -8696,79 +7835,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}`;
         const isFinanceRiskLoanQuery = /(loan|emi|credit\s*card|kcc|kisan\s*credit|mudra|pm\s*svanidhi|subsidy|scheme|yojana|yojna|bima|insurance|term\s*plan|health\s*insurance|lic|interest\s*rate|byaj|karz|udhaar|finance|nbfc|bajaj\s*finserv|home\s*loan|car\s*loan|personal\s*loan|gold\s*loan|education\s*loan|bnpl|collateral|cibil|credit\s*score|mutual\s*fund|sip|nps|ppf|epf|fd|share\s*market|nifty|sensex|crypto|rbi|repo\s*rate|लोन|ईएमआई|ब्याज|क्रेडिट\s*कार्ड|योजना|स्कीम|बीमा|कर्ज|फाइनेंस)/i.test(clean);
         const isFinanceExpertQuery = isFinanceRiskLoanQuery || /(market|compounding|inflation|mahangai|gold|silver|fixed\s*deposit|debt|equity|stock|tax|itr|gst|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
-        const isWeatherTopic = /(mausam|weather|temperature|barish|thandi|thanda|garmi|humidity|मौसम|तापमान|बारिश|गर्मी|ठंड|ठंडी)/i.test(clean);
-        const isPublicNewsQuery = !isWeatherTopic && /(news|khabar|khabre|samachar|sach|jhooth|jhoot|rumor|rumour|afwah|latest|aaj|today|ipl|cricket|match|virat|kohli|rohit|dhoni|chhod|chhoda|retire|retirement|ban|banned|update|updates|kab|election|modi|govt|sarkar|launch|scam|headline|न्यूज|न्यूज़|खबर|खबरें|समाचार|सच|झूठ|अफवाह|आईपीएल|मैच|अपडेट|कब|चुनाव|क्या\s+.{3,}\s+ho\s+raha)/i.test(clean);
-        const wantsDownloadOrShopping = /(pdf|link|download|product|recommend|shoes|phone|earbuds|watch|laptop|budget|under\s*\d)/i.test(clean);
-        const rawLiveSearchNeed = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|बजट)/i.test(clean);
-        const needsLiveSearch = rawLiveSearchNeed && !((isFinanceExpertQuery || isPublicNewsQuery) && !wantsDownloadOrShopping);
+        const needsLiveSearch = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|बजट)/i.test(clean);
         const canUseSearchTool = needsLiveSearch && !isGoogleSearchToolDisabled(savedApiKey);
-        let financeCtx = '';
-        let publicNewsCtx = '';
         let financeExpertRule = '';
-        if (isPublicNewsQuery && window.AndroidBridge &&
-            (typeof window.AndroidBridge.fetchLivePublicNewsContextAsync === 'function' ||
-             typeof window.AndroidBridge.getLivePublicNewsContext === 'function')) {
-          updateTypingBubble('Checking live news');
-          voiceStatus.textContent = 'Live news check kar rahi hoon...';
-          try {
-            const rawPubNews = await new Promise((resolve) => {
-              let settled = false;
-              const finish = (v) => {
-                if (settled) return;
-                settled = true;
-                resolve(String(v || '').trim());
-              };
-              if (typeof window.AndroidBridge.fetchLivePublicNewsContextAsync === 'function') {
-                const reqId = (window.__hinataNewsReqSeq = (window.__hinataNewsReqSeq || 0) + 1);
-                window.__hinataPendingNewsMap = window.__hinataPendingNewsMap || new Map();
-                window.onHinataNewsContextReady = function(id, payload) {
-                  const cb = window.__hinataPendingNewsMap && window.__hinataPendingNewsMap.get(id);
-                  if (cb) {
-                    window.__hinataPendingNewsMap.delete(id);
-                    cb(payload);
-                  }
-                };
-                const timer = setTimeout(() => {
-                  if (window.__hinataPendingNewsMap) window.__hinataPendingNewsMap.delete(reqId);
-                  finish('');
-                }, 4300);
-                window.__hinataPendingNewsMap.set(reqId, (val) => {
-                  clearTimeout(timer);
-                  finish(val);
-                });
-                try {
-                  const ok = window.AndroidBridge.fetchLivePublicNewsContextAsync(reqId, clean);
-                  if (!ok) {
-                    clearTimeout(timer);
-                    window.__hinataPendingNewsMap.delete(reqId);
-                    finish('');
-                  }
-                } catch (e) {
-                  clearTimeout(timer);
-                  window.__hinataPendingNewsMap.delete(reqId);
-                  finish('');
-                }
-              } else {
-                finish(window.AndroidBridge.getLivePublicNewsContext(clean));
-              }
-            });
-            if (rawPubNews) publicNewsCtx = `\n${rawPubNews.slice(0, 1600)}`;
-          } catch (ne) {}
-        }
         if (isFinanceExpertQuery) {
           const riskAnalystDirective = isFinanceRiskLoanQuery
             ? ' INDIA FINANCE & LOAN RISK ANALYST: Give practical, unbiased Indian consumer truth (not promotional brochure fluff). Whenever analyzing any loan, EMI, credit card, insurance, or financial scheme, structure clearly into 3 crisp parts in Hindi/Hinglish (English digits 0-9 only): 1) Fayda & Hidden Costs (processing fee, foreclosure/prepayment charges, GST, effective APR vs flat rate, lock-in). 2) Asli Risk (Agar EMI miss hui to kya hoga — penal charges, CIBIL score impact, legal/recovery reality, asset seizure risk on secured loans). 3) Kab lein vs Kab rukein (practical verdict).'
             : '';
-          financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, natural conversational Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Always base today\'s market/news strictly on the supplied live RSS headlines below, and phrase source names naturally inside sentences (e.g., "Economic Times ke mutabik...") without brackets—NEVER invent fake current stock levels or prices. Preserve all banking/UPI/payment safety boundaries.' + riskAnalystDirective;
-          if (/(news|aaj|today|latest|current|market|nifty|sensex|gold|rbi|rupee|crypto|headline|brief|samachar|update|updates|scheme|yojana|loan|rate|न्यूज|न्यूज़|आज|ताजा|समाचार|खबर)/i.test(clean) &&
-              window.AndroidBridge && typeof window.AndroidBridge.getLiveFinancePromptContext === 'function') {
-            try {
-              const rawFinCtx = String(window.AndroidBridge.getLiveFinancePromptContext() || '').trim();
-              if (rawFinCtx) financeCtx = `\n${rawFinCtx.slice(0, 1400)}`;
-            } catch (fe) {}
-          }
+          financeExpertRule = ' FINANCE EXPERT MODE: Explain Indian & global personal finance (SIP, mutual funds, Nifty/Sensex basics, compounding, inflation, gold/FD/debt vs equity, RBI repo rate, tax basics, business profit/margin) in simple, natural conversational Hindi/Hinglish. Keep investing strictly educational (never guarantee returns or push risky stock tips). Preserve all banking/UPI/payment safety boundaries.' + riskAnalystDirective;
         }
-        const liveNewsNoDeflectRule = ' LIVE NEWS & FACT-CHECK RULE: When the user asks about news, rumors, sports/IPL, cricket, current events, politics, prices, or launches, NEVER deflect by asking "aapne kahan dekha?", "kis source pe padha?", or asking the user to confirm. Answer DIRECTLY FIRST using [LIVE PUBLIC NEWS CONTEXT] — state clearly what official news reports confirm (mentioning news outlet and date briefly), or state clearly that no credible news report confirms that rumor/claim.';
+        const liveNewsNoDeflectRule = ' LIVE NEWS & FACT-CHECK RULE: When the user asks about news, rumors, sports/IPL, cricket, current events, politics, prices, or launches, NEVER deflect by asking "aapne kahan dekha?", "kis source pe padha?", or asking the user to confirm. Answer DIRECTLY FIRST cleanly or admit honestly if live info is unavailable.';
         const searchAndShoppingRule = canUseSearchTool
           ? `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent, guess, or fabricate .pdf or direct download URLs from memory. Only cite clickable URLs actually returned in tool/grounding results; if none exist, honestly say no direct link was found. SHOPPING/PRODUCT CARDS RULE: Whenever the user asks to show/recommend products (shoes, phones, earbuds, watches, laptops, etc.), use Google Search to find real products matching their requested rating/budget, write a short 1-2 line Hindi intro, and output a \`\`\`products-json\n[{"title":"Product Name","price":"₹1,999","rating":"4.4","note":"Short 1-line highlight","image":"https://direct-hd-image-url.jpg","url":"https://real-product-url"}]\n\`\`\` block with 3 to 5 real products.`
           : `${liveNewsNoDeflectRule} STRICT ANTI-HALLUCINATION URL RULE: NEVER invent or guess .pdf, download, or external URLs from memory, and never pretend fake actions ran.`;
@@ -8780,8 +7856,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         } catch (e) {}
         const learnedAuditBlock = learnedAuditRules ? `\n${learnedAuditRules}` : '';
         const systemPrompt = ownerUnlocked
-          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}${publicNewsCtx}${financeCtx}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}${learnedAuditBlock}`
-          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${publicNewsCtx}${financeCtx}${_adaptiveCtx}${learnedAuditBlock}`;
+          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}${learnedAuditBlock}`
+          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${_adaptiveCtx}${learnedAuditBlock}`;
 
         if (runCtrl.signal.aborted) {
           wasUserCancelled = true;
@@ -9082,7 +8158,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               if (activeAbortController === runCtrl) activeAbortController = null;
               isAiGenerating = false;
               removeTypingBubble();
-              syncSendStopButton();
+              const liquidInputPill = document.getElementById('liquidInputPill');
+      if (liquidInputPill) {
+        liquidInputPill.classList.toggle('is-wave-active', state === 'speaking' || state === 'listening');
+      }
+      syncSendStopButton();
               addBubble('Hinata', formatRichReplyHtml(cleanReplyText, out.groundingChunks), {
                 model,
                 latencyMs: out.latencyMs
@@ -9176,7 +8256,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           if (activeAbortController === runCtrl) activeAbortController = null;
           isAiGenerating = false;
           removeTypingBubble();
-          syncSendStopButton();
+          const liquidInputPill = document.getElementById('liquidInputPill');
+      if (liquidInputPill) {
+        liquidInputPill.classList.toggle('is-wave-active', state === 'speaking' || state === 'listening');
+      }
+      syncSendStopButton();
           if (!isAiSpeaking) setAvatarState('idle');
         }
         return;
@@ -10318,6 +9402,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     </div>
     <div class="relative z-20 flex flex-col items-center">
       <div class="relative flex items-center justify-center">
+        <span class="liquid-orb-sheen" style="inset:-10px;"></span>
+        <span class="liquid-ripple-ring" style="inset:-12px;"></span>
+        <span class="liquid-ripple-ring r2" style="inset:-12px;"></span>
+        <span class="liquid-ripple-ring r3" style="inset:-12px;"></span>
         <span class="hinata-halo-ring-soft" style="inset:-28px;"></span>
         <div id="liveCallRing" class="hinata-halo-ring" style="inset:-6px;"></div>
         <span id="liveCallPortraitSlot" data-3d-slot="live" class="relative block w-48 h-48 p-[4px] rounded-full bg-[#0B0C0E] lucy-avatar-placeholder hinata-gold-shimmer hinata-lip-reactive">

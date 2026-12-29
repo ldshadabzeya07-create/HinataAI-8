@@ -277,8 +277,8 @@ class SherpaWakeEngine(
                     provider = "cpu"
                 ),
                 keywordsFile = "$KWS_ASSET_DIR/keywords.txt",
-                keywordsScore = 1.4f,
-                keywordsThreshold = 0.35f
+                keywordsScore = 1.85f,
+                keywordsThreshold = 0.18f
             )
             val created = KeywordSpotter(assetManager = appContext.assets, config = config)
             synchronized(stateLock) {

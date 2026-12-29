@@ -22,7 +22,6 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
             HinataReminderManager.restoreAllAfterBoot(context)
-            HinataExamCoachDb.restoreAllSchedules(context)
             return
         }
 

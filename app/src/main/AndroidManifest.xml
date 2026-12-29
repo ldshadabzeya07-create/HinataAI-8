@@ -139,13 +139,7 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
         <receiver
-            android:name=".FinanceBriefReceiver"
-            android:exported="false" />
-        <receiver
             android:name=".AntiTheftStopReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".ExamCoachReceiver"
             android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"

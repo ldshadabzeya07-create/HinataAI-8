@@ -43,15 +43,6 @@ object BackupManager {
             try { memDb.close() } catch (_: Exception) {}
         }
 
-        val examDb = HinataExamCoachDb(appCtx)
-        val examArr = try {
-            examDb.exportBackupJsonArray()
-        } catch (_: Exception) {
-            JSONArray()
-        } finally {
-            try { examDb.close() } catch (_: Exception) {}
-        }
-
         val prefs = appCtx.getSharedPreferences(HINATA_PREFS, Context.MODE_PRIVATE)
         val safePrefs = JSONObject()
         for (k in SAFE_STRING_PREFS) {
@@ -82,10 +73,9 @@ object BackupManager {
         return JSONObject().apply {
             put("app", "Lucy")
             put("schemaVersion", BACKUP_SCHEMA_VERSION)
-            put("appVersion", "60.0")
+            put("appVersion", "61.3")
             put("exportedAt", System.currentTimeMillis())
             put("memories", memRoot.optJSONArray("memories") ?: JSONArray())
-            put("examCoach", examArr)
             put("habitBrain", habitJson)
             put("preferences", safePrefs)
         }.toString(2)
@@ -95,7 +85,7 @@ object BackupManager {
         val appCtx = context.applicationContext
         return try {
             val root = JSONObject(rawJson.trim())
-            val hasValidSection = root.has("memories") || root.has("examCoach") || root.has("preferences") || root.has("habitBrain")
+            val hasValidSection = root.has("memories") || root.has("preferences") || root.has("habitBrain")
             if (!hasValidSection) {
                 return JSONObject().apply {
                     put("ok", false)
@@ -118,18 +108,6 @@ object BackupManager {
 
             var subjRestored = 0
             var qRestored = 0
-            val examArr = root.optJSONArray("examCoach")
-            if (examArr != null && examArr.length() > 0) {
-                val examDb = HinataExamCoachDb(appCtx)
-                try {
-                    val pair = examDb.importBackupJsonArray(examArr)
-                    subjRestored = pair.first
-                    qRestored = pair.second
-                } finally {
-                    try { examDb.close() } catch (_: Exception) {}
-                }
-                HinataExamCoachDb.restoreAllSchedules(appCtx)
-            }
 
             val prefsObj = root.optJSONObject("preferences")
             if (prefsObj != null) {
