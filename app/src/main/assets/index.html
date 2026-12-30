@@ -458,6 +458,40 @@
       z-index: 20;
       will-change: transform, opacity;
     }
+    /* WhatsApp-style Header typing... Glow & 60fps Liquid Glass 3-Dot Typing Bubble */
+    .header-typing-glow {
+      color: #34D399 !important;
+      text-shadow: 0 0 10px rgba(0, 229, 255, 0.55), 0 0 4px rgba(52, 211, 153, 0.45);
+      font-weight: 600;
+      transition: color 180ms ease, text-shadow 180ms ease;
+    }
+    .liquid-typing-bubble {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 16px;
+      border-radius: 18px 18px 18px 6px;
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 22px rgba(0, 0, 0, 0.35);
+    }
+    @keyframes liquidTypingDot {
+      0%, 60%, 100% { transform: translate3d(0, 0, 0) scale(0.92); opacity: 0.45; }
+      30% { transform: translate3d(0, -5px, 0) scale(1.12); opacity: 1; }
+    }
+    .liquid-typing-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 30% 30%, #FFFFFF 0%, #67E8F9 60%, #34D399 100%);
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.55);
+      will-change: transform, opacity;
+      animation: liquidTypingDot 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    }
+    .liquid-typing-dot:nth-child(2) { animation-delay: 0.16s; }
+    .liquid-typing-dot:nth-child(3) { animation-delay: 0.32s; }
     #sendOrStopBtn {
       background-color: #4285F4;
       color: #FFFFFF;
@@ -1808,6 +1842,7 @@
 
     function openTab(target) {
       if (target === 'Live') {
+        if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
         currentLiquidTab = 'Live';
         tabHinata.classList.remove('hidden');
         chatForm.classList.remove('hidden');
@@ -1827,6 +1862,7 @@
       }
       currentLiquidTab = target === 'Settings' ? 'Settings' : 'Hinata';
       const inSettings = currentLiquidTab === 'Settings';
+      if (inSettings && typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
       tabHinata.classList.toggle('hidden', inSettings);
       chatForm.classList.toggle('hidden', inSettings);
       tabSettings.style.transform = '';
@@ -1844,6 +1880,7 @@
       syncFloatingDockPadding();
       if (typeof HinataButterflyCanvas !== 'undefined') HinataButterflyCanvas.refresh();
       if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
+      if (!inSettings && typeof scheduleProactiveIdleTimer === 'function') scheduleProactiveIdleTimer();
     }
 
     const companionModeSwitch = document.getElementById('companionModeSwitch');
@@ -2357,6 +2394,13 @@
     }
 
     function updateModeLabel() {
+      if (!modeSubtitle) return;
+      if (orbBtn && orbBtn.classList.contains('avatar-thinking')) {
+        modeSubtitle.textContent = 'typing...';
+        modeSubtitle.classList.add('header-typing-glow');
+        return;
+      }
+      modeSubtitle.classList.remove('header-typing-glow');
       modeSubtitle.textContent = savedApiKey
         ? (warmCompanionMode ? 'Girlfriend Mode • Live' : (deepBrainMode ? 'Deep Brain • 3.5 Flash' : 'Online • Live'))
         : (warmCompanionMode ? 'Girlfriend Mode • Offline' : 'Personal Assistant');
@@ -3358,6 +3402,7 @@
     try { syncSendStopButton(); } catch (e) {}
 
     function stopAllAiActivity(silent, abortReason = 'user_stop') {
+      if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
       const wasGenerating = isAiGenerating;
       const wasSpeakingNow = isAiSpeaking;
       isAiGenerating = false;
@@ -3410,8 +3455,12 @@
         orbBtn.classList.add('avatar-thinking');
         if (hinataStage3D) hinataStage3D.classList.add('avatar-thinking');
         if (heroBox) heroBox.classList.add('avatar-thinking');
-        if (avatarStatePill) avatarStatePill.textContent = 'Thinking...';
-        if (stageStateLabel) stageStateLabel.textContent = 'Thinking...';
+        if (avatarStatePill) avatarStatePill.textContent = 'typing...';
+        if (stageStateLabel) stageStateLabel.textContent = 'typing...';
+        if (modeSubtitle) {
+          modeSubtitle.textContent = 'typing...';
+          modeSubtitle.classList.add('header-typing-glow');
+        }
         showHinataPose('think');
       } else if (state === 'listening') {
         HinataLipSyncEngine.stop();
@@ -3420,16 +3469,19 @@
         if (heroBox) heroBox.classList.add('avatar-listening');
         if (avatarStatePill) avatarStatePill.textContent = 'Listening...';
         if (stageStateLabel) stageStateLabel.textContent = 'Listening...';
+        if (typeof updateModeLabel === 'function') updateModeLabel();
         showHinataPose('idle');
       } else if (state === 'happy') {
         HinataLipSyncEngine.stop();
         orbBtn.classList.add('avatar-happy');
         if (avatarStatePill) avatarStatePill.textContent = 'Hi!';
+        if (typeof updateModeLabel === 'function') updateModeLabel();
         showHinataPose('idle');
         setTimeout(() => {
           if (!orbBtn.classList.contains('avatar-speaking')) {
             orbBtn.classList.remove('avatar-happy');
             if (avatarStatePill) avatarStatePill.textContent = 'Live';
+            if (typeof updateModeLabel === 'function') updateModeLabel();
             showHinataPose('idle');
           }
         }, 1600);
@@ -3437,8 +3489,10 @@
         HinataLipSyncEngine.stop();
         if (avatarStatePill) avatarStatePill.textContent = 'Live';
         if (stageStateLabel) stageStateLabel.textContent = 'Lucy Live';
+        if (typeof updateModeLabel === 'function') updateModeLabel();
         showHinataPose('idle');
       }
+      if (typeof updateModeLabel === 'function') updateModeLabel();
       const liquidInputPill = document.getElementById('liquidInputPill');
       if (liquidInputPill) {
         liquidInputPill.classList.toggle('is-wave-active', state === 'speaking' || state === 'listening');
@@ -3494,6 +3548,7 @@
       if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
       try { HinataLipSyncEngine.stop(); } catch (e) {}
       setAvatarState('idle');
+      if (typeof scheduleProactiveIdleTimer === 'function') scheduleProactiveIdleTimer();
     };
 
     let activeKaraokeSpans = [];
@@ -3814,6 +3869,7 @@
     }
 
     function openDrawer() {
+      if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
       renderSessionList();
       drawerOpen = true;
       setDrawerProgress(1, true);
@@ -3824,6 +3880,7 @@
       drawerOpen = false;
       setDrawerProgress(0, true);
       if (typeof syncInAppWakePauseState === 'function') syncInAppWakePauseState();
+      if (typeof scheduleProactiveIdleTimer === 'function') scheduleProactiveIdleTimer();
     }
 
     const SESSIONS_KEY = 'hinata_sessions_v2';
@@ -4314,23 +4371,11 @@
 
     function updateTypingBubble(modelLabel) {
       if (modelLabel) typingModelLabel = modelLabel;
-      if (typingStreamStarted) return;
-      const statusEl = document.getElementById('typingBubbleStatus');
-      if (!statusEl) return;
-      const sec = ((performance.now() - typingStartedAtMs) / 1000).toFixed(1);
-      const mdlTxt = typingModelLabel ? ` (${typingModelLabel})` : '';
-      statusEl.textContent = `Thinking${mdlTxt}... ${sec}s`;
     }
 
     function updateStreamingPreviewBubble(partialText, modelLabel) {
-      const statusEl = document.getElementById('typingBubbleStatus');
-      if (!statusEl || !partialText) return;
-      typingStreamStarted = true;
-      const cleanPreview = normalizeDigitsToEnglish(String(partialText).replace(/\[\[MEM:[\s\S]*$/i, '').trim());
-      if (!cleanPreview) return;
-      const sec = ((performance.now() - typingStartedAtMs) / 1000).toFixed(1);
-      statusEl.innerHTML = `${escapeHtml(cleanPreview).replace(/\n/g, '<br>')}<div class="mt-1 text-[10px] text-[#6E7681]">${escapeHtml(modelLabel || 'Streaming')} • ${sec}s</div>`;
-      chatFeed.scrollTop = chatFeed.scrollHeight;
+      // Keep smooth WhatsApp 3-dot Liquid Glass typing bubble until full verified reply arrives (zero garbling / jump)
+      if (modelLabel) typingModelLabel = modelLabel;
     }
 
     function showTypingBubble(initialModel = '') {
@@ -4340,12 +4385,10 @@
       typingStreamStarted = false;
       const div = document.createElement('div');
       div.id = 'typingBubble';
-      div.className = 'bg-[#16181D] border border-[#262932] rounded-2xl rounded-tl-sm px-4 py-3 text-xs mr-6 text-[#9AA0A6]';
-      div.innerHTML = '<span class="text-[#8AB4F8] font-semibold">Lucy:</span> <span id="typingBubbleStatus">Thinking... 0.0s</span>';
+      div.className = 'flex items-start mr-4';
+      div.innerHTML = '<div class="liquid-typing-bubble" aria-label="Lucy is typing"><span class="liquid-typing-dot"></span><span class="liquid-typing-dot"></span><span class="liquid-typing-dot"></span></div>';
       chatFeed.appendChild(div);
       chatFeed.scrollTop = chatFeed.scrollHeight;
-      updateTypingBubble(initialModel);
-      typingTimerId = setInterval(() => updateTypingBubble(), 250);
     }
 
     function removeTypingBubble() {
@@ -7485,6 +7528,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                   window.AndroidBridge.autoAuditLogJs('REPLY_TONE', clean, String(out.text || '').slice(0, 180), `Slow WebView reply (${Math.round(out.latencyMs)}ms) on ${model}`);
                 }
               } catch (e) {}
+              // Natural brief human typing beat (~680ms total) if API response arrived near-instantly
+              const elapsedTypingMs = performance.now() - typingStartedAtMs;
+              const minTypingBeatMs = 680;
+              if (elapsedTypingMs < minTypingBeatMs && myRunId === activeChatRunId && !runCtrl.signal.aborted) {
+                await new Promise((resolve) => setTimeout(resolve, minTypingBeatMs - elapsedTypingMs));
+                if (myRunId !== activeChatRunId || runCtrl.signal.aborted) {
+                  wasUserCancelled = true;
+                  return;
+                }
+              }
               const cleanReplyText = normalizeDigitsToEnglish(extractAndStripHiddenMemories(out.text, userCmd));
               if (activeAbortController === runCtrl) activeAbortController = null;
               isAiGenerating = false;
@@ -7496,6 +7549,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               });
               setAvatarState('idle');
               voiceStatus.textContent = `${model} • ${(out.latencyMs / 1000).toFixed(1)}s`;
+              if (typeof scheduleProactiveIdleTimer === 'function') scheduleProactiveIdleTimer();
               if (isHinataAppHidden()) {
                 try {
                   if (window.AndroidBridge && typeof window.AndroidBridge.notifyAiReplyReady === 'function') {
@@ -8349,6 +8403,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
     chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      proactiveSentForCurrentIdle = false;
+      if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
       const val = chatInput.value.trim();
       if (!val && !pendingAttachment) {
         if (isAiGenerating || isAiSpeaking) stopAllAiActivity(false);
@@ -8652,11 +8708,192 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
     }
     if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
-    if (micBtn) micBtn.addEventListener('click', () => triggerVoiceListening(true));
+    if (micBtn) micBtn.addEventListener('click', () => {
+      if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
+      triggerVoiceListening(true);
+    });
+
+    // Guarded Foreground-Only 20-25s In-Chat Proactive Messaging Engine (Zero Background / Zero Spam)
+    let proactiveIdleTimer = null;
+    let proactiveSentForCurrentIdle = false;
+    let proactiveAbortCtrl = null;
+    let lastUserKeystrokeMs = 0;
+    let proactiveGenerationToken = 0;
+    let isProactiveInFlight = false;
+
+    function canRunProactiveCheckNow(ignoreSentFlag = false) {
+      if (document.visibilityState !== 'visible') return false;
+      if (!sanitizeApiKey(savedApiKey) || navigator.onLine === false) return false;
+      if (!ignoreSentFlag && proactiveSentForCurrentIdle) return false;
+      if (currentLiquidTab !== 'Hinata') return false;
+      if (!tabHinata || tabHinata.classList.contains('hidden')) return false;
+      if (tabSettings && !tabSettings.classList.contains('hidden')) return false;
+      if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) return false;
+      if (typeof liveCallModal !== 'undefined' && liveCallModal && !liveCallModal.classList.contains('hidden')) return false;
+      if (typeof drawerOpen !== 'undefined' && drawerOpen) return false;
+      if (deleteConfirmModal && !deleteConfirmModal.classList.contains('hidden')) return false;
+      if (chatInput && chatInput.value.trim().length > 0) return false;
+      if (lastUserKeystrokeMs > 0 && (Date.now() - lastUserKeystrokeMs) < 20000) return false;
+      if (isAiGenerating || isAiSpeaking || listening || isContinuousSpeechMode || pendingAttachment) return false;
+      return true;
+    }
+
+    function cancelProactiveIdle(abortInFlight = true) {
+      if (proactiveIdleTimer) {
+        clearTimeout(proactiveIdleTimer);
+        proactiveIdleTimer = null;
+      }
+      proactiveGenerationToken++;
+      if (abortInFlight && proactiveAbortCtrl) {
+        try { proactiveAbortCtrl.abort('user_activity'); } catch (e) {}
+        proactiveAbortCtrl = null;
+      }
+      if (abortInFlight && isProactiveInFlight) {
+        isProactiveInFlight = false;
+        if (!isAiGenerating) {
+          removeTypingBubble();
+          if (!isAiSpeaking) setAvatarState('idle');
+        }
+      }
+    }
+
+    function scheduleProactiveIdleTimer() {
+      if (proactiveIdleTimer) {
+        clearTimeout(proactiveIdleTimer);
+        proactiveIdleTimer = null;
+      }
+      if (proactiveSentForCurrentIdle || isProactiveInFlight) return;
+      if (document.visibilityState !== 'visible' || !sanitizeApiKey(savedApiKey)) return;
+      if (currentLiquidTab !== 'Hinata' || (tabSettings && !tabSettings.classList.contains('hidden'))) return;
+      if (typeof drawerOpen !== 'undefined' && drawerOpen) return;
+      if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) return;
+      if (isAiGenerating || isAiSpeaking || listening || isContinuousSpeechMode) return;
+      if (chatInput && chatInput.value.trim().length > 0) return;
+
+      const jitterDelayMs = 20000 + Math.floor(Math.random() * 5001);
+      proactiveIdleTimer = setTimeout(() => {
+        proactiveIdleTimer = null;
+        triggerProactiveMessageIfEligible();
+      }, jitterDelayMs);
+    }
+
+    async function triggerProactiveMessageIfEligible() {
+      if (isProactiveInFlight || !canRunProactiveCheckNow(false)) return;
+      const cleanKey = sanitizeApiKey(savedApiKey);
+      if (!cleanKey) return;
+
+      proactiveSentForCurrentIdle = true;
+      isProactiveInFlight = true;
+      const myTok = ++proactiveGenerationToken;
+      const ctrl = new AbortController();
+      proactiveAbortCtrl = ctrl;
+
+      const model = 'gemini-3.5-flash-lite';
+      const startedMs = performance.now();
+      setAvatarState('thinking');
+      showTypingBubble(model);
+
+      let timeoutId = null;
+      try {
+        const clk = typeof getLiveClockInfo === 'function'
+          ? getLiveClockInfo()
+          : { tag: '[LIVE_CLOCK]', bucket: 'Day', timeShort: '' };
+        const sess = typeof getActiveSession === 'function' ? getActiveSession() : { messages: [] };
+        const recentMsgs = Array.isArray(sess.messages) ? sess.messages.slice(-3) : [];
+        const snippetLines = recentMsgs.map((m) => {
+          const who = m.sender === 'Boss' ? 'User' : 'Lucy';
+          const txt = typeof getPlainMessageText === 'function' ? getPlainMessageText(m.html) : String(m.html || '');
+          return `${who}: ${txt.slice(0, 180)}`;
+        }).filter(Boolean).join('\n');
+
+        const styleRule = warmCompanionMode
+          ? 'Talk like a warm, confident, lightly playful Indian Hinglish girlfriend using strictly feminine Hindi grammar ("soch rahi hoon", "karungi", "kar rahi hoon").'
+          : 'Talk warmly and concisely in natural Indian Hinglish with strictly feminine Hindi grammar.';
+        const prompt = `${clk.tag} (${clk.bucket || clk.period || 'Day'}).\n` +
+          (snippetLines ? `Last chat messages:\n${snippetLines}\n` : 'This is a fresh open chat screen.\n') +
+          `${styleRule} Send 1 short, natural, spelling-error-free message (1 to 2 sentences max) to check in warmly or gently continue the conversation based on the time of day and recent messages. ` +
+          `No robotic openers, no repetitive question templates, no fake physical promises (never say you are bringing tea/food). Write in natural Roman Hinglish with English digits (0-9) only.`;
+
+        const payload = {
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: buildModelGenerationConfig(model, false)
+        };
+        const timeoutPromise = new Promise((_, rej) => {
+          timeoutId = setTimeout(() => {
+            try { ctrl.abort('timeout'); } catch (e) {}
+            rej(new Error('proactive_timeout'));
+          }, 7500);
+        });
+
+        const res = await Promise.race([
+          fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey },
+            signal: ctrl.signal,
+            body: JSON.stringify(payload)
+          }),
+          timeoutPromise
+        ]);
+        clearTimeout(timeoutId);
+
+        if (myTok !== proactiveGenerationToken || !canRunProactiveCheckNow(true)) return;
+        if (!res || !res.ok) return;
+
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.map(pt => pt.text || '').join('')?.trim() || '';
+        const cleanReply = normalizeDigitsToEnglish(stripHiddenMemoryTags(rawText)).trim();
+        if (!cleanReply) return;
+
+        const elapsed = performance.now() - startedMs;
+        if (elapsed < 720) {
+          await new Promise((r) => setTimeout(r, 720 - elapsed));
+          if (myTok !== proactiveGenerationToken || !canRunProactiveCheckNow(true)) return;
+        }
+
+        isProactiveInFlight = false;
+        proactiveAbortCtrl = null;
+        removeTypingBubble();
+        addBubble('Lucy', formatRichReplyHtml(cleanReply, []), {
+          model,
+          latencyMs: Math.round(performance.now() - startedMs)
+        });
+        setAvatarState('idle');
+        if (typeof speak === 'function') speak(cleanReply);
+      } catch (e) {
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (proactiveAbortCtrl === ctrl) proactiveAbortCtrl = null;
+        if (isProactiveInFlight) {
+          isProactiveInFlight = false;
+          if (!isAiGenerating) {
+            removeTypingBubble();
+            if (!isAiSpeaking) setAvatarState('idle');
+          }
+        }
+      }
+    }
+
+    if (chatInput) {
+      const handleInputActivity = () => {
+        lastUserKeystrokeMs = Date.now();
+        cancelProactiveIdle(true);
+        if (!proactiveSentForCurrentIdle && chatInput.value.trim().length === 0) {
+          scheduleProactiveIdleTimer();
+        }
+      };
+      chatInput.addEventListener('input', handleInputActivity);
+      chatInput.addEventListener('keydown', handleInputActivity);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') cancelProactiveIdle(true);
+      else scheduleProactiveIdleTimer();
+    });
+
     try {
       __uiDomReady = true;
       applyOwnerUI();
       if (typeof refreshSettingsSummaries === 'function') refreshSettingsSummaries();
+      setTimeout(() => scheduleProactiveIdleTimer(), 400);
     } catch (e) {}
 
     const liveCallModal = document.getElementById('liveCallModal');
