@@ -36,11 +36,34 @@ object HinataDeviceControls {
 
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var torchCallbackRegistered = false
+    @Volatile
+    private var observedTorchState: Boolean? = null
+
+    private fun ensureTorchCallback(cm: CameraManager) {
+        if (torchCallbackRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        torchCallbackRegistered = true
+        try {
+            cm.registerTorchCallback(object : CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                    observedTorchState = enabled
+                }
+
+                override fun onTorchModeUnavailable(cameraId: String) {
+                    observedTorchState = null
+                }
+            }, mainHandler)
+        } catch (_: Exception) {
+            torchCallbackRegistered = false
+        }
+    }
 
     fun setFlashlight(context: Context, turnOn: Boolean): Pair<Boolean, String> {
         return try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
                 ?: return false to "Flashlight hardware available nahi hai."
+            ensureTorchCallback(cm)
             var backFlashId: String? = null
             var anyFlashId: String? = null
             for (id in cm.cameraIdList) {
@@ -55,10 +78,20 @@ object HinataDeviceControls {
             }
             val targetId = backFlashId ?: anyFlashId
                 ?: return false to "Is phone mein flashlight nahi mili."
+            observedTorchState = null
             cm.setTorchMode(targetId, turnOn)
-            true to if (turnOn) "Flashlight ON kar di Sir." else "Flashlight OFF kar di Sir."
+            // Post-action verification via TorchCallback (with brief check & single retry if needed)
+            val snap = observedTorchState
+            if (snap != null && snap != turnOn) {
+                try { cm.setTorchMode(targetId, turnOn) } catch (_: Exception) {}
+                val recheck = observedTorchState
+                if (recheck != null && recheck != turnOn) {
+                    return false to "Flashlight state confirm nahi hui — camera dusre app mein busy ho sakta hai."
+                }
+            }
+            true to if (turnOn) "Flashlight ON kar di hai." else "Flashlight OFF kar di hai."
         } catch (_: Exception) {
-            false to "Flashlight abhi change nahi ho saki (camera busy ho sakta hai)."
+            false to "Flashlight abhi change nahi ho saki (camera busy ya permission block ho sakta hai)."
         }
     }
 
@@ -110,11 +143,20 @@ object HinataDeviceControls {
                 else -> cur
             }
             am.setStreamVolume(streamType, target, AudioManager.FLAG_SHOW_UI)
-            val outPct = ((target * 100f) / max).roundToInt()
+            // Post-action verification: confirm AudioManager.getStreamVolume matches target; retry once if needed
+            var actual = am.getStreamVolume(streamType)
+            if (actual != target) {
+                try { am.setStreamVolume(streamType, target, 0) } catch (_: Exception) {}
+                actual = am.getStreamVolume(streamType)
+            }
+            val actualPct = ((actual * 100f) / max).roundToInt()
+            if (actual != target && kotlin.math.abs(actual - target) > 1) {
+                return false to "$label volume phone ke DND/limit ki wajah se $actualPct% par hi raha."
+            }
             val msg = when {
-                target == 0 -> "$label volume mute kar diya Sir."
-                target == max -> "$label volume 100% full kar diya Sir."
-                else -> "$label volume $outPct% par set kar diya Sir."
+                actual == 0 -> "$label volume mute kar diya."
+                actual == max -> "$label volume 100% full kar diya."
+                else -> "$label volume $actualPct% par set kar diya."
             }
             true to msg
         } catch (_: Exception) {

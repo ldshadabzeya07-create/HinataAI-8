@@ -94,6 +94,10 @@ object HinataToolRouter {
             )
         }
 
+        val graphLine = if (context != null) {
+            val g = LucyMemoryGraph.buildCompactPromptContext(context, userCommand)
+            if (g.isNotBlank()) "$g\n" else ""
+        } else ""
         val memLine = if (memorySummary.isNotBlank()) "USER SAVED MEMORIES (always recall accurately if asked):\n$memorySummary\n" else ""
         val histLine = if (conversationHistory.isNotBlank()) {
             "RECENT BUBBLE CONTEXT (use when user asks follow-up questions like 'iske baare mein aur batao', 'aur details do', 'next step', 'why'; if user starts a new topic, answer freshly):\n$conversationHistory\n"
@@ -113,7 +117,7 @@ object HinataToolRouter {
             "ONLINE PRO MODE ACTIVE: Lead immediately with the direct answer in 1-2 crisp sentences, ZERO filler intros or extra chatter, stay 100% on topic. Strictly feminine Hindi grammar, zero fake physical actions. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9). "
         }
         val sysPrompt = "You are Lucy's Multi-Step Android Agent Planner. $companionLine" +
-            "Current open app package: '$foregroundPkg'. $memLine$histLine$gameLine " +
+            "Current open app package: '$foregroundPkg'. $graphLine$memLine$histLine$gameLine " +
             "Convert the user's Hindi/Hinglish/English command into EXACTLY ONE JSON object with NO markdown, NO extra text: " +
             "{\"steps\":[{\"action\":\"...\",\"app_name\":\"\",\"query\":\"\",\"task\":\"\",\"when_text\":\"\",\"target\":\"\",\"reply_hinglish\":\"\"}],\"summary_hinglish\":\"\"}. " +
             "Use 1 step for simple commands, or 2 to 5 ordered steps for multi-task commands (example: set_alarm + play_mini_youtube + save_daily_journal + check_weather + check_mood). Never exceed 5 steps. " +
@@ -141,9 +145,9 @@ object HinataToolRouter {
             contents = contents,
             systemInstruction = sysInstruction,
             responseMimeType = "application/json",
-            connectTimeoutMs = 4500,
-            readTimeoutMs = 7500,
-            overallBudgetMs = 12000L
+            connectTimeoutMs = 12000,
+            readTimeoutMs = 12000,
+            overallBudgetMs = 24000L
         )
         if (!res.ok) return null
         val cleanJson = res.text

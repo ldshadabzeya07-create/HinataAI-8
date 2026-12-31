@@ -504,7 +504,7 @@
     .hinata-kw {
       display: inline;
       border-radius: 4px;
-      transition: color 70ms ease, text-shadow 70ms ease, background-color 70ms ease;
+      transition: color var(--glow-speed, 70ms) ease, text-shadow var(--glow-speed, 70ms) ease, background-color var(--glow-speed, 70ms) ease;
     }
     .hinata-kw.is-speaking-word {
       color: #00E5FF !important;
@@ -1413,7 +1413,12 @@
       <div id="hinataCard3D" class="relative w-full h-[70dvh] bg-transparent flex flex-col">
         <canvas id="stageButterflyCanvas" class="pointer-events-none absolute inset-0 w-full h-full z-20"></canvas>
         <div class="relative z-30 flex items-center justify-between px-2 pt-2">
-          <span id="stageStateLabel" class="text-[11px] font-medium text-[#8AB4F8]">Lucy Live</span>
+          <div class="flex items-center gap-2">
+            <span id="stageStateLabel" class="text-[11px] font-medium text-[#8AB4F8]">Lucy Live</span>
+            <button id="liveCameraEyeBtn" type="button" class="hidden liquid-press px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/[0.2] text-[11px] font-medium text-[#E2E8F0] flex items-center gap-1 cursor-pointer" title="Toggle Live Camera Eye">
+              <span>📷</span><span id="liveCameraEyeLabel">Camera Eye</span>
+            </button>
+          </div>
           <button id="dismissStageBtn" type="button" aria-label="Close" class="w-9 h-9 rounded-full bg-[#16181D] border border-[var(--border-subtle)] text-[var(--text-primary)] text-sm flex items-center justify-center cursor-pointer">✕</button>
         </div>
         <div class="relative flex-1 w-full flex flex-col items-center justify-center overflow-hidden">
@@ -1841,13 +1846,101 @@
     }
 
     let isLiveCallLoopActive = false;
+    let isLiveCameraEyeOn = false;
     let liveSilentTurnCount = 0;
     let liveErrorRetryCount = 0;
     let lastTurnWasVoiceInput = false;
     let pendingWaConfirmWeb = null;
+    let pendingWebDisambiguation = null;
+    let pendingWebIrreversibleConfirm = null;
+    const activeTopicStack = { mainTopic: null, sideCommand: null };
+
+    const liveCameraEyeBtn = document.getElementById('liveCameraEyeBtn');
+    const liveCameraEyeLabel = document.getElementById('liveCameraEyeLabel');
+
+    function syncLiveCameraEyeUi() {
+      if (!liveCameraEyeBtn) return;
+      liveCameraEyeBtn.classList.toggle('hidden', !isLiveCallLoopActive);
+      liveCameraEyeBtn.classList.toggle('border-[#00E5FF]', isLiveCameraEyeOn);
+      liveCameraEyeBtn.classList.toggle('text-[#00E5FF]', isLiveCameraEyeOn);
+      if (liveCameraEyeLabel) {
+        liveCameraEyeLabel.textContent = isLiveCameraEyeOn ? 'Camera ON' : 'Camera Eye';
+      }
+    }
+
+    function setLiveCameraEyeOff() {
+      isLiveCameraEyeOn = false;
+      syncLiveCameraEyeUi();
+      try { window.AndroidBridge?.setLiveCameraEyeEnabled?.(false); } catch (e) {}
+    }
+
+    window.onLiveCameraEyeState = (active, msg) => {
+      isLiveCameraEyeOn = Boolean(active);
+      syncLiveCameraEyeUi();
+      if (msg && stageCaption && isLiveCallLoopActive) {
+        voiceStatus.textContent = msg;
+      }
+    };
+
+    if (liveCameraEyeBtn) {
+      liveCameraEyeBtn.addEventListener('click', () => {
+        if (!isLiveCallLoopActive) return;
+        const next = !isLiveCameraEyeOn;
+        if (!window.AndroidBridge?.setLiveCameraEyeEnabled) {
+          addBubble('Hinata', 'Live Camera Eye sirf Android APK ke andar chalta hai.');
+          return;
+        }
+        window.AndroidBridge.setLiveCameraEyeEnabled(next);
+        if (!next) setLiveCameraEyeOff();
+      });
+    }
+
+    function captureLiveCameraEyeFrame() {
+      return new Promise((resolve) => {
+        if (!isLiveCallLoopActive || !isLiveCameraEyeOn || !window.AndroidBridge?.captureLiveCameraFrameAsync) {
+          resolve(null);
+          return;
+        }
+        const cbId = 'cam_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        window.__pendingLiveCamFrames = window.__pendingLiveCamFrames || new Map();
+        const tmr = setTimeout(() => {
+          window.__pendingLiveCamFrames.delete(cbId);
+          resolve(null);
+        }, 2800);
+        window.__pendingLiveCamFrames.set(cbId, (b64) => {
+          clearTimeout(tmr);
+          if (b64 && b64.length > 100) {
+            resolve({ kind: 'binary', mimeType: 'image/jpeg', name: 'live_camera_eye.jpg', base64: b64 });
+          } else {
+            resolve(null);
+          }
+        });
+        try {
+          if (!window.AndroidBridge.captureLiveCameraFrameAsync(cbId)) {
+            clearTimeout(tmr);
+            window.__pendingLiveCamFrames.delete(cbId);
+            resolve(null);
+          }
+        } catch (e) {
+          clearTimeout(tmr);
+          window.__pendingLiveCamFrames.delete(cbId);
+          resolve(null);
+        }
+      });
+    }
+
+    window.onLiveCameraFrameReady = (cbId, b64) => {
+      const m = window.__pendingLiveCamFrames;
+      if (m && m.has(cbId)) {
+        const fn = m.get(cbId);
+        m.delete(cbId);
+        fn(String(b64 || ''));
+      }
+    };
 
     function endLiveCallLoop(switchToChat = true) {
       isLiveCallLoopActive = false;
+      setLiveCameraEyeOff();
       liveSilentTurnCount = 0;
       liveErrorRetryCount = 0;
       try { if (window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
@@ -1885,11 +1978,13 @@
         if (typeof openHinataStage3D === 'function') openHinataStage3D('Sun rahi hoon...');
         if (stageStateLabel) stageStateLabel.textContent = 'Live Call';
         if (stageMicBtn) stageMicBtn.textContent = 'End Call';
+        syncLiveCameraEyeUi();
         if (typeof triggerVoiceListening === 'function') triggerVoiceListening(false);
         return;
       }
       if (isLiveCallLoopActive && target !== 'Live') {
         isLiveCallLoopActive = false;
+        setLiveCameraEyeOff();
         liveSilentTurnCount = 0;
         liveErrorRetryCount = 0;
         try { if (window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
@@ -5475,9 +5570,17 @@
         }
         if (/(kal|parso|next\s*week|baad\s*mein|pending|plan|soch\s*raha|karna\s*hai|lena\s*hai)/i.test(u)) {
           saveItem('unresolved', `Open thread: ${u.slice(0, 140)}`, 'plan unresolved', 4);
+          try { window.AndroidBridge?.recordMemoryGraphNode?.('topic', u.slice(0, 48), sanitizeText(lucyText).slice(0, 120), ''); } catch (e) {}
         }
-        if (/(dost|friend|mummy|papa|bhai|behen|sister|abbu|ammi|partner)/i.test(u)) {
+        if (/(dost|friend|mummy|papa|bhai|behen|sister|abbu|ammi|cousin|partner)/i.test(u)) {
           saveItem('people', u.slice(0, 140), 'people family', 4);
+          const relM = u.match(/\b(cousin|ammi|abbu|mummy|papa|bhai|behen|best\s*friend|dost)\b(?:\s+(?:ka\s+naam|is|hai))?\s+([A-Z][a-z]{2,20})/i);
+          if (relM && relM[1] && relM[2]) {
+            try { window.AndroidBridge?.recordMemoryGraphNode?.('person', relM[2], relM[1].toLowerCase(), u.slice(0, 90)); } catch (e) {}
+          }
+        }
+        if (/(mujhe|favorite|pasand|dislike|nafrat)/i.test(u)) {
+          try { window.AndroidBridge?.recordMemoryGraphNode?.('preference', 'like', u.slice(0, 120), ''); } catch (e) {}
         }
         turnsSinceExtract++;
         if (turnsSinceExtract >= 3 && (Date.now() - lastAsyncExtractAtMs) > 120000 && savedApiKey && navigator.onLine) {
@@ -5536,12 +5639,231 @@
       const clk = getLiveClockInfo();
       const recalled = HinataMemoryClient.buildAiContext(userQuery || '');
       const episodic = HinataEpisodicStore.buildContext(userQuery || '', 8);
+      let nativeGraph = '';
+      try {
+        if (window.AndroidBridge?.buildMemoryGraphContext) {
+          nativeGraph = String(window.AndroidBridge.buildMemoryGraphContext(userQuery || '') || '').trim();
+        }
+      } catch (e) {}
       return [
         clk.tag,
         `[SESSION_TIME: Started at ${clk.sessionStartShort || clk.timeShort}, elapsed ${clk.sessionMinutes} min]`,
+        nativeGraph,
         recalled,
         episodic
       ].filter(Boolean).join('\n');
+    }
+
+    function detectAdaptiveMoodAndPace(userText, clk) {
+      const low = String(userText || '').toLowerCase();
+      const hr = Number(clk?.hour24 ?? new Date().getHours());
+      const isLateOrTired = (hr >= 22 || hr <= 4) || /(thak|tired|neend|sleepy|dimag\s*kharab|exhaust|thoda\s*low)/i.test(low);
+      const isPlayful = /(haha|hehe|lol|love|jaan|baby|mast|khush|party|jeet|yay|❤️|😂|😘|😉)/i.test(low);
+      const isSeriousShort = !isPlayful && (low.length <= 42 || /(urgent|jaldi|loan|exam|problem|tension|udaas|sad|help|batao|serious)/i.test(low));
+      if (isLateOrTired) {
+        return { moodKey: 'tired', glowSpeed: '130ms', paceRate: 0.96, guide: 'ADAPTIVE MOOD: User may be tired/late-night — reply softly in 1-2 comforting Hinglish lines.' };
+      }
+      if (isPlayful) {
+        return { moodKey: 'playful', glowSpeed: '55ms', paceRate: 1.04, guide: 'ADAPTIVE MOOD: Playful/upbeat tone — keep Hinglish warm, lively, and concise.' };
+      }
+      if (isSeriousShort) {
+        return { moodKey: 'focused', glowSpeed: '85ms', paceRate: 1.00, guide: 'ADAPTIVE MOOD: Direct/practical mood — stay sharp, focused, zero fluff.' };
+      }
+      return { moodKey: 'warm', glowSpeed: '70ms', paceRate: 1.00, guide: '' };
+    }
+
+    function applyAdaptiveMoodVisualAndPace(userText, clk) {
+      const info = detectAdaptiveMoodAndPace(userText, clk);
+      try {
+        document.documentElement.style.setProperty('--glow-speed', info.glowSpeed);
+        if (window.AndroidBridge?.setVoiceConfig) {
+          const effRate = Math.min(1.15, Math.max(0.90, Number(ttsRate || 1.00) * (info.paceRate / 1.00)));
+          window.AndroidBridge.setVoiceConfig(voiceMode || 'aoede', Number(ttsPitch) || 1.05, effRate);
+        }
+      } catch (e) {}
+      return info;
+    }
+
+    function appendTopicResumeBridgeIfActive(actionHtml) {
+      const mt = activeTopicStack.mainTopic;
+      if (mt && (Date.now() - (mt.updatedAt || 0)) <= 10 * 60 * 1000 && mt.label) {
+        activeTopicStack.sideCommand = null;
+        return `${actionHtml}<br><span class="text-xs text-[#8AB4F8]">Haan to hum <strong>${escapeHtml(mt.label)}</strong> pe baat kar rahe the — aage bolo?</span>`;
+      }
+      return actionHtml;
+    }
+
+    function planStructuredIntentWebAsync(rawCmd, recentHist, activeTopicHint) {
+      return new Promise((resolve) => {
+        if (!window.AndroidBridge?.planStructuredIntentAsync || !savedApiKey || navigator.onLine === false) {
+          resolve(null);
+          return;
+        }
+        const reqId = 'br_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        window.__pendingBrainPlans = window.__pendingBrainPlans || new Map();
+        const tmr = setTimeout(() => {
+          window.__pendingBrainPlans.delete(reqId);
+          resolve(null);
+        }, 12500);
+        window.__pendingBrainPlans.set(reqId, (jsonStr) => {
+          clearTimeout(tmr);
+          try { resolve(JSON.parse(jsonStr || '{"ok":false}')); } catch (e) { resolve(null); }
+        });
+        try {
+          if (!window.AndroidBridge.planStructuredIntentAsync(reqId, rawCmd, recentHist || '', activeTopicHint || '')) {
+            clearTimeout(tmr);
+            window.__pendingBrainPlans.delete(reqId);
+            resolve(null);
+          }
+        } catch (e) {
+          clearTimeout(tmr);
+          window.__pendingBrainPlans.delete(reqId);
+          resolve(null);
+        }
+      });
+    }
+
+    window.onLucyBrainPlanResult = (reqId, jsonStr) => {
+      const m = window.__pendingBrainPlans;
+      if (m && m.has(reqId)) {
+        const fn = m.get(reqId);
+        m.delete(reqId);
+        fn(jsonStr);
+      }
+    };
+
+    function resolveWebDisambiguationChoice(rawChoice, matches) {
+      if (!Array.isArray(matches) || !matches.length) return null;
+      const low = String(rawChoice || '').toLowerCase().trim();
+      if (/\b(1|first|pehla|pehle|pahla)\b/.test(low)) return matches[0];
+      if (matches.length >= 2 && /\b(2|second|dusra|doosra)\b/.test(low)) return matches[1];
+      if (matches.length >= 3 && /\b(3|third|teesra|tisra)\b/.test(low)) return matches[2];
+      return matches.find((c) => {
+        const nl = String(c.name || '').toLowerCase();
+        return nl.includes(low) || low.includes(nl) || nl.split(' ').some(p => p.length >= 2 && low.includes(p));
+      }) || null;
+    }
+
+    function executeResolvedWebIrreversibleOrAsk(intentType, contactObj, messageBody, remainingActions) {
+      if (intentType === 'whatsapp_message') {
+        const preview = String(messageBody || '').slice(0, 70);
+        pendingWebIrreversibleConfirm = {
+          intentType: 'whatsapp_message',
+          recipientName: contactObj.name,
+          recipientNumber: contactObj.number,
+          messageBody,
+          remainingActions: remainingActions || [],
+          expiresAt: Date.now() + 45000
+        };
+        addBubble('Hinata', `<strong>${escapeHtml(contactObj.name)}</strong> ko WhatsApp message <strong>"${escapeHtml(preview)}"</strong> likh kar bhejoon?`);
+        return true;
+      }
+      if (intentType === 'phone_call') {
+        pendingWebIrreversibleConfirm = {
+          intentType: 'phone_call',
+          recipientName: contactObj.name,
+          recipientNumber: contactObj.number,
+          messageBody: '',
+          remainingActions: remainingActions || [],
+          expiresAt: Date.now() + 45000
+        };
+        addBubble('Hinata', `<strong>${escapeHtml(contactObj.name)}</strong> ko call lagaun?`);
+        return true;
+      }
+      return false;
+    }
+
+    async function executeStructuredBrainQueueWeb(actions, startIdx, rawOriginal, summaries = []) {
+      for (let i = startIdx; i < actions.length; i++) {
+        const act = actions[i];
+        const rem = actions.slice(i + 1);
+        if ((act.intent === 'whatsapp_message' || act.intent === 'phone_call') && act.target_person) {
+          let matches = [];
+          try {
+            if (window.AndroidBridge?.lookupContactMatchesJson) {
+              matches = JSON.parse(window.AndroidBridge.lookupContactMatchesJson(act.target_person) || '[]');
+            }
+          } catch (e) {}
+          if (matches.length >= 2) {
+            pendingWebDisambiguation = {
+              intentType: act.intent,
+              matches,
+              messageBody: act.message_body || '',
+              remainingActions: rem,
+              expiresAt: Date.now() + 45000
+            };
+            const opts = matches.slice(0, 2).map(m => m.name).join(' ya ');
+            const pre = summaries.length ? `${summaries.join(', ')}. ` : '';
+            addBubble('Hinata', `${escapeHtml(pre)}Kaunse <strong>${escapeHtml(act.target_person)}</strong> ko — ${escapeHtml(opts)}?`);
+            return true;
+          }
+          if (matches.length === 1) {
+            if (summaries.length) addBubble('Hinata', escapeHtml(summaries.join(', aur ')));
+            executeResolvedWebIrreversibleOrAsk(act.intent, matches[0], act.message_body || '', rem);
+            return true;
+          }
+        }
+
+        let stepOk = false;
+        let stepMsg = '';
+        if (act.intent === 'toggle_torch' && window.AndroidBridge?.setFlashlight) {
+          stepMsg = window.AndroidBridge.setFlashlight(String(act.value || '').toLowerCase() !== 'off');
+          stepOk = !/nahi|busy|available nahi/i.test(stepMsg);
+        } else if (act.intent === 'volume' && window.AndroidBridge?.adjustVolume) {
+          const v = String(act.value || 'up').toLowerCase();
+          const stream = v.startsWith('ring') ? 'ring' : 'music';
+          const pctM = v.match(/(\d+)/);
+          const pct = pctM ? parseInt(pctM[1], 10) : -1;
+          const mode = v.includes('mute') ? 'mute' : (v.includes('full') ? 'full' : (v.includes('down') ? 'down' : (pct >= 0 ? 'percent' : 'up')));
+          stepMsg = window.AndroidBridge.adjustVolumeWithStream
+            ? window.AndroidBridge.adjustVolumeWithStream(mode, pct, stream)
+            : window.AndroidBridge.adjustVolume(mode, pct);
+          stepOk = !/nahi|lock/i.test(stepMsg);
+        } else if (act.intent === 'alarm' && window.AndroidBridge?.setAlarm) {
+          const tm = String(act.value || '').match(/(\d{1,2})[:.](\d{2})/);
+          const h = tm ? parseInt(tm[1], 10) : 7;
+          const m = tm ? parseInt(tm[2], 10) : 0;
+          stepOk = Boolean(window.AndroidBridge.setAlarm(h, m, 'Lucy Alarm'));
+          stepMsg = stepOk ? `${String(h % 12 || 12)}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'} ka alarm set kar diya` : 'Alarm set nahi ho saka';
+        } else if (act.intent === 'timer' && window.AndroidBridge?.setTimer) {
+          const secs = parseInt(String(act.value || '60'), 10) || 60;
+          stepOk = Boolean(window.AndroidBridge.setTimer(secs, 'Lucy Timer'));
+          stepMsg = stepOk ? `${secs >= 60 ? Math.round(secs / 60) + ' minute' : secs + ' second'} ka timer set kar diya` : 'Timer set nahi ho saka';
+        } else if (act.intent === 'youtube_play' && window.AndroidBridge?.playOnYouTube) {
+          const q = act.query || rawOriginal;
+          stepOk = Boolean(window.AndroidBridge.playOnYouTube(q));
+          stepMsg = stepOk ? `YouTube par "${q}" chala rahi hoon` : 'YouTube open nahi hua';
+        } else if (act.intent === 'toggle_settings') {
+          const v = String(act.value || '').toLowerCase();
+          if (v === 'wifi' && window.AndroidBridge?.openWifiPanel) { stepMsg = window.AndroidBridge.openWifiPanel(); stepOk = true; }
+          else if (v === 'bluetooth' && window.AndroidBridge?.openBluetoothSettings) { stepMsg = window.AndroidBridge.openBluetoothSettings(); stepOk = true; }
+          else if ((v === 'dnd_on' || v === 'dnd_off') && window.AndroidBridge?.toggleDnd) { stepMsg = window.AndroidBridge.toggleDnd(v === 'dnd_on'); stepOk = true; }
+        } else if (act.intent === 'open_app' && (window.AndroidBridge?.openApp || window.AndroidBridge?.openAppByName)) {
+          const appN = act.app_name || act.query || '';
+          stepOk = Boolean(window.AndroidBridge.openApp ? window.AndroidBridge.openApp(appN) : window.AndroidBridge.openAppByName(appN));
+          stepMsg = stepOk ? `${appN} open kar rahi hoon` : `${appN} app phone par nahi mila`;
+        } else if (act.intent === 'camera_vision' && window.AndroidBridge?.openCameraVision) {
+          stepOk = Boolean(window.AndroidBridge.openCameraVision(act.query || rawOriginal));
+          stepMsg = stepOk ? 'Camera Vision khol diya' : 'Camera permission check karein';
+        } else if (act.intent === 'chat') {
+          return false;
+        }
+        if (stepMsg) summaries.push(stepMsg);
+        if (!stepOk && rem.length) {
+          addBubble('Hinata', appendTopicResumeBridgeIfActive(escapeHtml(summaries.join(', lekin '))));
+          return true;
+        }
+      }
+      if (summaries.length) {
+        try {
+          if (actions.length === 1 && actions[0].intent !== 'chat') {
+            window.AndroidBridge?.recordMemoryGraphNode?.('shortcut', rawOriginal, actions[0].intent, actions[0].target_person || actions[0].app_name || '');
+          }
+        } catch (e) {}
+        addBubble('Hinata', appendTopicResumeBridgeIfActive(escapeHtml(summaries.join(', aur ') + '.')));
+        return true;
+      }
+      return false;
     }
 
     function localResearch(query) {
@@ -6413,6 +6735,79 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         return true;
       }
 
+      const raw = String(rawCmd || '').trim();
+      const normRaw = normalizeHindiDigitsJs(raw);
+      const l = normRaw.toLowerCase();
+      if (!l) return false;
+      const myCmdId = activeCommandId;
+
+      if (pendingWebDisambiguation) {
+        if (Date.now() > pendingWebDisambiguation.expiresAt) {
+          pendingWebDisambiguation = null;
+        } else {
+          const picked = resolveWebDisambiguationChoice(raw, pendingWebDisambiguation.matches);
+          const ctxDis = pendingWebDisambiguation;
+          pendingWebDisambiguation = null;
+          if (picked) {
+            executeResolvedWebIrreversibleOrAsk(ctxDis.intentType, picked, ctxDis.messageBody, ctxDis.remainingActions);
+            return true;
+          }
+          if (/^(?:nahi|cancel|chhodo|mat\s*karo|नहीं|कैंसल)$/i.test(l)) {
+            addBubble('Hinata', 'Theek hai, cancel kar diya.');
+            return true;
+          }
+        }
+      }
+
+      if (pendingWebIrreversibleConfirm) {
+        if (Date.now() > pendingWebIrreversibleConfirm.expiresAt) {
+          pendingWebIrreversibleConfirm = null;
+        } else {
+          const irv = pendingWebIrreversibleConfirm;
+          pendingWebIrreversibleConfirm = null;
+          if (/^(?:haan|han|yes|ok|okay|theek|thik|bhej\s*do|bhejo|laga\s*do|call\s*karo|kar\s*do|हां|हाँ|भेज\s*दो|लगा\s*दो|कॉल\s*करो)(?:[\s,.!]|$)/i.test(l)) {
+            if (irv.intentType === 'phone_call' && window.AndroidBridge?.dialPhoneNumber) {
+              const dialMsg = window.AndroidBridge.dialPhoneNumber(irv.recipientName, irv.recipientNumber);
+              addBubble('Hinata', escapeHtml(dialMsg));
+            } else if (irv.intentType === 'whatsapp_message' && window.AndroidBridge?.prepareWhatsAppMessage) {
+              const resObj = JSON.parse(window.AndroidBridge.prepareWhatsAppMessage(irv.recipientNumber, irv.messageBody) || '{}');
+              if (resObj.ok) {
+                pendingWaConfirmWeb = { recipient: irv.recipientName, message: irv.messageBody, expiresAt: Date.now() + 45000 };
+                addBubble('Hinata', `<strong>${escapeHtml(irv.recipientName)}</strong> ke chat mein message likh diya hai — kya ab final Send tap kar doon?`);
+              } else {
+                addBubble('Hinata', escapeHtml(resObj.popupText || 'WhatsApp open nahi ho saka.'));
+              }
+            }
+            if (irv.remainingActions && irv.remainingActions.length) {
+              await executeStructuredBrainQueueWeb(irv.remainingActions, 0, raw, []);
+            }
+            return true;
+          }
+          if (/^(?:nahi|na|no|cancel|mat\s*(?:bhejo|laga|karo)|नहीं|कैंसल)(?:[\s,.!]|$)/i.test(l)) {
+            addBubble('Hinata', appendTopicResumeBridgeIfActive('Theek hai, action cancel kar diya.'));
+            return true;
+          }
+        }
+      }
+
+      if (pendingWaConfirmWeb) {
+        if (Date.now() > pendingWaConfirmWeb.expiresAt) {
+          pendingWaConfirmWeb = null;
+        } else {
+          const waPend = pendingWaConfirmWeb;
+          pendingWaConfirmWeb = null;
+          if (/^(?:haan|han|yes|ok|okay|theek|thik|bhej\s*do|bhejo|send\s*karo|send|kar\s*do|हां|हाँ|भेज\s*दो|सेंड\s*करो)(?:[\s,.!]|$)/i.test(l)) {
+            const sent = Boolean(window.AndroidBridge?.confirmWhatsAppSend?.());
+            addBubble('Hinata', sent ? `${escapeHtml(waPend.recipient)} ko message bhej diya.` : 'WhatsApp Send button nahi mila — screen par send tap karein.');
+            return true;
+          }
+          if (/^(?:nahi|na|no|cancel|mat\s*bhejo|ruk|chhod\s*do|नहीं|मत\s*भेजो)(?:[\s,.!]|$)/i.test(l)) {
+            addBubble('Hinata', appendTopicResumeBridgeIfActive('Theek hai, draft chhod diya, send nahi kiya.'));
+            return true;
+          }
+        }
+      }
+
       // 0. Fast Local Routine Engine (Morning Brief / Good Night / Study & Focus Mode / Default Morning Alarm)
       if (/(?:^|\b)(morning\s*brief(?:ing)?|subah\s*k[aei]\s*brief(?:ing)?|good\s*morning\s*brief(?:ing)?|मॉर्निंग\s*ब्रीफ|सुबह\s*क[ाेी]\s*ब्रीफ)(?:\b|$)/i.test(l)) {
         if (window.AndroidBridge && typeof window.AndroidBridge.runLocalRoutine === 'function') {
@@ -7033,7 +7428,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           const ampm = h >= 12 ? 'PM' : 'AM';
           const h12 = h % 12 === 0 ? 12 : h % 12;
           const mStr = String(m).padStart(2, '0');
-          addBubble('Hinata', `${prefix}Asli alarm <strong>${h12}:${mStr} ${ampm}</strong> par Clock app mein set kar diya hai!`);
+          addBubble('Hinata', appendTopicResumeBridgeIfActive(`${prefix}Asli alarm <strong>${h12}:${mStr} ${ampm}</strong> par Clock app mein set kar diya hai!`));
           return true;
         }
       }
@@ -7284,8 +7679,35 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           if (stageCaption) stageCaption.textContent = spokenOut;
           speak(spokenOut);
         }
-        setTimeout(() => closeHinataStage3D(), 2000);
+        if (!isLiveCallLoopActive) setTimeout(() => closeHinataStage3D(), 2000);
         return;
+      }
+
+      if (userCmd !== '__READ_SCREEN__' && !isLiveCameraEyeOn && window.AndroidBridge?.planStructuredIntentAsync && savedApiKey && navigator.onLine) {
+        const looksMultiOrActionOrAmbig = /(\baur\b|\bthen\b|call\s+|phone\s+|cousin|ammi|abbu|bhai|dost|whatsapp|alarm|timer|torch|flashlight|volume|youtube)/i.test(userCmd);
+        if (looksMultiOrActionOrAmbig) {
+          const mtLabel = activeTopicStack.mainTopic?.label || '';
+          const brainPlan = await planStructuredIntentWebAsync(userCmd, '', mtLabel);
+          if (brainPlan && brainPlan.ok) {
+            if (brainPlan.needsClarification) {
+              const qAsk = brainPlan.clarificationText || 'Thoda clear bolein — kya karna hai?';
+              addBubble('Hinata', escapeHtml(qAsk));
+              speak(qAsk);
+              return;
+            }
+            if (Array.isArray(brainPlan.actions) && brainPlan.actions.length > 0 && brainPlan.actions[0].intent !== 'chat') {
+              const handledSeq = await executeStructuredBrainQueueWeb(brainPlan.actions, 0, userCmd, []);
+              if (handledSeq) {
+                const actSess = getActiveSession();
+                const lastM = actSess.messages[actSess.messages.length - 1];
+                if (lastM && (lastM.sender === 'Hinata' || lastM.sender === 'Lucy')) {
+                  speak(getPlainMessageText(lastM.html));
+                }
+                return;
+              }
+            }
+          }
+        }
       }
 
       const dismissRe = /(chale jao|baith jao|wapas jao|chat band|band karte hain|band karo|khud dekh leta|khud dekh lunga|side ho jao|hat jao|ok bye|चले जाओ|बैठ जाओ|बंद करते हैं|खुद देख लेता)/i;
@@ -7434,6 +7856,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
   Emit ZERO [[MEM:...]] tags on casual small talk.
 - Keep ALL security boundaries intact (never automate payments/banking/UPI, never decode QR codes, never wake/keep screen on).`;
         try { learnHabitFromMessage(clean); } catch (e) {}
+        const _adaptiveMood = applyAdaptiveMoodVisualAndPace(clean, clkNow);
         const _moodInfo = (() => { try { return detectUserMoodAndTone(clean); } catch (e) { return { mood: 'normal', guide: '' }; } })();
         const _habitCtx = (() => { try { return buildHabitContext(); } catch (e) { return ''; } })();
         const _nativeHabitCtx = (() => {
@@ -7445,7 +7868,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         })();
         try { updateQuizModeFromMessage(clean); } catch (e) {}
         const _quizCtx = (() => { try { return getQuizModePrompt(); } catch (e) { return ''; } })();
-        const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}`;
+        const _topicStackCtx = activeTopicStack.mainTopic && (Date.now() - (activeTopicStack.mainTopic.updatedAt || 0)) <= 12 * 60 * 1000
+          ? ` [MAIN_TOPIC_STACK: ${activeTopicStack.mainTopic.label}]`
+          : '';
+        const _adaptiveCtx = ` ${_adaptiveMood.guide ? _adaptiveMood.guide + ' ' : ''}${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}${_topicStackCtx}`;
         const isFinanceRiskLoanQuery = /(loan|emi|credit\s*card|kcc|kisan\s*credit|mudra|pm\s*svanidhi|subsidy|scheme|yojana|yojna|bima|insurance|term\s*plan|health\s*insurance|lic|interest\s*rate|byaj|karz|udhaar|finance|nbfc|bajaj\s*finserv|home\s*loan|car\s*loan|personal\s*loan|gold\s*loan|education\s*loan|bnpl|collateral|cibil|credit\s*score|mutual\s*fund|sip|nps|ppf|epf|fd|share\s*market|nifty|sensex|crypto|rbi|repo\s*rate|लोन|ईएमआई|ब्याज|क्रेडिट\s*कार्ड|योजना|स्कीम|बीमा|कर्ज|फाइनेंस)/i.test(clean);
         const isFinanceExpertQuery = isFinanceRiskLoanQuery || /(market|compounding|inflation|mahangai|gold|silver|fixed\s*deposit|debt|equity|stock|tax|itr|gst|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
         const needsLiveSearch = /(pdf|link|download|weather|mausam|taapman|temperature|forecast|rain|barish|news|khabar|headline|aaj\s+ki|cricket|score|ipl|match|wicket|football|fifa|price|rate|gold|silver|petrol|diesel|nifty|sensex|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|stock|crypto|bitcoin|movie|film|release|trailer|box\s*office|latest|launch|update|date|holiday|exam\s*date|kab\s*hai|search|google|find\s+me|सर्च|लिंक|न्यूज़|खबर|मौसम|बारिश|मैच|स्कोर|क्रिकेट|भाव|रेट|दाम|कीमत|मूवी|फिल्म|रिलीज|बजट)/i.test(clean);
@@ -7477,8 +7903,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           wasUserCancelled = true;
           return;
         }
-        const currentAtt = window.__currentAttachmentForHinata || null;
+        let currentAtt = window.__currentAttachmentForHinata || null;
         window.__currentAttachmentForHinata = null;
+        if (!currentAtt && isLiveCallLoopActive && isLiveCameraEyeOn) {
+          voiceStatus.textContent = 'Camera Eye dekh rahi hoon...';
+          currentAtt = await captureLiveCameraEyeFrame();
+          if (runCtrl.signal.aborted || myRunId !== activeChatRunId) {
+            wasUserCancelled = true;
+            return;
+          }
+        }
 
         const recentLines = [];
         let ctxCharsUsed = 0;
@@ -7780,7 +8214,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                 }
               }
               const cleanReplyText = normalizeDigitsToEnglish(extractAndStripHiddenMemories(out.text, userCmd));
-              try { HinataEpisodicStore.recordTurnQuick(userCmd, cleanReplyText); } catch (e) {}
+              try {
+                HinataEpisodicStore.recordTurnQuick(userCmd, cleanReplyText);
+                if (userCmd !== '__READ_SCREEN__' && userCmd.length >= 4 && !/^(?:hi|hello|haan|ok|okay|hmm)$/i.test(userCmd)) {
+                  const topicWords = userCmd.replace(/[^\w\s\u0900-\u097f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 42);
+                  activeTopicStack.mainTopic = { label: topicWords, snippet: cleanReplyText.slice(0, 100), updatedAt: Date.now() };
+                  window.AndroidBridge?.recordMemoryGraphNode?.('topic', topicWords, cleanReplyText.slice(0, 120), '');
+                }
+              } catch (e) {}
               if (activeAbortController === runCtrl) activeAbortController = null;
               isAiGenerating = false;
               removeTypingBubble();

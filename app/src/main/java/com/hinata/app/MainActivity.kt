@@ -53,9 +53,25 @@ import android.webkit.WebViewClient
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.drawable.GradientDrawable
+import android.util.Base64
+import android.view.Gravity
+import android.widget.FrameLayout
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
 
 class MainActivity : AppCompatActivity() {
@@ -135,7 +151,14 @@ class MainActivity : AppCompatActivity() {
         private val NON_ALNUM_RX = Regex("[^a-z0-9]+")
     }
 
+    private lateinit var rootFrameContainer: FrameLayout
     private lateinit var webView: WebView
+    private var liveCameraContainer: FrameLayout? = null
+    private var livePreviewView: PreviewView? = null
+    private var liveCameraProvider: ProcessCameraProvider? = null
+    private var liveImageCapture: ImageCapture? = null
+    @Volatile
+    private var isLiveCameraEyeOn: Boolean = false
     private var voiceHelper: HinataVoiceHelper? = null
     private var liveCallHelper: HinataLiveCallHelper? = null
     private var memoryDb: HinataMemoryDb? = null
@@ -1378,6 +1401,178 @@ class MainActivity : AppCompatActivity() {
                     ?.takeIf { it.isNotBlank() } ?: "[]"
             } catch (_: Exception) {
                 "[]"
+            }
+        }
+
+        @JavascriptInterface
+        fun setLiveCameraEyeEnabled(enable: Boolean): Boolean {
+            if (!requireTrusted()) return false
+            if (enable && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.CAMERA), 105)
+                    webView.evaluateJavascript("window.onLiveCameraEyeState && window.onLiveCameraEyeState(false, 'Camera permission allow karein');", null)
+                }
+                return false
+            }
+            runOnUiThread {
+                if (enable) startLiveCameraEye() else stopLiveCameraEye()
+            }
+            return enable
+        }
+
+        @JavascriptInterface
+        fun captureLiveCameraFrameAsync(callbackId: String): Boolean {
+            if (!requireTrusted() || !isLiveCameraEyeOn) return false
+            val cap = liveImageCapture ?: return false
+            val cbSafe = JSONObject.quote(callbackId)
+            cap.takePicture(
+                ContextCompat.getMainExecutor(this@MainActivity),
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        Thread {
+                            var b64Out = ""
+                            try {
+                                val buf = image.planes[0].buffer
+                                val bytes = ByteArray(buf.remaining())
+                                buf.get(bytes)
+                                val rawBmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                if (rawBmp != null) {
+                                    val rot = image.imageInfo.rotationDegrees
+                                    val rotated = if (rot != 0) {
+                                        val m = Matrix().apply { postRotate(rot.toFloat()) }
+                                        Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true).also {
+                                            if (it !== rawBmp) rawBmp.recycle()
+                                        }
+                                    } else rawBmp
+                                    val maxSide = maxOf(rotated.width, rotated.height)
+                                    val finalBmp = if (maxSide > 768) {
+                                        val scale = 768f / maxSide.toFloat()
+                                        Bitmap.createScaledBitmap(
+                                            rotated,
+                                            (rotated.width * scale).toInt().coerceAtLeast(1),
+                                            (rotated.height * scale).toInt().coerceAtLeast(1),
+                                            true
+                                        ).also { if (it !== rotated) rotated.recycle() }
+                                    } else rotated
+                                    val baos = ByteArrayOutputStream()
+                                    finalBmp.compress(Bitmap.CompressFormat.JPEG, 76, baos)
+                                    finalBmp.recycle()
+                                    b64Out = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                try { image.close() } catch (_: Exception) {}
+                            }
+                            val qData = JSONObject.quote(b64Out)
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                                    webView.evaluateJavascript("window.onLiveCameraFrameReady && window.onLiveCameraFrameReady($cbSafe, $qData);", null)
+                                }
+                            }
+                        }.apply { name = "Lucy-LiveCamJpeg"; isDaemon = true }.start()
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                                webView.evaluateJavascript("window.onLiveCameraFrameReady && window.onLiveCameraFrameReady($cbSafe, '');", null)
+                            }
+                        }
+                    }
+                }
+            )
+            return true
+        }
+
+        @JavascriptInterface
+        fun planStructuredIntentAsync(reqId: String, rawCommand: String, recentHistory: String, activeTopic: String): Boolean {
+            if (!requireTrusted()) return false
+            val cleanKey = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                .getString("gemini_api_key", "")?.trim().orEmpty()
+            Thread {
+                val resJson = try {
+                    val res = LucyBrainEngine.planStructuredActionsBlocking(
+                        context = this@MainActivity,
+                        apiKey = cleanKey,
+                        rawCommand = rawCommand,
+                        recentHistory = recentHistory,
+                        activeTopicHint = activeTopic
+                    )
+                    JSONObject().apply {
+                        put("ok", res.ok)
+                        put("needsClarification", res.needsClarification)
+                        put("clarificationText", res.clarificationText)
+                        put("modelUsed", res.modelUsed)
+                        val arr = JSONArray()
+                        for (a in res.actions) {
+                            arr.put(JSONObject().apply {
+                                put("intent", a.intent)
+                                put("target_person", a.targetPerson)
+                                put("app_name", a.appName)
+                                put("message_body", a.messageBody)
+                                put("query", a.query)
+                                put("value", a.value)
+                                put("confidence", a.confidence)
+                                put("clarification_question", a.clarificationQuestion)
+                            })
+                        }
+                        put("actions", arr)
+                    }.toString()
+                } catch (_: Exception) {
+                    "{\"ok\":false}"
+                }
+                val cbSafe = JSONObject.quote(reqId)
+                val payloadSafe = JSONObject.quote(resJson)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
+                        webView.evaluateJavascript("window.onLucyBrainPlanResult && window.onLucyBrainPlanResult($cbSafe, $payloadSafe);", null)
+                    }
+                }
+            }.apply { name = "Lucy-BrainPlanner"; isDaemon = true }.start()
+            return true
+        }
+
+        @JavascriptInterface
+        fun lookupContactMatchesJson(query: String): String {
+            if (!requireTrusted()) return "[]"
+            val matches = AppLauncher.lookupContactMatches(this@MainActivity, query, maxMatches = 4)
+            val arr = JSONArray()
+            for ((name, num) in matches) {
+                arr.put(JSONObject().apply {
+                    put("name", name)
+                    put("number", num)
+                })
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun dialPhoneNumber(label: String, number: String): String {
+            if (!requireTrusted()) return "Untrusted origin"
+            val out = AppLauncher.openDialer(this@MainActivity, label, number)
+            return out.speakText.ifBlank { out.popupText }
+        }
+
+        @JavascriptInterface
+        fun getMemoryGraphJson(): String {
+            if (!requireTrusted()) return "{}"
+            return LucyMemoryGraph.exportJson(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun buildMemoryGraphContext(query: String): String {
+            if (!requireTrusted()) return ""
+            return LucyMemoryGraph.buildCompactPromptContext(this@MainActivity, query)
+        }
+
+        @JavascriptInterface
+        fun recordMemoryGraphNode(kind: String, fieldA: String, fieldB: String, fieldC: String) {
+            if (!requireTrusted()) return
+            when (kind.lowercase(Locale.ROOT)) {
+                "person" -> LucyMemoryGraph.upsertPerson(this@MainActivity, fieldA, fieldB, fieldC)
+                "preference" -> LucyMemoryGraph.upsertPreference(this@MainActivity, fieldA, fieldB)
+                "shortcut" -> LucyMemoryGraph.recordPersonalShortcut(this@MainActivity, fieldA, fieldB, fieldC)
+                "topic" -> LucyMemoryGraph.recordActiveTopic(this@MainActivity, fieldA, fieldB)
             }
         }
 
@@ -2888,8 +3083,16 @@ class MainActivity : AppCompatActivity() {
         if (::webView.isInitialized && webView.progress == 100 && isUrlTrustedForBridge(webView.url)) {
             flushPendingUnifiedHistoryToWeb(webView)
         }
+        rootFrameContainer = FrameLayout(this)
         webView = WebView(this)
-        setContentView(webView)
+        rootFrameContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootFrameContainer)
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -3476,7 +3679,7 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed || !isMainActivityForeground || !isAppInForeground || !isMainWindowFocused || !hasWindowFocus()) return false
         if ((SystemClock.elapsedRealtime() - coldStartAtMs) < 2500L) return false
         if (isBubbleManualCaptureActive || isManualNativeMicActive || isInAppWakePausedByUi || isHomeVoiceSpeaking) return false
-        if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(2500L)) return false
+        if (SystemClock.elapsedRealtime() < inAppWakeCooldownUntilMs || HinataVoiceHelper.isWithinPostTtsCooldown(350L)) return false
         if (liveCallHelper?.isActive() == true) return false
         val prefs = getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("in_app_wake_enabled", prefs.getBoolean("wake_word_enabled", false))) return false
@@ -3505,7 +3708,87 @@ class MainActivity : AppCompatActivity() {
         pauseUnifiedWakeServiceForAudio()
     }
 
+    private fun startLiveCameraEye() {
+        if (isFinishing || isDestroyed) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        isLiveCameraEyeOn = true
+        val dp = resources.displayMetrics.density
+        if (liveCameraContainer == null) {
+            val wPx = (118 * dp).toInt()
+            val hPx = (156 * dp).toInt()
+            val radiusPx = 18f * dp
+            val preview = PreviewView(this).apply {
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            }
+            livePreviewView = preview
+            val card = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = radiusPx
+                    setColor(Color.parseColor("#0B0C0E"))
+                    setStroke((2 * dp).toInt().coerceAtLeast(1), Color.parseColor("#00E5FF"))
+                }
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                    }
+                }
+                val pad = (2 * dp).toInt()
+                setPadding(pad, pad, pad, pad)
+                addView(
+                    preview,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            liveCameraContainer = card
+            val lp = FrameLayout.LayoutParams(wPx, hPx).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = (64 * dp).toInt()
+                marginEnd = (16 * dp).toInt()
+            }
+            rootFrameContainer.addView(card, lp)
+        }
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                if (!isLiveCameraEyeOn || isFinishing || isDestroyed) return@addListener
+                val provider = future.get()
+                liveCameraProvider = provider
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(livePreviewView?.surfaceProvider)
+                }
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                liveImageCapture = capture
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                webView.evaluateJavascript("window.onLiveCameraEyeState && window.onLiveCameraEyeState(true, 'Live Eye ON');", null)
+            } catch (_: Exception) {
+                stopLiveCameraEye()
+                webView.evaluateJavascript("window.onLiveCameraEyeState && window.onLiveCameraEyeState(false, 'Camera start nahi ho saki');", null)
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun stopLiveCameraEye() {
+        isLiveCameraEyeOn = false
+        liveImageCapture = null
+        try { liveCameraProvider?.unbindAll() } catch (_: Exception) {}
+        liveCameraProvider = null
+        liveCameraContainer?.let { card ->
+            try { rootFrameContainer.removeView(card) } catch (_: Exception) {}
+        }
+        liveCameraContainer = null
+        livePreviewView = null
+    }
+
     override fun onDestroy() {
+        stopLiveCameraEye()
         isAppInForeground = false
         isMainActivityForeground = false
         if (activeMainRef?.get() === this) activeMainRef = null
@@ -3798,6 +4081,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        stopLiveCameraEye()
+        if (::webView.isInitialized && isTrustedWebOrigin) {
+            try { webView.evaluateJavascript("window.onLiveCameraEyeState && window.onLiveCameraEyeState(false, '');", null) } catch (_: Exception) {}
+        }
         isMainActivityForeground = false
         isAppInForeground = false
         isMainWindowFocused = false

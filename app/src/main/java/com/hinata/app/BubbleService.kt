@@ -363,6 +363,23 @@ class BubbleService : Service() {
         val expiresAtMs: Long
     )
 
+    private data class PendingDisambiguation(
+        val intentType: String,
+        val matches: List<Pair<String, String>>,
+        val messageBody: String,
+        val remainingActions: List<LucyBrainEngine.StructuredAction>,
+        val expiresAtMs: Long
+    )
+
+    private data class PendingIrreversibleConfirm(
+        val intentType: String,
+        val recipientName: String,
+        val recipientNumber: String,
+        val messageBody: String,
+        val remainingActions: List<LucyBrainEngine.StructuredAction>,
+        val expiresAtMs: Long
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val wakeHandler = Handler(Looper.getMainLooper())
     @Volatile
@@ -385,6 +402,10 @@ class BubbleService : Service() {
     private var followUpCycleCountForTurn: Int = 0
     @Volatile
     private var pendingWhatsAppConfirm: PendingWhatsAppConfirm? = null
+    @Volatile
+    private var pendingDisambiguation: PendingDisambiguation? = null
+    @Volatile
+    private var pendingIrreversibleConfirm: PendingIrreversibleConfirm? = null
     @Volatile
     private var wasMediaPlayingBeforeCapture: Boolean = false
     @Volatile
@@ -3729,6 +3750,71 @@ class BubbleService : Service() {
 
         appendBubbleTurn("user", raw)
 
+        val pendingDisamb = pendingDisambiguation
+        if (pendingDisamb != null) {
+            if (System.currentTimeMillis() > pendingDisamb.expiresAtMs) {
+                pendingDisambiguation = null
+            } else {
+                val chosen = resolveDisambiguatedChoice(raw, pendingDisamb.matches)
+                if (chosen != null) {
+                    pendingDisambiguation = null
+                    executeResolvedIrreversibleOrAsk(
+                        intentType = pendingDisamb.intentType,
+                        recipient = chosen,
+                        messageBody = pendingDisamb.messageBody,
+                        remainingActions = pendingDisamb.remainingActions
+                    )
+                    return
+                }
+                if (Regex("^(?:nahi|cancel|chhodo|mat\\s*karo|नहीं|कैंसल)$", RegexOption.IGNORE_CASE).containsMatchIn(raw.trim())) {
+                    pendingDisambiguation = null
+                    showPopup("Lucy", "Theek hai, cancel kar diya.", autoHide = true, hideDelayMs = 2200L)
+                    speakHindi("Theek hai, cancel kar diya.")
+                    return
+                }
+                pendingDisambiguation = null
+            }
+        }
+
+        val pendingIrrev = pendingIrreversibleConfirm
+        if (pendingIrrev != null) {
+            if (System.currentTimeMillis() > pendingIrrev.expiresAtMs) {
+                pendingIrreversibleConfirm = null
+            } else {
+                val lowReply = raw.lowercase().trim()
+                if (Regex("^(?:haan|han|yes|ok|okay|theek|thik|bhej\\s*do|bhejo|laga\\s*do|call\\s*karo|kar\\s*do|हां|हाँ|भेज\\s*दो|लगा\\s*दो|कॉल\\s*करो)(?:[\\s,.!]|$)").containsMatchIn(lowReply)) {
+                    pendingIrreversibleConfirm = null
+                    if (pendingIrrev.intentType == "phone_call") {
+                        val out = AppLauncher.openDialer(this, pendingIrrev.recipientName, pendingIrrev.recipientNumber)
+                        presentLaunchOutcome(out, hideDelayMs = 3500L)
+                    } else {
+                        val out = AppLauncher.openWhatsAppChatWithPrefill(this, pendingIrrev.recipientNumber, pendingIrrev.messageBody)
+                        if (out.ok) {
+                            pendingWhatsAppConfirm = PendingWhatsAppConfirm(
+                                recipient = pendingIrrev.recipientName,
+                                messageText = pendingIrrev.messageBody,
+                                expiresAtMs = System.currentTimeMillis() + 45_000L
+                            )
+                        }
+                        presentLaunchOutcome(out, hideDelayMs = 4500L)
+                    }
+                    if (pendingIrrev.remainingActions.isNotEmpty()) {
+                        mainHandler.postDelayed({
+                            runStructuredActionQueue(pendingIrrev.remainingActions, 0, raw, inGame, mutableListOf())
+                        }, 900L)
+                    }
+                    return
+                }
+                if (Regex("^(?:nahi|na|no|cancel|mat\\s*(?:bhejo|laga|karo)|नहीं|कैंसल)(?:[\\s,.!]|$)").containsMatchIn(lowReply)) {
+                    pendingIrreversibleConfirm = null
+                    showPopup("Lucy", "Theek hai, action cancel kar diya.", autoHide = true, hideDelayMs = 2400L)
+                    speakHindi("Theek hai, nahi kiya.")
+                    return
+                }
+                pendingIrreversibleConfirm = null
+            }
+        }
+
         val pendingWa = pendingWhatsAppConfirm
         if (pendingWa != null) {
             if (System.currentTimeMillis() > pendingWa.expiresAtMs) {
@@ -4032,29 +4118,30 @@ class BubbleService : Service() {
                 }
                 val cleanBody = devanagariToHinglish(cmd.messageText).trim().ifEmpty { cmd.messageText.trim() }
                 ioExecutor.execute {
-                    val out = AppLauncher.openWhatsAppChatWithPrefill(this@BubbleService, cmd.recipientName, cleanBody)
+                    val matches = AppLauncher.lookupContactMatches(this@BubbleService, cmd.recipientName, maxMatches = 4)
                     mainHandler.post {
                         if (isServiceDestroyed) return@post
-                        if (out.ok) {
-                            pendingWhatsAppConfirm = PendingWhatsAppConfirm(
-                                recipient = out.label.ifBlank { cmd.recipientName },
-                                messageText = cleanBody,
-                                expiresAtMs = System.currentTimeMillis() + 45_000L
+                        if (matches.size >= 2) {
+                            pendingDisambiguation = PendingDisambiguation(
+                                intentType = "whatsapp_message",
+                                matches = matches,
+                                messageBody = cleanBody,
+                                remainingActions = emptyList(),
+                                expiresAtMs = System.currentTimeMillis() + 40_000L
                             )
-                            lastCommandHadBubbleVoiceOrigin = true
-                            suppressNextFollowUp = false
-                            followUpCycleCountForTurn = 0
-                            mainHandler.postDelayed({
-                                val fgWa = HinataAccessibilityService.getCurrentForegroundPackage().lowercase()
-                                if (fgWa == "com.whatsapp" || fgWa == "com.whatsapp.w4b") {
-                                    val existing = HinataAccessibilityService.readFocusedEditableText().trim()
-                                    if (existing.isEmpty()) {
-                                        HinataAccessibilityService.typeTextIntoFocusedField(cleanBody)
-                                    }
-                                }
-                            }, 1300L)
+                            val opts = matches.take(2).joinToString(" ya ") { it.first }
+                            val qAsk = "Kaunse ${cmd.recipientName} ko — $opts?"
+                            showPopup("💬 Contact Chunein", qAsk, autoHide = true, hideDelayMs = 5200L)
+                            speakHindi(qAsk)
+                            return@post
                         }
-                        presentLaunchOutcome(out, hideDelayMs = 5200L)
+                        val targetMatch = matches.firstOrNull()
+                        if (targetMatch != null) {
+                            executeResolvedIrreversibleOrAsk("whatsapp_message", targetMatch, cleanBody, emptyList())
+                        } else {
+                            val out = AppLauncher.openWhatsAppChatWithPrefill(this@BubbleService, cmd.recipientName, cleanBody)
+                            presentLaunchOutcome(out, hideDelayMs = 5200L)
+                        }
                     }
                 }
             }
@@ -4690,6 +4777,227 @@ class BubbleService : Service() {
         }
     }
 
+    private fun resolveDisambiguatedChoice(rawReply: String, matches: List<Pair<String, String>>): Pair<String, String>? {
+        if (matches.isEmpty()) return null
+        val low = rawReply.lowercase().trim()
+        if (Regex("\\b(1|first|pehla|pehle|pahla)\\b").containsMatchIn(low)) return matches[0]
+        if (matches.size >= 2 && Regex("\\b(2|second|dusra|doosra)\\b").containsMatchIn(low)) return matches[1]
+        if (matches.size >= 3 && Regex("\\b(3|third|teesra|tisra)\\b").containsMatchIn(low)) return matches[2]
+        return matches.firstOrNull { (name, _) ->
+            val nl = name.lowercase()
+            nl.contains(low) || low.contains(nl) || nl.split(" ").any { part -> part.length >= 2 && low.contains(part) }
+        }
+    }
+
+    private fun executeResolvedIrreversibleOrAsk(
+        intentType: String,
+        recipient: Pair<String, String>,
+        messageBody: String,
+        remainingActions: List<LucyBrainEngine.StructuredAction>
+    ) {
+        if (intentType == "whatsapp_message") {
+            val preview = messageBody.take(70)
+            pendingIrreversibleConfirm = PendingIrreversibleConfirm(
+                intentType = "whatsapp_message",
+                recipientName = recipient.first,
+                recipientNumber = recipient.second,
+                messageBody = messageBody,
+                remainingActions = remainingActions,
+                expiresAtMs = System.currentTimeMillis() + 45_000L
+            )
+            val msg = "${recipient.first} ko WhatsApp message \"$preview\" likh kar bhejoon?"
+            showPopup("💬 Confirm WhatsApp", msg, autoHide = true, hideDelayMs = 5500L)
+            lastCommandHadBubbleVoiceOrigin = true
+            suppressNextFollowUp = false
+            followUpCycleCountForTurn = 0
+            speakHindi(msg)
+        } else if (intentType == "phone_call") {
+            pendingIrreversibleConfirm = PendingIrreversibleConfirm(
+                intentType = "phone_call",
+                recipientName = recipient.first,
+                recipientNumber = recipient.second,
+                messageBody = "",
+                remainingActions = remainingActions,
+                expiresAtMs = System.currentTimeMillis() + 45_000L
+            )
+            val msg = "${recipient.first} ko call lagaun?"
+            showPopup("📞 Confirm Call", msg, autoHide = true, hideDelayMs = 5000L)
+            lastCommandHadBubbleVoiceOrigin = true
+            suppressNextFollowUp = false
+            followUpCycleCountForTurn = 0
+            speakHindi(msg)
+        }
+    }
+
+    private fun dispatchStructuredActionOrToolRouter(
+        apiKey: String,
+        raw: String,
+        fgPkg: String,
+        memSum: String,
+        inGame: Boolean,
+        histCtx: String
+    ) {
+        ioExecutor.execute {
+            val brainRes = LucyBrainEngine.planStructuredActionsBlocking(
+                context = this@BubbleService,
+                apiKey = apiKey,
+                rawCommand = raw,
+                recentHistory = histCtx
+            )
+            mainHandler.post {
+                if (isServiceDestroyed) return@post
+                if (brainRes.ok && brainRes.needsClarification) {
+                    val qTxt = brainRes.clarificationText.ifBlank { "Thoda clear bolein — kya karna hai?" }
+                    showPopup("Lucy Clarification", qTxt, autoHide = true, hideDelayMs = 4500L)
+                    lastCommandHadBubbleVoiceOrigin = true
+                    suppressNextFollowUp = false
+                    followUpCycleCountForTurn = 0
+                    speakHindi(qTxt)
+                    return@post
+                }
+                if (brainRes.ok && brainRes.actions.isNotEmpty()) {
+                    val first = brainRes.actions[0]
+                    if (first.intent != "chat") {
+                        LucyMemoryGraph.recordPersonalShortcut(this@BubbleService, raw, first.intent, first.targetPerson.ifEmpty { first.appName }, first.value)
+                        runStructuredActionQueue(brainRes.actions, 0, raw, inGame, mutableListOf())
+                        return@post
+                    }
+                }
+                dispatchToolRouter(apiKey, raw, fgPkg, memSum, inGame, histCtx)
+            }
+        }
+    }
+
+    private fun runStructuredActionQueue(
+        actions: List<LucyBrainEngine.StructuredAction>,
+        index: Int,
+        raw: String,
+        inGame: Boolean,
+        summaries: MutableList<String>
+    ) {
+        if (isServiceDestroyed) return
+        if (index >= actions.size) {
+            if (summaries.isNotEmpty()) {
+                val combined = summaries.filter { it.isNotBlank() }.joinToString(", aur ")
+                if (combined.isNotBlank()) {
+                    showPopup("✅ Lucy Done", combined, autoHide = true, hideDelayMs = 4500L)
+                    speakHindi(combined)
+                }
+            }
+            return
+        }
+        val act = actions[index]
+        val remaining = if (index + 1 < actions.size) actions.subList(index + 1, actions.size) else emptyList()
+
+        if ((act.intent == "whatsapp_message" || act.intent == "phone_call") && act.targetPerson.isNotBlank()) {
+            val resolvedAlias = LucyMemoryGraph.resolvePersonAlias(this, act.targetPerson) ?: act.targetPerson
+            val matches = AppLauncher.lookupContactMatches(this, resolvedAlias, maxMatches = 4)
+            if (matches.size >= 2) {
+                pendingDisambiguation = PendingDisambiguation(
+                    intentType = act.intent,
+                    matches = matches,
+                    messageBody = act.messageBody,
+                    remainingActions = remaining,
+                    expiresAtMs = System.currentTimeMillis() + 40_000L
+                )
+                val opts = matches.take(2).joinToString(" ya ") { it.first }
+                val prefixDone = if (summaries.isNotEmpty()) summaries.joinToString(", ") + ". " else ""
+                val qAsk = "${prefixDone}Kaunse $resolvedAlias ko — $opts?"
+                showPopup("Lucy Contact", qAsk, autoHide = true, hideDelayMs = 5200L)
+                speakHindi(qAsk)
+                return
+            } else if (matches.size == 1) {
+                executeResolvedIrreversibleOrAsk(act.intent, matches[0], act.messageBody, remaining)
+                return
+            }
+        }
+
+        val outcome: StepExecOutcome = when (act.intent) {
+            "toggle_torch" -> {
+                val turnOn = !act.value.equals("off", ignoreCase = true)
+                val (ok, msg) = HinataDeviceControls.setFlashlight(this, turnOn)
+                StepExecOutcome(ok, msg)
+            }
+            "volume" -> {
+                val v = act.value.lowercase()
+                val stream = if (v.startsWith("ring")) "ring" else "music"
+                val pct = Regex("(\\d+)").find(v)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+                val mode = when {
+                    v.contains("mute") -> "mute"
+                    v.contains("full") -> "full"
+                    v.contains("down") -> "down"
+                    pct in 0..100 -> "percent"
+                    else -> "up"
+                }
+                val (ok, msg) = HinataDeviceControls.adjustVolume(this, mode, pct, stream)
+                StepExecOutcome(ok, msg)
+            }
+            "alarm" -> {
+                val tm = Regex("(\\d{1,2})[:.](\\d{2})").find(act.value)
+                val h = tm?.groupValues?.get(1)?.toIntOrNull() ?: 7
+                val m = tm?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                val out = if (inGame) {
+                    val msg = scheduleBackgroundAlarm(h, m)
+                    LaunchOutcome(true, popupText = msg, speakText = msg)
+                } else {
+                    AppLauncher.setAlarm(this, h, m)
+                }
+                StepExecOutcome(out.ok, out.popupText.ifBlank { out.speakText })
+            }
+            "timer" -> {
+                val secs = act.value.toIntOrNull() ?: 60
+                val out = AppLauncher.setTimer(this, secs)
+                StepExecOutcome(out.ok, out.popupText.ifBlank { out.speakText })
+            }
+            "youtube_play" -> {
+                val q = act.query.ifEmpty { raw }
+                val out = AppLauncher.openYouTube(this, q)
+                if (out.ok && !inGame && HinataAccessibilityService.instance != null) {
+                    HinataAccessibilityService.scheduleAutoSelectFirstYouTubeVideo(1550L)
+                }
+                StepExecOutcome(out.ok, out.popupText)
+            }
+            "toggle_settings" -> {
+                val (_, msg) = when (act.value.lowercase()) {
+                    "wifi" -> HinataDeviceControls.openWifiPanel(this)
+                    "bluetooth" -> HinataDeviceControls.openBluetoothSettings(this)
+                    "dnd_on" -> HinataDeviceControls.toggleDnd(this, true)
+                    "dnd_off" -> HinataDeviceControls.toggleDnd(this, false)
+                    else -> {
+                        val s = AppLauncher.openSettings(this)
+                        s.ok to s.popupText
+                    }
+                }
+                StepExecOutcome(true, msg)
+            }
+            "open_app" -> {
+                val out = AppLauncher.openDynamicApp(this, act.appName.ifEmpty { act.query })
+                StepExecOutcome(out.ok, out.popupText.ifBlank { out.speakText })
+            }
+            "camera_vision" -> {
+                launchCameraVision(act.query.ifEmpty { raw })
+                StepExecOutcome(true, "Camera khol diya")
+            }
+            "chat" -> {
+                val reply = act.query.ifBlank { raw }
+                StepExecOutcome(true, reply)
+            }
+            else -> StepExecOutcome(false, "Ye step clear nahi ho saka")
+        }
+
+        summaries.add(outcome.summaryText)
+        if (!outcome.ok && remaining.isNotEmpty()) {
+            // Stop cleanly on failed step and report without restarting prior steps
+            val doneMsg = summaries.joinToString(", lekin ").trim()
+            showPopup("Lucy Action Check", doneMsg, autoHide = true, hideDelayMs = 4500L)
+            speakHindi(doneMsg)
+            return
+        }
+        mainHandler.postDelayed({
+            runStructuredActionQueue(actions, index + 1, raw, inGame, summaries)
+        }, 400L)
+    }
+
     private fun routeViaAiPlannerOrFallback(apiKey: String, raw: String, inGame: Boolean) {
         if (apiKey.isNotEmpty()) {
             val fgPkg = HinataAccessibilityService.getCurrentForegroundPackage()
@@ -4703,11 +5011,11 @@ class BubbleService : Service() {
                         .ifBlank { db.formatMemorySummary(8) }
                     mainHandler.post {
                         if (isServiceDestroyed) return@post
-                        dispatchToolRouter(apiKey, raw, fgPkg, memSum, inGame, histCtx)
+                        dispatchStructuredActionOrToolRouter(apiKey, raw, fgPkg, memSum, inGame, histCtx)
                     }
                 }
             } else {
-                dispatchToolRouter(apiKey, raw, fgPkg, "", inGame, histCtx)
+                dispatchStructuredActionOrToolRouter(apiKey, raw, fgPkg, "", inGame, histCtx)
             }
             return
         }

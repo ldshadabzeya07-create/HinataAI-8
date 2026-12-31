@@ -870,11 +870,12 @@ object AppLauncher {
         val cleanArg = recipientQuery.trim()
         val cleanMsg = messageText.trim()
         val digitsOnly = cleanArg.replace(Regex("[^0-9+]"), "")
-        val resolved = if (digitsOnly.length >= 7) {
-            cleanArg to digitsOnly
+        val resolvedList = if (digitsOnly.length >= 7) {
+            listOf(cleanArg to digitsOnly)
         } else {
-            lookupContactPhone(context, cleanArg)
+            lookupContactMatches(context, cleanArg, maxMatches = 4)
         }
+        val resolved = resolvedList.firstOrNull()
         if (resolved == null) {
             val missingDetail = if (cleanArg.isEmpty()) "contact number nahi mila" else "$cleanArg contact nahi mila"
             if (cleanMsg.isNotEmpty()) {
@@ -944,8 +945,18 @@ object AppLauncher {
     }
 
     fun lookupContactPhone(context: Context, queryName: String): Pair<String, String>? {
-        val q = queryName.lowercase().trim()
-        if (q.isEmpty()) return null
+        val matches = lookupContactMatches(context, queryName, maxMatches = 1)
+        return matches.firstOrNull()
+    }
+
+    /**
+     * Returns up to [maxMatches] distinct matching contacts for smart disambiguation
+     * (e.g., 2+ "Ali" contacts -> "Kaunse Ali ko — Ali Bhai ya Ali Khan?").
+     */
+    fun lookupContactMatches(context: Context, queryName: String, maxMatches: Int = 5): List<Pair<String, String>> {
+        val resolvedAlias = LucyMemoryGraph.resolvePersonAlias(context, queryName)
+        val q = (resolvedAlias ?: queryName).lowercase().trim()
+        if (q.isEmpty()) return emptyList()
         return try {
             val uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
             val proj = arrayOf(
@@ -953,24 +964,27 @@ object AppLauncher {
                 android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
             )
             val cleanRx = Regex("[^0-9+]")
+            val exactMatches = mutableListOf<Pair<String, String>>()
+            val partialMatches = mutableListOf<Pair<String, String>>()
+            val seenNames = HashSet<String>()
             context.contentResolver.query(uri, proj, null, null, null)?.use { cursor ->
-                var bestName = ""
-                var bestNum = ""
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(0)?.trim().orEmpty()
                     val num = cursor.getString(1)?.replace(cleanRx, "")?.trim().orEmpty()
                     if (name.isEmpty() || num.isEmpty()) continue
                     val nl = name.lowercase()
-                    if (nl == q) return name to num
-                    if (bestNum.isEmpty() && nl.contains(q)) {
-                        bestName = name
-                        bestNum = num
+                    if (!seenNames.add(nl)) continue
+                    if (nl == q) {
+                        exactMatches.add(name to num)
+                    } else if (nl.contains(q)) {
+                        partialMatches.add(name to num)
                     }
                 }
-                if (bestNum.isNotEmpty()) bestName to bestNum else null
             }
+            if (exactMatches.isNotEmpty()) exactMatches.take(maxMatches)
+            else partialMatches.take(maxMatches)
         } catch (_: Exception) {
-            null
+            emptyList()
         }
     }
 }
