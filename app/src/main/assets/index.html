@@ -6586,9 +6586,60 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     };
 
     async function tryExecuteDeviceCommand(cmd) {
-      const raw = cmd.trim();
+      const raw = String(cmd || '').trim();
       const normRaw = normalizeHindiDigitsJs(raw);
       const l = normRaw.toLowerCase();
+      if (!l) return false;
+
+      if (pendingWebDisambiguation) {
+        if (Date.now() > pendingWebDisambiguation.expiresAt) {
+          pendingWebDisambiguation = null;
+        } else {
+          const picked = resolveWebDisambiguationChoice(raw, pendingWebDisambiguation.matches);
+          const ctxDis = pendingWebDisambiguation;
+          pendingWebDisambiguation = null;
+          if (picked) {
+            executeResolvedWebIrreversibleOrAsk(ctxDis.intentType, picked, ctxDis.messageBody, ctxDis.remainingActions);
+            return true;
+          }
+          if (/^(?:nahi|cancel|chhodo|mat\s*karo|नहीं|कैंसल)$/i.test(l)) {
+            addBubble('Hinata', 'Theek hai, cancel kar diya.');
+            return true;
+          }
+        }
+      }
+
+      if (pendingWebIrreversibleConfirm) {
+        if (Date.now() > pendingWebIrreversibleConfirm.expiresAt) {
+          pendingWebIrreversibleConfirm = null;
+        } else {
+          const irv = pendingWebIrreversibleConfirm;
+          pendingWebIrreversibleConfirm = null;
+          if (/^(?:haan|han|yes|ok|okay|theek|thik|bhej\s*do|bhejo|laga\s*do|call\s*karo|kar\s*do|हां|हाँ|भेज\s*दो|लगा\s*दो|कॉल\s*करो)(?:[\s,.!]|$)/i.test(l)) {
+            if (irv.intentType === 'phone_call' && window.AndroidBridge?.dialPhoneNumber) {
+              const dialMsg = window.AndroidBridge.dialPhoneNumber(irv.recipientName, irv.recipientNumber);
+              addBubble('Hinata', escapeHtml(dialMsg));
+            } else if (irv.intentType === 'whatsapp_message' && window.AndroidBridge?.prepareWhatsAppMessage) {
+              const resObj = JSON.parse(window.AndroidBridge.prepareWhatsAppMessage(irv.recipientNumber, irv.messageBody) || '{}');
+              if (resObj.ok) {
+                pendingWaConfirmWeb = { recipient: irv.recipientName, message: irv.messageBody, expiresAt: Date.now() + 45000 };
+                addBubble('Hinata', `<strong>${escapeHtml(irv.recipientName)}</strong> ke chat mein message likh diya hai — kya ab final Send tap kar doon?`);
+              } else {
+                addBubble('Hinata', escapeHtml(resObj.popupText || 'WhatsApp open nahi ho saka.'));
+              }
+            }
+            if (irv.remainingActions && irv.remainingActions.length) {
+              await executeStructuredBrainQueueWeb(irv.remainingActions, 0, raw, []);
+            }
+            return true;
+          }
+          if (/^(?:nahi|na|no|cancel|mat\s*(?:bhejo|laga|karo)|नहीं|कैंसल)(?:[\s,.!]|$)/i.test(l)) {
+            addBubble('Hinata', appendTopicResumeBridgeIfActive('Theek hai, action cancel kar diya.'));
+            return true;
+          }
+        }
+      }
+
       const prefix = '';
       const wantsFullVolume = /(full volume|फुल वॉल्यूम|volume full|awaz full|आवाज फुल)/i.test(l);
       const looksLikeAction =
@@ -6733,61 +6784,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           addBubble('Hinata', `${prefix}${timePart}Abhi live weather data fetch nahi ho pa raha — internet ya Location ON karke dubara poochhein.`);
         }
         return true;
-      }
-
-      const raw = String(rawCmd || '').trim();
-      const normRaw = normalizeHindiDigitsJs(raw);
-      const l = normRaw.toLowerCase();
-      if (!l) return false;
-      const myCmdId = activeCommandId;
-
-      if (pendingWebDisambiguation) {
-        if (Date.now() > pendingWebDisambiguation.expiresAt) {
-          pendingWebDisambiguation = null;
-        } else {
-          const picked = resolveWebDisambiguationChoice(raw, pendingWebDisambiguation.matches);
-          const ctxDis = pendingWebDisambiguation;
-          pendingWebDisambiguation = null;
-          if (picked) {
-            executeResolvedWebIrreversibleOrAsk(ctxDis.intentType, picked, ctxDis.messageBody, ctxDis.remainingActions);
-            return true;
-          }
-          if (/^(?:nahi|cancel|chhodo|mat\s*karo|नहीं|कैंसल)$/i.test(l)) {
-            addBubble('Hinata', 'Theek hai, cancel kar diya.');
-            return true;
-          }
-        }
-      }
-
-      if (pendingWebIrreversibleConfirm) {
-        if (Date.now() > pendingWebIrreversibleConfirm.expiresAt) {
-          pendingWebIrreversibleConfirm = null;
-        } else {
-          const irv = pendingWebIrreversibleConfirm;
-          pendingWebIrreversibleConfirm = null;
-          if (/^(?:haan|han|yes|ok|okay|theek|thik|bhej\s*do|bhejo|laga\s*do|call\s*karo|kar\s*do|हां|हाँ|भेज\s*दो|लगा\s*दो|कॉल\s*करो)(?:[\s,.!]|$)/i.test(l)) {
-            if (irv.intentType === 'phone_call' && window.AndroidBridge?.dialPhoneNumber) {
-              const dialMsg = window.AndroidBridge.dialPhoneNumber(irv.recipientName, irv.recipientNumber);
-              addBubble('Hinata', escapeHtml(dialMsg));
-            } else if (irv.intentType === 'whatsapp_message' && window.AndroidBridge?.prepareWhatsAppMessage) {
-              const resObj = JSON.parse(window.AndroidBridge.prepareWhatsAppMessage(irv.recipientNumber, irv.messageBody) || '{}');
-              if (resObj.ok) {
-                pendingWaConfirmWeb = { recipient: irv.recipientName, message: irv.messageBody, expiresAt: Date.now() + 45000 };
-                addBubble('Hinata', `<strong>${escapeHtml(irv.recipientName)}</strong> ke chat mein message likh diya hai — kya ab final Send tap kar doon?`);
-              } else {
-                addBubble('Hinata', escapeHtml(resObj.popupText || 'WhatsApp open nahi ho saka.'));
-              }
-            }
-            if (irv.remainingActions && irv.remainingActions.length) {
-              await executeStructuredBrainQueueWeb(irv.remainingActions, 0, raw, []);
-            }
-            return true;
-          }
-          if (/^(?:nahi|na|no|cancel|mat\s*(?:bhejo|laga|karo)|नहीं|कैंसल)(?:[\s,.!]|$)/i.test(l)) {
-            addBubble('Hinata', appendTopicResumeBridgeIfActive('Theek hai, action cancel kar diya.'));
-            return true;
-          }
-        }
       }
 
       if (pendingWaConfirmWeb) {
