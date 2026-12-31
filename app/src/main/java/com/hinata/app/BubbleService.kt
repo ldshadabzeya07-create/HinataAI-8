@@ -4568,9 +4568,9 @@ class BubbleService : Service() {
             context = this@BubbleService,
             apiKey = apiKey,
             contents = contents,
-            connectTimeoutMs = 4200,
-            readTimeoutMs = 6500,
-            overallBudgetMs = 12000L
+            connectTimeoutMs = 4500,
+            readTimeoutMs = 12000,
+            overallBudgetMs = 24000L
         )
         if (res.ok && res.text.isNotBlank()) return res.text.trim()
 
@@ -4806,7 +4806,7 @@ class BubbleService : Service() {
                 val sysText = "You are Lucy (also recognize Hinata or Lusi if spoken by mistake). Live Clock: $nowClock. " +
                     (if (memCtx.isNotBlank()) "USER MEMORIES:\n$memCtx\n" else "") +
                     (if (histCtx.isNotBlank()) "RECENT CONTEXT:\n$histCtx\n" else "") +
-                    "$vibeGuide Understand Hinglish voice-to-text typos silently. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9)."
+                    "$vibeGuide ${HinataAiRouter.DIRECT_ACTIONABLE_RULE} Understand Hinglish voice-to-text typos silently. Always write all numbers, dates, times, and rupee amounts in standard English digits (0-9)."
                 val sysInstruction = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysText)))
                 val contents = JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", raw))))
                 val res = HinataAiRouter.generateContentWithFallback(
@@ -4815,8 +4815,8 @@ class BubbleService : Service() {
                     contents = contents,
                     systemInstruction = sysInstruction,
                     connectTimeoutMs = 4500,
-                    readTimeoutMs = 7500,
-                    overallBudgetMs = 11000L
+                    readTimeoutMs = 12000,
+                    overallBudgetMs = 24000L
                 )
                 mainHandler.post {
                     if (isServiceDestroyed) return@post

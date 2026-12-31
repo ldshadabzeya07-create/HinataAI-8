@@ -34,9 +34,17 @@ object HinataAiRouter {
         "gemini-3.5-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-3.8-flash",
-        "gemini-3.5-flash",
-        "gemini-2.5-flash"
+        "gemini-3.5-flash"
     )
+
+    const val DIRECT_ACTIONABLE_RULE =
+        "DIRECT & ACTIONABLE RULE: When the user asks a practical or informational question " +
+            "(like loans, government schemes, business steps, documents, study, or tech), " +
+            "give the COMPLETE, concrete, clear answer IMMEDIATELY in ONE concise reply " +
+            "(exact steps, required documents, official portal/process, eligibility). " +
+            "NEVER stall, deflect, or drag the answer across multiple messages by asking filler questions " +
+            "like 'Batao pehle yeh document ready hai kya?' or 'Kya naya plan soch rahe ho?' before giving the full answer. " +
+            "Keep Girlfriend Mode warm and affectionate, but be sharp, clear, and direct."
 
     private val NON_TEXT_MODEL_RE = Regex(
         "(image|tts|audio|live|transcribe|embedding|imagen|veo|lyria|decision|robotics|aqa|nano-banana)",
@@ -47,6 +55,7 @@ object HinataAiRouter {
         val low = id.trim().lowercase()
         if (!low.startsWith("gemini")) return false
         if (low.contains("2.0")) return false
+        if (low == "gemini-2.5-flash") return false
         return !NON_TEXT_MODEL_RE.containsMatchIn(low)
     }
 
@@ -83,7 +92,6 @@ object HinataAiRouter {
             low.contains("3.") && low.contains("flash") -> 86
             low.contains("4.") && low.contains("flash-lite") -> 94
             low.contains("4.") && low.contains("flash") -> 84
-            low.contains("2.5-flash") -> 75
             low.contains("flash-lite") -> 70
             low.contains("flash") -> 55
             else -> 10
@@ -292,12 +300,31 @@ object HinataAiRouter {
         systemInstruction: JSONObject? = null,
         responseMimeType: String? = null,
         connectTimeoutMs: Int = 4000,
-        readTimeoutMs: Int = 6000,
-        overallBudgetMs: Long = 12000L
+        readTimeoutMs: Int = 12000,
+        overallBudgetMs: Long = 24000L
     ): TextCallResult {
         val cleanKey = apiKey.replace(Regex("[\\s'\"]+"), "").trim()
         if (cleanKey.isEmpty()) {
             return TextCallResult(ok = false, stage = "Key Check", errorMessage = "API key empty", fatalAuthOrQuota = true)
+        }
+        val effectiveReadTimeoutMs = readTimeoutMs.coerceAtLeast(12000)
+        val effectiveBudgetMs = overallBudgetMs.coerceAtLeast(24000L)
+        val effectiveSystemInstruction = if (systemInstruction != null && responseMimeType.isNullOrBlank()) {
+            try {
+                val existingParts = systemInstruction.optJSONArray("parts")
+                val existingText = existingParts?.optJSONObject(0)?.optString("text", "").orEmpty()
+                if (existingParts != null && !existingText.contains("DIRECT & ACTIONABLE RULE")) {
+                    JSONObject(systemInstruction.toString()).apply {
+                        optJSONArray("parts")?.optJSONObject(0)?.put("text", "$existingText\n$DIRECT_ACTIONABLE_RULE")
+                    }
+                } else {
+                    systemInstruction
+                }
+            } catch (_: Exception) {
+                systemInstruction
+            }
+        } else {
+            systemInstruction
         }
 
         val queue = ArrayDeque(getOrderedModels(context).take(3))
@@ -310,7 +337,7 @@ object HinataAiRouter {
         val startElapsed = SystemClock.elapsedRealtime()
 
         while ((queue.isNotEmpty() || !discoveryAttempted) &&
-            (SystemClock.elapsedRealtime() - startElapsed) < overallBudgetMs &&
+            (SystemClock.elapsedRealtime() - startElapsed) < effectiveBudgetMs &&
             tried.size < 4
         ) {
             if (queue.isEmpty()) {
@@ -333,13 +360,14 @@ object HinataAiRouter {
             var omitThinking = false
             var stripMime = false
             var retried400 = false
+            var retried503 = false
 
-            while ((SystemClock.elapsedRealtime() - startElapsed) < overallBudgetMs) {
+            while ((SystemClock.elapsedRealtime() - startElapsed) < effectiveBudgetMs) {
                 var conn: HttpURLConnection? = null
                 val attemptStart = SystemClock.elapsedRealtime()
                 lastStage = "API Connect"
                 try {
-                    val remaining = (overallBudgetMs - (attemptStart - startElapsed)).toInt().coerceIn(2000, readTimeoutMs)
+                    val remaining = (effectiveBudgetMs - (attemptStart - startElapsed)).toInt().coerceIn(2000, effectiveReadTimeoutMs)
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
                     val activeConn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
@@ -353,7 +381,7 @@ object HinataAiRouter {
                     conn = activeConn
 
                     val body = JSONObject().apply {
-                        if (systemInstruction != null) put("system_instruction", systemInstruction)
+                        if (effectiveSystemInstruction != null) put("system_instruction", effectiveSystemInstruction)
                         put("contents", contents)
                         val genCfg = buildGenerationConfig(
                             model = model,
@@ -496,7 +524,16 @@ object HinataAiRouter {
                                     )
                                 }
                             }
-                            500, 502, 503, 504 -> {
+                            503 -> {
+                                if (!retried503 && (SystemClock.elapsedRealtime() - startElapsed) < (effectiveBudgetMs - 3000L)) {
+                                    retried503 = true
+                                    try { Thread.sleep(800L) } catch (_: InterruptedException) {}
+                                    continue
+                                }
+                                markCooldown(model)
+                                HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_$code", "$model: $lastErr")
+                            }
+                            500, 502, 504 -> {
                                 markCooldown(model)
                                 HinataBlackBoxLogger.record(context, "GEMINI_API", "HTTP_$code", "$model: $lastErr")
                             }

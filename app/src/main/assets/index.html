@@ -5500,15 +5500,13 @@
       'gemini-3.5-flash-lite',
       'gemini-2.5-flash-lite',
       'gemini-3.8-flash',
-      'gemini-3.5-flash',
-      'gemini-2.5-flash'
+      'gemini-3.5-flash'
     ];
     const DEFAULT_DEEP_BRAIN_MODELS = [
       'gemini-3.5-flash-lite',
       'gemini-2.5-flash-lite',
       'gemini-3.8-flash',
-      'gemini-3.5-flash',
-      'gemini-2.5-flash'
+      'gemini-3.5-flash'
     ];
     const MODEL_COOLDOWN_30M_MS = 30 * 60 * 1000;
     const MODEL_COOLDOWNS_STORAGE_KEY = 'hinata_model_cooldowns_v1';
@@ -5523,7 +5521,8 @@
 
     function isSupportedTextGeminiModel(id) {
       const low = String(id || '').trim().toLowerCase();
-      return low.startsWith('gemini') && !NON_TEXT_GEMINI_RE.test(low);
+      if (!low.startsWith('gemini') || low === 'gemini-2.5-flash') return false;
+      return !NON_TEXT_GEMINI_RE.test(low);
     }
 
     function getApiKeyTag(key) {
@@ -5717,7 +5716,6 @@
           if (low.includes('3.') && low.includes('flash-lite')) return 90;
           if (low.includes('3.') && low.includes('flash')) return 85;
           if (low.includes('4.') && low.includes('flash')) return 82;
-          if (low.includes('2.5-flash')) return 75;
           if (low.includes('flash-lite')) return 70;
           if (low.includes('flash')) return 50;
           return 10;
@@ -7229,9 +7227,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           }
         } catch (e) {}
         const learnedAuditBlock = learnedAuditRules ? `\n${learnedAuditRules}` : '';
+        const directActionableRule = " DIRECT & ACTIONABLE RULE: When the user asks a practical or informational question (like loans, government schemes, business steps, documents, study, or tech), give the COMPLETE, concrete, clear answer IMMEDIATELY in ONE concise reply (exact steps, required documents, official portal/process, eligibility). NEVER stall, deflect, or drag the answer across multiple messages by asking filler questions like 'Batao pehle yeh document ready hai kya?' or 'Kya naya plan soch rahe ho?' before giving the full answer. Keep Girlfriend Mode warm and affectionate, but be sharp, clear, and direct.";
         const systemPrompt = ownerUnlocked
-          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}${learnedAuditBlock}`
-          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. NEVER mention business, pouches, or nuts unless asked about business.${bizCtx} STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${_adaptiveCtx}${learnedAuditBlock}`;
+          ? `You are Lucy, real, grounded girlfriend and trusted companion in natural spoken Hinglish. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior}${directActionableRule} NEVER mention business, pouches, or nuts unless asked about business.${bizCtx}\n${memCtxStr}\nSTRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend you opened apps, set timers, wrote notes, or checked device state unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words (e.g., लकी/लुसी/लूसी/हिनाता/कनाडा = Lucy, युटुब = YouTube, अमेजॉन = Amazon, लोन/ईएमआई typos) without lecturing. Write replies in crisp natural Hinglish with strictly English digits (0-9).${_adaptiveCtx}${learnedAuditBlock}`
+          : `You are Lucy. (If the user says "Hinata" or "Lusi", respond naturally as Lucy without correcting them.) ${personaStyle} ${paBehavior}${directActionableRule} Keep tone natural, grounded, affectionate ("tum") or warm depending on mode, zero robotic servant disclaimers. NEVER mention business, pouches, or nuts unless asked about business.${bizCtx} STRICT HONESTY & ZERO-HALLUCINATION RULE: Never lie, invent facts, guess live info (time, weather, news, files, device state), or pretend an action succeeded unless the app explicitly confirmed it; if unsure, say honestly "Mujhe pakka nahi pata" or "Ye check nahi ho paya".${financeExpertRule}${searchAndShoppingRule} VOICE-TYPO FORGIVENESS RULE: Silently understand misspelled Hinglish voice-to-text words without lecturing. Write replies in natural Hinglish with strictly English digits (0-9).\n${memCtxStr}${_adaptiveCtx}${learnedAuditBlock}`;
 
         if (runCtrl.signal.aborted) {
           wasUserCancelled = true;
@@ -7266,7 +7265,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               ];
 
         const chatStartedMs = performance.now();
-        const budgetTotalMs = deepBrainMode ? 28000 : 22000;
+        const budgetTotalMs = deepBrainMode ? 32000 : 28000;
         const overallDeadlineMs = chatStartedMs + budgetTotalMs;
         hardWatchdogId = setTimeout(() => {
           if (!runCtrl.signal.aborted) {
@@ -7290,7 +7289,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           updateTypingBubble(model);
           voiceStatus.textContent = `Asking ${model}...`;
           const ctrl = new AbortController();
-          const perAttemptCapMs = 6500;
+          const perAttemptCapMs = 12000;
           const remainingMs = Math.max(1500, Math.round(overallDeadlineMs - performance.now()));
           const attemptBudgetMs = Math.min(perAttemptCapMs, remainingMs);
           let attemptStage = 'API Connect';
@@ -7508,6 +7507,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           let omitThinking = false;
           let strippedSearchThisModel = false;
           let omittedThinkingThisModel = false;
+          let retried503ThisModel = false;
 
           while (true) {
             const out = await runChatFetchAttempt(model, useSearch, omitThinking);
@@ -7607,6 +7607,16 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               markGeminiModelCooldown(model, MODEL_COOLDOWN_30M_MS);
               invalidateGeminiModelDiscoveryCache();
             } else if (out.status === 503) {
+              if (!retried503ThisModel && performance.now() < overallDeadlineMs - 3000) {
+                retried503ThisModel = true;
+                updateTypingBubble(`${model} (retrying)`);
+                await new Promise((r) => setTimeout(r, 800));
+                if (myRunId !== activeChatRunId || runCtrl.signal.aborted) {
+                  wasUserCancelled = true;
+                  return;
+                }
+                continue;
+              }
               markGeminiModelCooldown(model, 60000);
             } else if (out.status === 401) {
               fatalStop = true;
@@ -8799,19 +8809,20 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           ? getLiveClockInfo()
           : { tag: '[LIVE_CLOCK]', bucket: 'Day', timeShort: '' };
         const sess = typeof getActiveSession === 'function' ? getActiveSession() : { messages: [] };
-        const recentMsgs = Array.isArray(sess.messages) ? sess.messages.slice(-3) : [];
+        const recentMsgs = Array.isArray(sess.messages) ? sess.messages.slice(-8) : [];
         const snippetLines = recentMsgs.map((m) => {
           const who = m.sender === 'Boss' ? 'User' : 'Lucy';
           const txt = typeof getPlainMessageText === 'function' ? getPlainMessageText(m.html) : String(m.html || '');
-          return `${who}: ${txt.slice(0, 180)}`;
+          return `${who}: ${txt.slice(0, 220)}`;
         }).filter(Boolean).join('\n');
 
         const styleRule = warmCompanionMode
           ? 'Talk like a warm, confident, lightly playful Indian Hinglish girlfriend using strictly feminine Hindi grammar ("soch rahi hoon", "karungi", "kar rahi hoon").'
           : 'Talk warmly and concisely in natural Indian Hinglish with strictly feminine Hindi grammar.';
+        const antiRepeatRule = 'Read the last 8 messages carefully. NEVER ask about something the user already answered (e.g., do NOT ask if they ate breakfast/food or how they slept if they already told you). Follow up naturally on their actual last topic or check in with something fresh.';
         const prompt = `${clk.tag} (${clk.bucket || clk.period || 'Day'}).\n` +
-          (snippetLines ? `Last chat messages:\n${snippetLines}\n` : 'This is a fresh open chat screen.\n') +
-          `${styleRule} Send 1 short, natural, spelling-error-free message (1 to 2 sentences max) to check in warmly or gently continue the conversation based on the time of day and recent messages. ` +
+          (snippetLines ? `Last 8 chat messages:\n${snippetLines}\n` : 'This is a fresh open chat screen.\n') +
+          `${styleRule} ${antiRepeatRule} Send 1 short, natural, spelling-error-free message (1 to 2 sentences max) to check in warmly or gently continue the conversation based on the time of day and recent messages. ` +
           `No robotic openers, no repetitive question templates, no fake physical promises (never say you are bringing tea/food). Write in natural Roman Hinglish with English digits (0-9) only.`;
 
         const payload = {
@@ -8822,7 +8833,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           timeoutId = setTimeout(() => {
             try { ctrl.abort('timeout'); } catch (e) {}
             rej(new Error('proactive_timeout'));
-          }, 7500);
+          }, 12000);
         });
 
         const res = await Promise.race([
