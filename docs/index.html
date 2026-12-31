@@ -1840,9 +1840,35 @@
       }
     }
 
+    let isLiveCallLoopActive = false;
+    let liveSilentTurnCount = 0;
+    let liveErrorRetryCount = 0;
+    let lastTurnWasVoiceInput = false;
+    let pendingWaConfirmWeb = null;
+
+    function endLiveCallLoop(switchToChat = true) {
+      isLiveCallLoopActive = false;
+      liveSilentTurnCount = 0;
+      liveErrorRetryCount = 0;
+      try { if (window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
+      if (listening && recognition) { try { recognition.stop(); } catch (e) {} }
+      listening = false;
+      if (micBtn) micBtn.classList.remove('mic-listening');
+      if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
+      stopAllAiActivity(true, 'end_call');
+      closeHinataStage3D();
+      if (switchToChat && currentLiquidTab === 'Live') {
+        openTab('Hinata');
+      }
+    }
+
     function openTab(target) {
       if (target === 'Live') {
         if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
+        if (isAiGenerating || isAiSpeaking) stopAllAiActivity(true, 'barge_in');
+        isLiveCallLoopActive = true;
+        liveSilentTurnCount = 0;
+        liveErrorRetryCount = 0;
         currentLiquidTab = 'Live';
         tabHinata.classList.remove('hidden');
         chatForm.classList.remove('hidden');
@@ -1856,9 +1882,19 @@
           b.classList.toggle('font-medium', !active);
         });
         updateLiquidBarLens('Live', true);
+        if (typeof openHinataStage3D === 'function') openHinataStage3D('Sun rahi hoon...');
+        if (stageStateLabel) stageStateLabel.textContent = 'Live Call';
+        if (stageMicBtn) stageMicBtn.textContent = 'End Call';
         if (typeof triggerVoiceListening === 'function') triggerVoiceListening(false);
-        else if (typeof openHinataStage3D === 'function') openHinataStage3D('Sun rahi hoon...');
         return;
+      }
+      if (isLiveCallLoopActive && target !== 'Live') {
+        isLiveCallLoopActive = false;
+        liveSilentTurnCount = 0;
+        liveErrorRetryCount = 0;
+        try { if (window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
+        if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
+        closeHinataStage3D();
       }
       currentLiquidTab = target === 'Settings' ? 'Settings' : 'Hinata';
       const inSettings = currentLiquidTab === 'Settings';
@@ -3316,11 +3352,26 @@
     }
 
     if (dismissStageBtn) dismissStageBtn.addEventListener('click', () => {
+      if (isLiveCallLoopActive) {
+        endLiveCallLoop(true);
+        return;
+      }
       try { if (listening && window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
       listening = false;
       closeHinataStage3D();
     });
     if (stageMicBtn) stageMicBtn.addEventListener('click', () => {
+      if (isLiveCallLoopActive) {
+        if (isAiSpeaking || isAiGenerating) {
+          stopAllAiActivity(true, 'barge_in');
+          setTimeout(() => {
+            if (isLiveCallLoopActive) triggerVoiceListening(false);
+          }, 220);
+          return;
+        }
+        endLiveCallLoop(true);
+        return;
+      }
       try { if (window.AndroidBridge?.stopNativeMic) window.AndroidBridge.stopNativeMic(); } catch (e) {}
       if (listening && recognition) { try { recognition.stop(); } catch (e) {} }
       listening = false;
@@ -3328,6 +3379,19 @@
       setAvatarState('idle');
       closeHinataStage3D();
     });
+    const stagePortraitEl = document.getElementById('stagePortraitSlot');
+    if (stagePortraitEl) {
+      stagePortraitEl.addEventListener('click', () => {
+        if (isAiSpeaking || isAiGenerating) {
+          stopAllAiActivity(true, 'barge_in');
+          setTimeout(() => {
+            if (isLiveCallLoopActive || (hinataStage3D && hinataStage3D.classList.contains('stage-open'))) {
+              triggerVoiceListening(false);
+            }
+          }, 220);
+        }
+      });
+    }
 
     const hinataImgMouth = document.getElementById('hinataImgMouth');
     const hinataImgShy = document.getElementById('hinataImgShy');
@@ -3543,11 +3607,19 @@
     };
 
     window.onHinataVoicePlaybackDone = function() {
-      if (typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(2500);
+      if (typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(350);
       if (speakPollTimer) { clearInterval(speakPollTimer); speakPollTimer = null; }
       if (typeof clearKaraokeWordHighlight === 'function') clearKaraokeWordHighlight();
       try { HinataLipSyncEngine.stop(); } catch (e) {}
       setAvatarState('idle');
+      if (isLiveCallLoopActive && currentLiquidTab === 'Live' && document.visibilityState === 'visible') {
+        setTimeout(() => {
+          if (isLiveCallLoopActive && currentLiquidTab === 'Live' && !isAiGenerating && !isAiSpeaking && !listening) {
+            triggerVoiceListening(false);
+          }
+        }, 380);
+        return;
+      }
       if (typeof scheduleProactiveIdleTimer === 'function') scheduleProactiveIdleTimer();
     };
 
@@ -5344,10 +5416,132 @@
       return parts.length ? ' ' + parts.join('. ') + '.' : '';
     }
 
+    const HinataEpisodicStore = (() => {
+      const EP_KEY = 'hinata_episodic_memories_v1';
+      const MAX_EP = 40;
+      const PRIVACY_BLOCK_RE = /(upi|otp|cvv|mpin|pin\b|password|bank|ifsc|account\s*no|\b\d{10,}\b)/i;
+      let lastAsyncExtractAtMs = 0;
+      let turnsSinceExtract = 0;
+
+      function sanitizeText(t) {
+        return String(t || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+      }
+
+      function load() {
+        let arr = [];
+        try {
+          const raw = localStorage.getItem(EP_KEY);
+          if (raw) arr = JSON.parse(raw);
+        } catch (e) {}
+        if ((!Array.isArray(arr) || !arr.length) && window.AndroidBridge?.loadEpisodicMemoriesJson) {
+          try {
+            const nat = window.AndroidBridge.loadEpisodicMemoriesJson();
+            if (nat) arr = JSON.parse(nat);
+          } catch (e) {}
+        }
+        return Array.isArray(arr) ? arr : [];
+      }
+
+      function persist(arr) {
+        const clean = (Array.isArray(arr) ? arr : []).slice(0, MAX_EP);
+        const json = JSON.stringify(clean);
+        try { localStorage.setItem(EP_KEY, json); } catch (e) {}
+        try { window.AndroidBridge?.saveEpisodicMemoriesJson?.(json); } catch (e) {}
+        return clean;
+      }
+
+      function saveItem(type, text, keywords = '', imp = 3) {
+        const clean = sanitizeText(text);
+        if (clean.length < 6 || PRIVACY_BLOCK_RE.test(clean)) return;
+        const t = ['fact', 'people', 'mood', 'event', 'unresolved'].includes(type) ? type : 'fact';
+        const rows = load();
+        const low = clean.toLowerCase();
+        const idx = rows.findIndex(r => String(r.text || '').toLowerCase() === low || (low.length > 18 && String(r.text || '').toLowerCase().includes(low.slice(0, 24))));
+        if (idx >= 0) {
+          rows[idx] = { ...rows[idx], type: t, text: clean, keywords: sanitizeText(keywords || rows[idx].keywords), imp: Math.max(rows[idx].imp || 3, imp), ts: Date.now() };
+        } else {
+          rows.unshift({ id: Date.now(), type: t, text: clean, keywords: sanitizeText(keywords), imp: Math.max(1, Math.min(5, imp)), ts: Date.now() });
+        }
+        rows.sort((a, b) => ((b.imp || 3) - (a.imp || 3)) * 1e11 + ((b.ts || 0) - (a.ts || 0)));
+        if (rows.length > MAX_EP) rows.length = MAX_EP;
+        persist(rows);
+      }
+
+      function recordTurnQuick(userText, lucyText) {
+        const u = sanitizeText(userText);
+        if (u.length < 10 || PRIVACY_BLOCK_RE.test(u)) return;
+        if (/(udaas|sad|thak|tired|tension|stress|gussa|happy|khush|excited|khushi)/i.test(u)) {
+          saveItem('mood', `User mood cue: ${u.slice(0, 120)}`, 'mood feeling', 3);
+        }
+        if (/(kal|parso|next\s*week|baad\s*mein|pending|plan|soch\s*raha|karna\s*hai|lena\s*hai)/i.test(u)) {
+          saveItem('unresolved', `Open thread: ${u.slice(0, 140)}`, 'plan unresolved', 4);
+        }
+        if (/(dost|friend|mummy|papa|bhai|behen|sister|abbu|ammi|partner)/i.test(u)) {
+          saveItem('people', u.slice(0, 140), 'people family', 4);
+        }
+        turnsSinceExtract++;
+        if (turnsSinceExtract >= 3 && (Date.now() - lastAsyncExtractAtMs) > 120000 && savedApiKey && navigator.onLine) {
+          turnsSinceExtract = 0;
+          lastAsyncExtractAtMs = Date.now();
+          maybeAsyncExtract(u, sanitizeText(lucyText));
+        }
+      }
+
+      async function maybeAsyncExtract(uText, lText) {
+        try {
+          const cleanKey = sanitizeApiKey(savedApiKey);
+          if (!cleanKey) return;
+          const ac = new AbortController();
+          const tId = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 6000);
+          const prompt = `Extract at most 1 durable personal episodic memory (fact, people, mood, event, or unresolved topic) from this turn. NEVER include OTPs, bank, UPI, or phone digits. Return strict JSON {"store":true|false,"type":"fact|people|mood|event|unresolved","text":"short 1-line memory","imp":1..5}.\nUser: ${uText}\nLucy: ${lText}`;
+          const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleanKey },
+            signal: ac.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+            })
+          });
+          clearTimeout(tId);
+          if (!res.ok) return;
+          const data = await res.json();
+          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.store && parsed.text) {
+            saveItem(parsed.type || 'fact', parsed.text, parsed.type || '', Number(parsed.imp || 3));
+          }
+        } catch (e) {}
+      }
+
+      function buildContext(query, limit = 8) {
+        const rows = load();
+        if (!rows.length) return '';
+        const words = String(query || '').toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+        const scored = rows.map((r) => {
+          const hay = `${r.text || ''} ${r.keywords || ''}`.toLowerCase();
+          let sc = (r.imp || 3) * 10;
+          words.forEach((w) => { if (hay.includes(w)) sc += 25; });
+          const ageHrs = Math.max(0, (Date.now() - (r.ts || Date.now())) / 3600000);
+          sc += Math.max(0, 15 - Math.min(15, ageHrs / 12));
+          return { r, sc };
+        }).sort((a, b) => b.sc - a.sc).slice(0, limit);
+        return 'LONG-TERM EPISODIC MEMORY:\n' + scored.map(x => `- [${x.r.type}] ${x.r.text}`).join('\n');
+      }
+
+      return { saveItem, recordTurnQuick, buildContext };
+    })();
+
     function buildMemoryContext(userQuery) {
       const clk = getLiveClockInfo();
       const recalled = HinataMemoryClient.buildAiContext(userQuery || '');
-      return `${clk.tag}\n[SESSION_TIME: Started at ${clk.sessionStartShort || clk.timeShort}, elapsed ${clk.sessionMinutes} min]\n${recalled}`;
+      const episodic = HinataEpisodicStore.buildContext(userQuery || '', 8);
+      return [
+        clk.tag,
+        `[SESSION_TIME: Started at ${clk.sessionStartShort || clk.timeShort}, elapsed ${clk.sessionMinutes} min]`,
+        recalled,
+        episodic
+      ].filter(Boolean).join('\n');
     }
 
     function localResearch(query) {
@@ -6484,20 +6678,21 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         cleanQuery = /(off|band|hatao|normal|बंद|ऑफ|हटाओ)/i.test(l) ? 'off' : 'on';
       } else if (!wantsFullVolume && /(\b(volume|awaz|आवाज|आवाज़|वॉल्यूम)\b|\bmute\b|\bunmute\b)/i.test(l)) {
         action = 'volume_control';
+        const vStream = /(ring|ringer|ringtone|ghanti|call\s*volume|रिंग|घंटी)/i.test(l) ? 'ring' : 'music';
         const pm = normRaw.match(/(\d{1,3})\s*(?:%|percent|प्रतिशत|परसेंट)/i);
         if (/(\bunmute\b)/i.test(l)) {
-          cleanQuery = 'percent|60';
+          cleanQuery = `percent|60|${vStream}`;
         } else if (/(\bmute\b|zero|0\b|awaz\s*band|volume\s*band)/i.test(l)) {
-          cleanQuery = 'mute|0';
+          cleanQuery = `mute|0|${vStream}`;
         } else if (pm) {
           const pct = Math.max(0, Math.min(100, parseInt(pm[1], 10)));
-          cleanQuery = `percent|${pct}`;
+          cleanQuery = `percent|${pct}|${vStream}`;
         } else if (/(kam|down|low|ghata|कम|धीमी)/i.test(l)) {
-          cleanQuery = 'down|-1';
+          cleanQuery = `down|-1|${vStream}`;
         } else if (/(badha|up|tez|high|ज्यादा|तेज|full|फुल)/i.test(l)) {
-          cleanQuery = /(full|फुल)/i.test(l) ? 'full|100' : 'up|-1';
+          cleanQuery = /(full|फुल)/i.test(l) ? `full|100|${vStream}` : `up|-1|${vStream}`;
         } else {
-          cleanQuery = 'up|-1';
+          cleanQuery = `up|-1|${vStream}`;
         }
       } else if (/(wifi|wi-fi|internet\s*panel|वाईफाई|वाई-फाई)/i.test(l) && /(kholo|open|panel|setting|on|off|चलाओ|बंद|खोलो|ओपन)/i.test(l)) {
         action = 'wifi_panel';
@@ -6512,8 +6707,25 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         action = 'spotify';
         cleanQuery = fallbackExtractPayload(raw, 'spotify');
       } else if (/(whatsapp|व्हाट्सएप|वॉट्सएप)/i.test(l) && /(message|likho|bhejo|msg|bolo|kaho|bol do|send|मैसेज|लिखो|भेजो|बोलो|कहो|सेंड|कि|\bki\b)/i.test(l)) {
-        action = 'whatsapp';
-        cleanQuery = fallbackExtractPayload(raw, 'whatsapp');
+        const waNamedM = normRaw.match(/^(?:(?:lucy|hinata|jarvis|ld|hey)[\s,]+)*(?:whatsapp|watsapp|व्हाट्सएप|वॉट्सएप)\s+(?:par|pe|mein|me|पर|पे|में)\s+(.+?)\s+(?:ko|को)\s+(.+)$/i)
+          || normRaw.match(/^(?:(?:lucy|hinata|jarvis|ld|hey)[\s,]+)*(.+?)\s+(?:ko|को)\s+(?:whatsapp|watsapp|व्हाट्सएप|वॉट्सएप)\s+(?:par|pe|mein|me|पर|पे|में)\s+(.+)$/i);
+        if (waNamedM && waNamedM[1] && waNamedM[2]) {
+          const rec = waNamedM[1].trim();
+          const msgBody = devanagariToHinglish(
+            waNamedM[2]
+              .replace(/\s*(?:(?:message|msg|मैसेज)\s+)?(?:bhej\s*do|bhejo|send\s+karo|send\s+kar\s*do|send|likh\s*do|likho|कर\s*दो|भेज\s*दो|भेजो|सेंड\s*करो|लिखो)[.!?\\s]*$/i, '')
+              .replace(/^(?:(?:message|msg|मैसेज)\s*(?:karo|bhejo|likho|करो|भेजो|लिखो)?\s*(?:ki|कि)?|(?:ki|कि))\s+/i, '')
+              .trim()
+          );
+          if (rec.length >= 2 && msgBody) {
+            action = 'whatsapp_named_send';
+            cleanQuery = `${rec}|||${msgBody}`;
+          }
+        }
+        if (action === 'none') {
+          action = 'whatsapp';
+          cleanQuery = fallbackExtractPayload(raw, 'whatsapp');
+        }
       } else if (/(pdf|पीडीएफ)/i.test(l) && /(google|गूगल|browser|ब्राउज़र|search karo|सर्च करो)/i.test(l) && !/(link do|लिंक दो|bhejo|भेजो)/i.test(l)) {
         action = 'pdf';
         cleanQuery = fallbackExtractPayload(raw, 'pdf') || 'study notes';
@@ -6700,11 +6912,36 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
 
       if (action === 'volume_control') {
         if (window.AndroidBridge && typeof window.AndroidBridge.adjustVolume === 'function') {
-          const [mode, pctStr] = String(cleanQuery || 'up|-1').split('|');
-          const msg = window.AndroidBridge.adjustVolume(mode || 'up', parseInt(pctStr, 10));
+          const [mode, pctStr, stream] = String(cleanQuery || 'up|-1|music').split('|');
+          const msg = typeof window.AndroidBridge.adjustVolumeWithStream === 'function'
+            ? window.AndroidBridge.adjustVolumeWithStream(mode || 'up', parseInt(pctStr, 10), stream || 'music')
+            : window.AndroidBridge.adjustVolume(mode || 'up', parseInt(pctStr, 10));
           addBubble('Hinata', `${prefix}${escapeHtml(msg)}`);
         } else {
           addBubble('Hinata', `${prefix}Volume control sirf Android APK mein chalta hai.`);
+        }
+        return true;
+      }
+
+      if (action === 'whatsapp_named_send') {
+        const [rec, bodyTxt] = String(cleanQuery || '').split('|||');
+        if (rec && bodyTxt && window.AndroidBridge && typeof window.AndroidBridge.prepareWhatsAppMessage === 'function') {
+          try {
+            const resObj = JSON.parse(window.AndroidBridge.prepareWhatsAppMessage(rec, bodyTxt) || '{}');
+            if (resObj.ok) {
+              pendingWaConfirmWeb = { recipient: resObj.recipient || rec, message: bodyTxt, expiresAt: Date.now() + 45000 };
+              addBubble('Hinata', `${prefix}<strong>${escapeHtml(resObj.recipient || rec)}</strong> ke WhatsApp chat mein <strong>"${escapeHtml(bodyTxt)}"</strong> likh diya hai — kya main Send kar doon?`);
+            } else {
+              addBubble('Hinata', `${prefix}${escapeHtml(resObj.popupText || resObj.error || 'WhatsApp contact nahi mila.')}`);
+            }
+          } catch (we) {
+            addBubble('Hinata', `${prefix}WhatsApp open karne mein dikkat aayi.`);
+          }
+        } else if (bodyTxt && window.AndroidBridge?.sendWhatsAppMessage) {
+          window.AndroidBridge.sendWhatsAppMessage(bodyTxt);
+          addBubble('Hinata', `${prefix}WhatsApp khol diya hai — contact chunein!`);
+        } else {
+          addBubble('Hinata', `${prefix}WhatsApp message automation sirf Android APK mein chalta hai.`);
         }
         return true;
       }
@@ -7211,7 +7448,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const _adaptiveCtx = ` ${_moodInfo.guide}${_habitCtx}${_nativeHabitCtx ? '\n' + _nativeHabitCtx : ''}${_quizCtx}`;
         const isFinanceRiskLoanQuery = /(loan|emi|credit\s*card|kcc|kisan\s*credit|mudra|pm\s*svanidhi|subsidy|scheme|yojana|yojna|bima|insurance|term\s*plan|health\s*insurance|lic|interest\s*rate|byaj|karz|udhaar|finance|nbfc|bajaj\s*finserv|home\s*loan|car\s*loan|personal\s*loan|gold\s*loan|education\s*loan|bnpl|collateral|cibil|credit\s*score|mutual\s*fund|sip|nps|ppf|epf|fd|share\s*market|nifty|sensex|crypto|rbi|repo\s*rate|लोन|ईएमआई|ब्याज|क्रेडिट\s*कार्ड|योजना|स्कीम|बीमा|कर्ज|फाइनेंस)/i.test(clean);
         const isFinanceExpertQuery = isFinanceRiskLoanQuery || /(market|compounding|inflation|mahangai|gold|silver|fixed\s*deposit|debt|equity|stock|tax|itr|gst|bitcoin|rupee|dollar|usd|inr|margin|profit|turnover|revenue|business|invest|investing|economy|recession|ipo|dividend|शेयर\s*बाजार|म्यूचुअल\s*फंड|महंगाई|रिजर्व\s*बैंक|सोना|गोल्ड|निवेश|टैक्स|मुनाफा|बिजनेस)/i.test(clean);
-        const needsLiveSearch = /(pdf|link|download|news|price|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|score|match|stock|rate|latest|search|google|find\s+me|सर्च|लिंक|न्यूज़|भाव|रेट|बजट)/i.test(clean);
+        const needsLiveSearch = /(pdf|link|download|weather|mausam|taapman|temperature|forecast|rain|barish|news|khabar|headline|aaj\s+ki|cricket|score|ipl|match|wicket|football|fifa|price|rate|gold|silver|petrol|diesel|nifty|sensex|budget|under\s*\d|product|recommend|shoes|phone|earbuds|watch|laptop|best\s+|stock|crypto|bitcoin|movie|film|release|trailer|box\s*office|latest|launch|update|date|holiday|exam\s*date|kab\s*hai|search|google|find\s+me|सर्च|लिंक|न्यूज़|खबर|मौसम|बारिश|मैच|स्कोर|क्रिकेट|भाव|रेट|दाम|कीमत|मूवी|फिल्म|रिलीज|बजट)/i.test(clean);
         const canUseSearchTool = needsLiveSearch && !isGoogleSearchToolDisabled(savedApiKey);
         let financeExpertRule = '';
         if (isFinanceExpertQuery) {
@@ -7543,6 +7780,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                 }
               }
               const cleanReplyText = normalizeDigitsToEnglish(extractAndStripHiddenMemories(out.text, userCmd));
+              try { HinataEpisodicStore.recordTurnQuick(userCmd, cleanReplyText); } catch (e) {}
               if (activeAbortController === runCtrl) activeAbortController = null;
               isAiGenerating = false;
               removeTypingBubble();
@@ -7553,7 +7791,6 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               });
               setAvatarState('idle');
               voiceStatus.textContent = `${model} • ${(out.latencyMs / 1000).toFixed(1)}s`;
-              if (typeof scheduleProactiveIdleTimer === 'function') scheduleProactiveIdleTimer();
               if (isHinataAppHidden()) {
                 try {
                   if (window.AndroidBridge && typeof window.AndroidBridge.notifyAiReplyReady === 'function') {
@@ -7561,12 +7798,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
                     window.AndroidBridge.notifyAiReplyReady(preview);
                   }
                 } catch (e) {}
-              } else {
+              } else if (soundOn) {
                 setTimeout(() => {
                   try {
                     if (myRunId === activeChatRunId && typeof speak === 'function') speak(cleanReplyText);
                   } catch (e) {}
                 }, 0);
+              } else if (typeof scheduleProactiveIdleTimer === 'function') {
+                scheduleProactiveIdleTimer();
               }
               return;
             }
@@ -7614,7 +7853,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
               if (!retried503ThisModel && performance.now() < overallDeadlineMs - 3000) {
                 retried503ThisModel = true;
                 updateTypingBubble(`${model} (retrying)`);
-                await new Promise((r) => setTimeout(r, 800));
+                await new Promise((r) => setTimeout(r, 1000));
                 if (myRunId !== activeChatRunId || runCtrl.signal.aborted) {
                   wasUserCancelled = true;
                   return;
@@ -7667,8 +7906,14 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     }
 
     orbBtn.addEventListener('click', () => {
+      if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
+      if (isAiSpeaking || isAiGenerating) {
+        stopAllAiActivity(true, 'barge_in');
+        triggerVoiceListening(false);
+        return;
+      }
       openHinataStage3D('Haan bolo, sun rahi hoon...');
-      startUnifiedHinataTalk();
+      triggerVoiceListening(false);
     });
 
     const readScreenBtn = document.getElementById('readScreenBtn');
@@ -8418,6 +8663,9 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
       proactiveSentForCurrentIdle = false;
+      followUpStageForTurn = 0;
+      lastUserKeystrokeMs = 0;
+      lastTurnWasVoiceInput = false;
       if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
       const val = chatInput.value.trim();
       if (!val && !pendingAttachment) {
@@ -8568,10 +8816,63 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       }
       listening = false;
       if (micBtn) micBtn.classList.remove('mic-listening');
-      if (stageMicBtn) stageMicBtn.textContent = 'Stop / Cancel';
+      if (stageMicBtn) stageMicBtn.textContent = isLiveCallLoopActive ? 'End Call' : 'Stop / Cancel';
       const spoken = String(txt || chatInput.value || '').trim();
       chatInput.value = '';
       if (spoken) {
+        liveSilentTurnCount = 0;
+        liveErrorRetryCount = 0;
+        lastTurnWasVoiceInput = true;
+        followUpStageForTurn = 0;
+        proactiveSentForCurrentIdle = false;
+        if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
+
+        if (pendingWaConfirmWeb && Date.now() <= pendingWaConfirmWeb.expiresAt) {
+          const lowC = spoken.toLowerCase().trim();
+          const savedPending = pendingWaConfirmWeb;
+          pendingWaConfirmWeb = null;
+          if (/^(?:haan|han|yes|ok|okay|theek|thik|bhej\s*do|bhejo|send\s*karo|send|kar\s*do|हां|हाँ|भेज\s*दो|भेजो|सेंड\s*करो)(?:[\s,.!]|$)/i.test(lowC)) {
+            const okSend = Boolean(window.AndroidBridge?.confirmWhatsAppSend?.());
+            const msgOut = okSend ? `${savedPending.recipient} ko message bhej diya.` : 'WhatsApp Send button nahi mila — screen par send tap karein.';
+            addBubble('Hinata', msgOut);
+            speak(msgOut);
+            return;
+          }
+          if (/^(?:nahi|na|no|cancel|mat\s*bhejo|ruk|chhod\s*do|नहीं|मत\s*भेजो|कैंसल)(?:[\s,.!]|$)/i.test(lowC)) {
+            const msgOut = 'Theek hai, draft likh diya hai, send nahi kiya.';
+            addBubble('Hinata', msgOut);
+            speak(msgOut);
+            return;
+          }
+        }
+
+        const bargeVoiceM = spoken.match(/^(?:ruko|suno|chhodo|ruk\s*jao|रुको|सुनो|छोड़ो)[\s,:.-]*(.*)$/i);
+        if (bargeVoiceM) {
+          stopAllAiActivity(true, 'barge_in');
+          const tailCmd = (bargeVoiceM[1] || '').trim();
+          if (!tailCmd) {
+            if (isLiveCallLoopActive) {
+              triggerVoiceListening(false);
+            } else {
+              addBubble('Hinata', 'Haan sun rahi hoon, bolo!');
+              speak('Haan sun rahi hoon, bolo!');
+            }
+            return;
+          }
+          if (stageCaption) stageCaption.textContent = tailCmd;
+          await askHinata(tailCmd);
+          if (!isLiveCallLoopActive && hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
+            closeHinataStage3D();
+          }
+          return;
+        }
+
+        if (isLiveCallLoopActive && /^(?:end\s*call|call\s*(?:band|cut|disconnect)\s*(?:karo|kar|do)|bye|ok\s*bye|चलो\s*बाय|कॉल\s*बंद)$/i.test(spoken)) {
+          endLiveCallLoop(true);
+          addBubble('Hinata', 'Call end kar di, jab mann ho fir bolna!');
+          return;
+        }
+
         const wakeCheck = matchClientWakePhrase(spoken);
         if (wakeCheck.matched && !wakeCheck.inlineCommand) {
           awake = true;
@@ -8583,20 +8884,27 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const cleaned = wakeCheck.matched ? wakeCheck.inlineCommand : spoken;
         if (stageCaption) stageCaption.textContent = cleaned || spoken;
         await askHinata(cleaned || spoken);
-        if (hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
+        if (!isLiveCallLoopActive && hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
           closeHinataStage3D();
         }
       } else {
-        voiceStatus.textContent = 'Tap Lucy to talk';
+        voiceStatus.textContent = isLiveCallLoopActive ? 'Live Call • Sun rahi hoon...' : 'Tap Lucy to talk';
         setAvatarState('idle');
-        if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) {
+        if (isLiveCallLoopActive && currentLiquidTab === 'Live' && liveSilentTurnCount < 3) {
+          liveSilentTurnCount++;
+          setTimeout(() => {
+            if (isLiveCallLoopActive && currentLiquidTab === 'Live' && !isAiGenerating && !isAiSpeaking && !listening) {
+              triggerVoiceListening(false);
+            }
+          }, 420);
+        } else if (hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isLiveCallLoopActive) {
           closeHinataStage3D();
         }
       }
     };
 
     window.onNativeSpeechEnd = (errCode) => {
-      if (typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(2500);
+      if (typeof markLucyWakeCooldown === 'function') markLucyWakeCooldown(350);
       if (isContinuousSpeechMode) {
         window.onNativeSpeechSegmentDone();
         return;
@@ -8609,6 +8917,30 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         return;
       }
       setAvatarState('idle');
+      if (isLiveCallLoopActive && currentLiquidTab === 'Live') {
+        const isSilentErr = errCode === 'error_6' || errCode === 'error_7';
+        if (isSilentErr && liveSilentTurnCount < 3) {
+          liveSilentTurnCount++;
+          voiceStatus.textContent = 'Bol sakte ho, sun rahi hoon...';
+          setTimeout(() => {
+            if (isLiveCallLoopActive && currentLiquidTab === 'Live' && !isAiGenerating && !isAiSpeaking && !listening) {
+              triggerVoiceListening(false);
+            }
+          }, 420);
+          return;
+        }
+        if (!isSilentErr && liveErrorRetryCount < 1) {
+          liveErrorRetryCount++;
+          setTimeout(() => {
+            if (isLiveCallLoopActive && currentLiquidTab === 'Live' && !isAiGenerating && !isAiSpeaking && !listening) {
+              triggerVoiceListening(false);
+            }
+          }, 450);
+          return;
+        }
+        endLiveCallLoop(true);
+        return;
+      }
       if (hinataStage3D && hinataStage3D.classList.contains('stage-open') && !isAiGenerating) {
         closeHinataStage3D();
       }
@@ -8724,12 +9056,17 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     if (chatFeed) chatFeed.addEventListener('click', () => hideAllMsgActions());
     if (micBtn) micBtn.addEventListener('click', () => {
       if (typeof cancelProactiveIdle === 'function') cancelProactiveIdle(true);
+      if (isAiSpeaking || isAiGenerating) {
+        stopAllAiActivity(true, 'barge_in');
+      }
       triggerVoiceListening(true);
     });
 
-    // Guarded Foreground-Only 20-25s In-Chat Proactive Messaging Engine (Zero Background / Zero Spam)
+    // Guarded Foreground-Only Interactive Chat-to-Chat Flow:
+    // Stage 1: Quick Follow-Up (3-4s after reply/TTS finishes); Stage 2: Gentle 25s Check-In; Max 1+1 per turn, ZERO spam loop.
     let proactiveIdleTimer = null;
     let proactiveSentForCurrentIdle = false;
+    let followUpStageForTurn = 0; // 0 = ready for quick follow-up, 1 = quick done -> 25s check-in ready, 2 = cycle cap reached
     let proactiveAbortCtrl = null;
     let lastUserKeystrokeMs = 0;
     let proactiveGenerationToken = 0;
@@ -8738,8 +9075,8 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
     function canRunProactiveCheckNow(ignoreSentFlag = false) {
       if (document.visibilityState !== 'visible') return false;
       if (!sanitizeApiKey(savedApiKey) || navigator.onLine === false) return false;
-      if (!ignoreSentFlag && proactiveSentForCurrentIdle) return false;
-      if (currentLiquidTab !== 'Hinata') return false;
+      if (!ignoreSentFlag && (followUpStageForTurn >= 2 || proactiveSentForCurrentIdle)) return false;
+      if (currentLiquidTab !== 'Hinata' || isLiveCallLoopActive) return false;
       if (!tabHinata || tabHinata.classList.contains('hidden')) return false;
       if (tabSettings && !tabSettings.classList.contains('hidden')) return false;
       if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) return false;
@@ -8747,7 +9084,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       if (typeof drawerOpen !== 'undefined' && drawerOpen) return false;
       if (deleteConfirmModal && !deleteConfirmModal.classList.contains('hidden')) return false;
       if (chatInput && chatInput.value.trim().length > 0) return false;
-      if (lastUserKeystrokeMs > 0 && (Date.now() - lastUserKeystrokeMs) < 20000) return false;
+      if (lastUserKeystrokeMs > 0 && (Date.now() - lastUserKeystrokeMs) < 3000) return false;
       if (isAiGenerating || isAiSpeaking || listening || isContinuousSpeechMode || pendingAttachment) return false;
       return true;
     }
@@ -8776,27 +9113,42 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         clearTimeout(proactiveIdleTimer);
         proactiveIdleTimer = null;
       }
-      if (proactiveSentForCurrentIdle || isProactiveInFlight) return;
+      if (followUpStageForTurn >= 2 || proactiveSentForCurrentIdle || isProactiveInFlight) return;
       if (document.visibilityState !== 'visible' || !sanitizeApiKey(savedApiKey)) return;
-      if (currentLiquidTab !== 'Hinata' || (tabSettings && !tabSettings.classList.contains('hidden'))) return;
+      if (currentLiquidTab !== 'Hinata' || isLiveCallLoopActive || (tabSettings && !tabSettings.classList.contains('hidden'))) return;
       if (typeof drawerOpen !== 'undefined' && drawerOpen) return;
       if (hinataStage3D && hinataStage3D.classList.contains('stage-open')) return;
       if (isAiGenerating || isAiSpeaking || listening || isContinuousSpeechMode) return;
       if (chatInput && chatInput.value.trim().length > 0) return;
 
-      const jitterDelayMs = 20000 + Math.floor(Math.random() * 5001);
+      const sess = typeof getActiveSession === 'function' ? getActiveSession() : { messages: [] };
+      const hasUserTurn = Array.isArray(sess.messages) && sess.messages.some(m => m && m.sender === 'Boss');
+
+      let stageMode = 'idle_checkin';
+      let delayMs = 25000;
+      if (followUpStageForTurn === 0 && hasUserTurn && !(lastUserKeystrokeMs > 0 && (Date.now() - lastUserKeystrokeMs) < 12000)) {
+        stageMode = 'quick_followup';
+        delayMs = 3200 + Math.floor(Math.random() * 800);
+      } else {
+        stageMode = 'idle_checkin';
+        delayMs = 25000;
+      }
+
       proactiveIdleTimer = setTimeout(() => {
         proactiveIdleTimer = null;
-        triggerProactiveMessageIfEligible();
-      }, jitterDelayMs);
+        triggerProactiveMessageIfEligible(stageMode);
+      }, delayMs);
     }
 
-    async function triggerProactiveMessageIfEligible() {
+    async function triggerProactiveMessageIfEligible(stageMode = 'idle_checkin') {
       if (isProactiveInFlight || !canRunProactiveCheckNow(false)) return;
       const cleanKey = sanitizeApiKey(savedApiKey);
       if (!cleanKey) return;
 
-      proactiveSentForCurrentIdle = true;
+      const isQuickFollowUp = (stageMode === 'quick_followup' && followUpStageForTurn === 0);
+      followUpStageForTurn = isQuickFollowUp ? 1 : 2;
+      if (followUpStageForTurn >= 2) proactiveSentForCurrentIdle = true;
+
       isProactiveInFlight = true;
       const myTok = ++proactiveGenerationToken;
       const ctrl = new AbortController();
@@ -8813,21 +9165,25 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           ? getLiveClockInfo()
           : { tag: '[LIVE_CLOCK]', bucket: 'Day', timeShort: '' };
         const sess = typeof getActiveSession === 'function' ? getActiveSession() : { messages: [] };
-        const recentMsgs = Array.isArray(sess.messages) ? sess.messages.slice(-8) : [];
+        const recentMsgs = Array.isArray(sess.messages) ? sess.messages.slice(-10) : [];
         const snippetLines = recentMsgs.map((m) => {
           const who = m.sender === 'Boss' ? 'User' : 'Lucy';
           const txt = typeof getPlainMessageText === 'function' ? getPlainMessageText(m.html) : String(m.html || '');
           return `${who}: ${txt.slice(0, 220)}`;
         }).filter(Boolean).join('\n');
+        const epCtx = HinataEpisodicStore.buildContext(snippetLines, 6);
 
         const styleRule = warmCompanionMode
-          ? 'Talk like a warm, confident, lightly playful Indian Hinglish girlfriend using strictly feminine Hindi grammar ("soch rahi hoon", "karungi", "kar rahi hoon").'
+          ? 'Talk like a real, warm, confident, lightly playful Indian Hinglish girlfriend using strictly feminine Hindi grammar ("soch rahi hoon", "karungi", "kar rahi hoon").'
           : 'Talk warmly and concisely in natural Indian Hinglish with strictly feminine Hindi grammar.';
-        const antiRepeatRule = 'Read the last 8 messages carefully. NEVER ask about something the user already answered (e.g., do NOT ask if they ate breakfast/food or how they slept if they already told you). Follow up naturally on their actual last topic or check in with something fresh.';
+        const antiRepeatRule = 'Read the last 10 messages carefully. NEVER ask about something the user already answered (e.g., do NOT ask if they ate food or how they slept if already told). NEVER derail to LD Prime Nuts packing/stock.';
+        const stageInstruction = isQuickFollowUp
+          ? 'The user just got your last reply 3 seconds ago. React naturally or ask ONE short, curious 1-line follow-up question grounded in their actual topic to keep the conversation flowing like real WhatsApp chat.'
+          : 'The user has stayed quiet on the open chat for 25 seconds. Send ONE soft, natural, context-aware check-in (1-2 short sentences) continuing their actual topic or checking in gently.';
         const prompt = `${clk.tag} (${clk.bucket || clk.period || 'Day'}).\n` +
-          (snippetLines ? `Last 8 chat messages:\n${snippetLines}\n` : 'This is a fresh open chat screen.\n') +
-          `${styleRule} ${antiRepeatRule} Send 1 short, natural, spelling-error-free message (1 to 2 sentences max) to check in warmly or gently continue the conversation based on the time of day and recent messages. ` +
-          `No robotic openers, no repetitive question templates, no fake physical promises (never say you are bringing tea/food). Write in natural Roman Hinglish with English digits (0-9) only.`;
+          (epCtx ? `${epCtx}\n` : '') +
+          (snippetLines ? `Last 10 chat messages:\n${snippetLines}\n` : 'This is a fresh open chat screen.\n') +
+          `${styleRule} ${antiRepeatRule} ${stageInstruction} Keep it crisp (1 to 2 spelling-error-free sentences max), zero robotic openers, zero fake physical promises, natural Roman Hinglish with English digits (0-9) only.`;
 
         const payload = {
           contents: [{ parts: [{ text: prompt }] }],
@@ -8859,9 +9215,10 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
         const cleanReply = normalizeDigitsToEnglish(stripHiddenMemoryTags(rawText)).trim();
         if (!cleanReply) return;
 
+        const minBeat = isQuickFollowUp ? 900 : 750;
         const elapsed = performance.now() - startedMs;
-        if (elapsed < 720) {
-          await new Promise((r) => setTimeout(r, 720 - elapsed));
+        if (elapsed < minBeat) {
+          await new Promise((r) => setTimeout(r, minBeat - elapsed));
           if (myTok !== proactiveGenerationToken || !canRunProactiveCheckNow(true)) return;
         }
 
@@ -8873,7 +9230,11 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
           latencyMs: Math.round(performance.now() - startedMs)
         });
         setAvatarState('idle');
-        if (typeof speak === 'function') speak(cleanReply);
+        if (soundOn && typeof speak === 'function') {
+          speak(cleanReply);
+        } else if (followUpStageForTurn < 2) {
+          scheduleProactiveIdleTimer();
+        }
       } catch (e) {
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
@@ -8892,7 +9253,7 @@ Reply ONLY valid JSON: {"action":"spotify|youtube|whatsapp|pdf|volume|alarm|time
       const handleInputActivity = () => {
         lastUserKeystrokeMs = Date.now();
         cancelProactiveIdle(true);
-        if (!proactiveSentForCurrentIdle && chatInput.value.trim().length === 0) {
+        if (!proactiveSentForCurrentIdle && followUpStageForTurn < 2 && chatInput.value.trim().length === 0) {
           scheduleProactiveIdleTimer();
         }
       };

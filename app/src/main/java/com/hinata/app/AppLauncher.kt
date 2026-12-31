@@ -860,43 +860,81 @@ object AppLauncher {
                     }
                 }
             }
-            "whatsapp_chat" -> {
-                val digitsOnly = cleanArg.replace(Regex("[^0-9+]"), "")
-                val resolved = if (digitsOnly.length >= 7) {
-                    cleanArg to digitsOnly
-                } else {
-                    lookupContactPhone(context, cleanArg)
-                }
-                if (resolved == null) {
-                    val missingDetail = if (cleanArg.isEmpty()) "contact number nahi mila" else "$cleanArg contact nahi mila"
-                    tryLaunchFirstAvailable(context, listOf("com.whatsapp", "com.whatsapp.w4b"), "WhatsApp")?.let {
-                        return it.copy(
-                            popupText = "WhatsApp khol diya ($missingDetail).",
-                            speakText = "WhatsApp khol diya Sir, $missingDetail."
-                        )
-                    }
-                    LaunchOutcome(ok = false, popupText = "$cleanArg contact nahi mila.")
-                } else {
-                    val waDigits = normalizeWhatsappDigits(resolved.second)
-                    try {
-                        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).apply {
-                            setPackage("com.whatsapp")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(i)
-                        LaunchOutcome(ok = true, packageName = "com.whatsapp", label = "WhatsApp Chat", popupText = "WhatsApp chat: ${resolved.first}", speakText = "${resolved.first} ka WhatsApp chat khol rahi hoon Boss.")
-                    } catch (_: Exception) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waDigits")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            LaunchOutcome(ok = true, label = "WhatsApp Chat", popupText = "WhatsApp chat: ${resolved.first}", speakText = "${resolved.first} ka WhatsApp chat khol rahi hoon.")
-                        } catch (_: Exception) {
-                            LaunchOutcome(ok = false, popupText = "WhatsApp chat nahi khul saka.")
-                        }
-                    }
-                }
-            }
+            "whatsapp_chat" -> openWhatsAppChatWithPrefill(context, cleanArg, "")
             "yt_search" -> openYouTube(context, cleanArg)
             else -> openSettings(context)
+        }
+    }
+
+    fun openWhatsAppChatWithPrefill(context: Context, recipientQuery: String, messageText: String): LaunchOutcome {
+        val cleanArg = recipientQuery.trim()
+        val cleanMsg = messageText.trim()
+        val digitsOnly = cleanArg.replace(Regex("[^0-9+]"), "")
+        val resolved = if (digitsOnly.length >= 7) {
+            cleanArg to digitsOnly
+        } else {
+            lookupContactPhone(context, cleanArg)
+        }
+        if (resolved == null) {
+            val missingDetail = if (cleanArg.isEmpty()) "contact number nahi mila" else "$cleanArg contact nahi mila"
+            if (cleanMsg.isNotEmpty()) {
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage("com.whatsapp")
+                        putExtra(Intent.EXTRA_TEXT, cleanMsg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(shareIntent)
+                    return LaunchOutcome(
+                        ok = true,
+                        packageName = "com.whatsapp",
+                        label = "WhatsApp Message",
+                        popupText = "$missingDetail — WhatsApp mein \"$cleanMsg\" prefill kar diya, contact chunein.",
+                        speakText = "$cleanArg contact list mein nahi mila, WhatsApp khol kar message likh diya hai — contact chuno."
+                    )
+                } catch (_: Exception) {}
+            }
+            tryLaunchFirstAvailable(context, listOf("com.whatsapp", "com.whatsapp.w4b"), "WhatsApp")?.let {
+                return it.copy(
+                    popupText = "WhatsApp khol diya ($missingDetail).",
+                    speakText = "WhatsApp khol diya, $missingDetail."
+                )
+            }
+            return LaunchOutcome(ok = false, popupText = "$cleanArg contact nahi mila.")
+        }
+        val waDigits = normalizeWhatsappDigits(resolved.second)
+        val waUrl = if (cleanMsg.isNotEmpty()) {
+            "https://wa.me/$waDigits?text=${Uri.encode(cleanMsg)}"
+        } else {
+            "https://wa.me/$waDigits"
+        }
+        try {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)).apply {
+                setPackage("com.whatsapp")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(i)
+            return LaunchOutcome(
+                ok = true,
+                packageName = "com.whatsapp",
+                label = resolved.first,
+                popupText = if (cleanMsg.isNotEmpty()) "${resolved.first}: \"$cleanMsg\" ready" else "WhatsApp chat: ${resolved.first}",
+                speakText = if (cleanMsg.isNotEmpty()) "${resolved.first} ke chat mein message likh diya hai — kya main send kar doon?" else "${resolved.first} ka WhatsApp chat khol rahi hoon."
+            )
+        } catch (_: Exception) {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return LaunchOutcome(
+                    ok = true,
+                    packageName = "com.whatsapp",
+                    label = resolved.first,
+                    popupText = if (cleanMsg.isNotEmpty()) "${resolved.first}: \"$cleanMsg\" ready" else "WhatsApp chat: ${resolved.first}",
+                    speakText = if (cleanMsg.isNotEmpty()) "${resolved.first} ke chat mein message likh diya hai — kya main send kar doon?" else "${resolved.first} ka WhatsApp chat khol rahi hoon."
+                )
+            } catch (_: Exception) {
+                return LaunchOutcome(ok = false, popupText = "WhatsApp chat nahi khul saka.")
+            }
         }
     }
 

@@ -133,7 +133,7 @@ class HinataVoiceHelper(
             globalLastTtsCancelledAtMs = now
         }
 
-        fun isWithinPostTtsCooldown(cooldownMs: Long = 2500L): Boolean {
+        fun isWithinPostTtsCooldown(cooldownMs: Long = 350L): Boolean {
             val now = SystemClock.elapsedRealtime()
             return (now - globalLastTtsEndAtMs) in 0L until cooldownMs ||
                 (now - globalLastTtsCancelledAtMs) in 0L until cooldownMs
@@ -793,12 +793,14 @@ class HinataVoiceHelper(
                 if (s.length <= 170) {
                     firstBuilder.append(s)
                     consumedCount = 1
+                    if (s.length >= 25) break
                 } else {
                     break
                 }
             } else if (consumedCount == 1 && firstBuilder.length + 1 + s.length <= 170) {
                 firstBuilder.append(' ').append(s)
                 consumedCount = 2
+                break
             } else {
                 break
             }
@@ -1575,6 +1577,14 @@ class HinataVoiceHelper(
         }
     }
 
+    fun releaseAudioFocusNow() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            abandonSpeechAudioFocus()
+        } else {
+            abandonSpeechAudioFocus()
+        }
+    }
+
     fun stop() {
         sessionCounter.incrementAndGet()
         val prevSid = activePlaybackSid.getAndSet(0)
@@ -1595,6 +1605,7 @@ class HinataVoiceHelper(
         if (Looper.myLooper() == Looper.getMainLooper()) {
             stopWork()
         } else {
+            abandonSpeechAudioFocus()
             mainHandler.postAtFrontOfQueue(stopWork)
         }
     }

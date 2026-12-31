@@ -894,6 +894,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun adjustVolumeWithStream(mode: String, percent: Int, stream: String): String {
+            return HinataDeviceControls.adjustVolume(this@MainActivity, mode, percent, stream).second
+        }
+
+        @JavascriptInterface
         fun toggleDnd(enable: Boolean): String {
             return HinataDeviceControls.toggleDnd(this@MainActivity, enable).second
         }
@@ -1309,24 +1314,71 @@ class MainActivity : AppCompatActivity() {
             val q = query.trim()
             if (q.isEmpty()) return false
             runOnUiThread {
-                try {
-                    val ytUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(q)
-                    val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse(ytUrl)).apply {
-                        setPackage("com.google.android.youtube")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(ytIntent)
-                } catch (_: Exception) {
-                    try {
-                        val webIntent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        startActivity(webIntent)
-                    } catch (_: Exception) {}
+                val res = AppLauncher.openYouTube(this@MainActivity, q)
+                if (res.ok && HinataAccessibilityService.instance != null) {
+                    HinataAccessibilityService.scheduleAutoSelectFirstYouTubeVideo(1550L)
                 }
             }
             return true
+        }
+
+        @JavascriptInterface
+        fun prepareWhatsAppMessage(recipientQuery: String, messageText: String): String {
+            val rec = recipientQuery.trim()
+            val msg = messageText.trim()
+            if (rec.isEmpty() || msg.isEmpty()) {
+                return JSONObject().put("ok", false).put("error", "Recipient aur message clear bolein.").toString()
+            }
+            val out = AppLauncher.openWhatsAppChatWithPrefill(this@MainActivity, rec, msg)
+            if (out.ok) {
+                otaHandler.postDelayed({
+                    val fgWa = HinataAccessibilityService.getCurrentForegroundPackage().lowercase()
+                    if (fgWa == "com.whatsapp" || fgWa == "com.whatsapp.w4b") {
+                        val cur = HinataAccessibilityService.readFocusedEditableText().trim()
+                        if (cur.isEmpty()) {
+                            HinataAccessibilityService.typeTextIntoFocusedField(msg)
+                        }
+                    }
+                }, 1300L)
+            }
+            return JSONObject().apply {
+                put("ok", out.ok)
+                put("recipient", out.label.ifBlank { rec })
+                put("message", msg)
+                put("speakText", out.speakText)
+                put("popupText", out.popupText)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun confirmWhatsAppSend(): Boolean {
+            return HinataAccessibilityService.clickWhatsAppSendButton()
+        }
+
+        @JavascriptInterface
+        fun saveEpisodicMemoriesJson(rawJson: String): Boolean {
+            if (!requireTrusted()) return false
+            return try {
+                getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("hinata_episodic_v1", rawJson.take(32000))
+                    .apply()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun loadEpisodicMemoriesJson(): String {
+            if (!requireTrusted()) return "[]"
+            return try {
+                getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
+                    .getString("hinata_episodic_v1", "[]")
+                    ?.takeIf { it.isNotBlank() } ?: "[]"
+            } catch (_: Exception) {
+                "[]"
+            }
         }
 
         @JavascriptInterface
@@ -2019,8 +2071,7 @@ class MainActivity : AppCompatActivity() {
                 "gemini-3.5-flash-lite",
                 "gemini-3.8-flash",
                 "gemini-3.1-flash-lite",
-                "gemini-2.5-flash-lite",
-                "gemini-2.5-flash"
+                "gemini-2.5-flash-lite"
             )
             val clean = model.trim().takeIf { it in allowed } ?: "auto"
             getSharedPreferences("hinata_prefs", Context.MODE_PRIVATE)
@@ -2797,12 +2848,13 @@ class MainActivity : AppCompatActivity() {
             },
             onSpeakingFinished = {
                 isHomeVoiceSpeaking = false
-                inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 2500L
+                voiceHelper?.releaseAudioFocusNow()
+                inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 350L
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && isTrustedWebOrigin) {
                         webView.evaluateJavascript("if (window.onHinataVoicePlaybackDone) window.onHinataVoicePlaybackDone();", null)
                     }
-                    scheduleUnifiedHomeWakeSync(2600L)
+                    scheduleUnifiedHomeWakeSync(350L)
                 }
             },
             onWordProgress = { wordIdx, totalWords, wordText, isDone ->
@@ -3158,6 +3210,8 @@ class MainActivity : AppCompatActivity() {
         stopInAppWakeListener()
         isHomeVoiceSpeaking = false
         voiceHelper?.stop()
+        voiceHelper?.releaseAudioFocusNow()
+        abandonNativeSpeechDuckFocus()
 
         val now = SystemClock.elapsedRealtime()
         val kwsSettle = if (sherpaReleasedMs > 0L) (440L - (now - sherpaReleasedMs)).coerceAtLeast(0L) else 0L
@@ -3288,12 +3342,13 @@ class MainActivity : AppCompatActivity() {
                     }
                     lastInAppPartialText = ""
                     isManualNativeMicActive = false
+                    isLongSpeechDictationMode = false
                     if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         HinataBlackBoxLogger.record(this@MainActivity, "INAPP_SPEECH", "MIC_ERR_$error", "Native Speak button mic error")
                     }
                     webView.evaluateJavascript("window.onNativeSpeechEnd && window.onNativeSpeechEnd('error_' + $error)", null)
-                    inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 2500L
-                    scheduleUnifiedHomeWakeSync(2600L)
+                    inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 350L
+                    scheduleUnifiedHomeWakeSync(380L)
                 }
                 override fun onResults(results: Bundle?) {
                     if (sid != nativeMicSessionId) return
@@ -3334,9 +3389,10 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                     isManualNativeMicActive = false
+                    isLongSpeechDictationMode = false
                     val safe = JSONObject.quote(txt)
                     webView.evaluateJavascript("window.onNativeSpeechResult && window.onNativeSpeechResult($safe)", null)
-                    scheduleUnifiedHomeWakeSync(1100L)
+                    scheduleUnifiedHomeWakeSync(380L)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (sid != nativeMicSessionId || !isManualNativeMicActive) return
@@ -3730,8 +3786,9 @@ class MainActivity : AppCompatActivity() {
     private fun stopInAppTtsImmediately() {
         val wasSpeaking = voiceHelper?.isSpeaking() == true
         try { voiceHelper?.stop() } catch (_: Exception) {}
+        try { voiceHelper?.releaseAudioFocusNow() } catch (_: Exception) {}
         if (wasSpeaking) {
-            inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 2500L
+            inAppWakeCooldownUntilMs = SystemClock.elapsedRealtime() + 350L
         }
         try {
             if (::webView.isInitialized && !isDestroyed && isUrlTrustedForBridge(webView.url)) {

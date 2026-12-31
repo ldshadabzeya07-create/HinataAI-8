@@ -1740,6 +1740,89 @@ class HinataAccessibilityService : AccessibilityService() {
         }
 
         /**
+         * Safely clicks the Send button inside foreground WhatsApp/WhatsApp Business ONLY after explicit user confirmation.
+         * Never runs inside payment/banking/UPI/OTP screens.
+         */
+        fun clickWhatsAppSendButton(): Boolean {
+            val svc = instance ?: return false
+            val fgPkg = getCurrentForegroundPackage().lowercase()
+            if (fgPkg != "com.whatsapp" && fgPkg != "com.whatsapp.w4b") return false
+            if (isPaymentOrBankingPackage(fgPkg) || hasSensitivePasswordOrPaymentUi()) return false
+
+            return runOnMainSync(450L) {
+                val root = try { svc.rootInActiveWindow } catch (_: Exception) { null } ?: return@runOnMainSync false
+                val rootPkg = try { root.packageName?.toString().orEmpty().lowercase() } catch (_: Exception) { "" }
+                if ((rootPkg != "com.whatsapp" && rootPkg != "com.whatsapp.w4b") || isPaymentOrBankingPackage(rootPkg)) {
+                    try { root.recycle() } catch (_: Exception) {}
+                    return@runOnMainSync false
+                }
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                val toRecycle = mutableListOf<AccessibilityNodeInfo>()
+                queue.add(root)
+                var visited = 0
+                var targetBtn: AccessibilityNodeInfo? = null
+                while (queue.isNotEmpty() && visited < 220) {
+                    val node = queue.removeFirst()
+                    visited++
+                    val vis = try { node.isVisibleToUser } catch (_: Exception) { false }
+                    if (vis && !isNodePasswordOrPayment(node)) {
+                        val viewId = try { node.viewIdResourceName?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                        val desc = try { node.contentDescription?.toString()?.trim()?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                        val isSendMatch = viewId.endsWith(":id/send") ||
+                            viewId.endsWith(":id/send_btn") ||
+                            desc == "send" ||
+                            desc == "भेजें" ||
+                            desc == "send message"
+                        if (isSendMatch && try { node.isClickable && node.isEnabled } catch (_: Exception) { false }) {
+                            targetBtn = node
+                            break
+                        }
+                    }
+                    val cc = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until cc) {
+                        val child = try { node.getChild(i) } catch (_: Exception) { null }
+                        if (child != null) {
+                            toRecycle.add(child)
+                            queue.add(child)
+                        }
+                    }
+                }
+                val ok = try {
+                    targetBtn?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                } catch (_: Exception) {
+                    false
+                }
+                try { root.recycle() } catch (_: Exception) {}
+                for (n in toRecycle) {
+                    try { n.recycle() } catch (_: Exception) {}
+                }
+                ok
+            }
+        }
+
+        /**
+         * Safely auto-selects the first playable YouTube search result after ACTION_SEARCH / URL search opens.
+         */
+        fun scheduleAutoSelectFirstYouTubeVideo(initialDelayMs: Long = 1550L) {
+            if (instance == null) return
+            val mainH = android.os.Handler(android.os.Looper.getMainLooper())
+            mainH.postDelayed({
+                val fg = getCurrentForegroundPackage()
+                if (isYouTubeLikePackage(fg) && !isPaymentOrBankingPackage(fg) && !CommandParser.isGamePackage(fg)) {
+                    val ok = clickVisibleVideoOnScreen()
+                    if (!ok) {
+                        mainH.postDelayed({
+                            val fg2 = getCurrentForegroundPackage()
+                            if (isYouTubeLikePackage(fg2) && !isPaymentOrBankingPackage(fg2) && !CommandParser.isGamePackage(fg2)) {
+                                clickVisibleVideoOnScreen()
+                            }
+                        }, 1100L)
+                    }
+                }
+            }, initialDelayMs)
+        }
+
+        /**
          * Clicks a visible video card centered on screen (YouTube / video feeds) via ACTION_CLICK.
          * Strictly blocked inside payment/banking/UPI apps and games.
          */

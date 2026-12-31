@@ -19,7 +19,8 @@ sealed class ParsedCommand {
     data class ReplyNotification(val text: String) : ParsedCommand()
     data class ToggleFlashlight(val enable: Boolean) : ParsedCommand()
     object TakeScreenshot : ParsedCommand()
-    data class AdjustVolume(val mode: String, val percent: Int = -1) : ParsedCommand()
+    data class AdjustVolume(val mode: String, val percent: Int = -1, val stream: String = "music") : ParsedCommand()
+    data class SendWhatsAppMessage(val recipientName: String, val messageText: String) : ParsedCommand()
     data class ToggleDnd(val enable: Boolean) : ParsedCommand()
     object OpenWifiPanel : ParsedCommand()
     object OpenBluetoothSettings : ParsedCommand()
@@ -241,7 +242,19 @@ object CommandParser {
     private val FLASHLIGHT_RX = Regex("(flashlight|flash\\s*light|torch|फ्लैशलाइट|फ्लैश\\s*लाइट|टॉर्च)", RegexOption.IGNORE_CASE)
     private val FLASH_ON_RX = Regex("(on|chalu|start|jala|जला|चालू|ऑन)", RegexOption.IGNORE_CASE)
     private val SCREENSHOT_RX = Regex("(screenshot|screen\\s*shot|स्क्रीनशॉट)", RegexOption.IGNORE_CASE)
+    private val WA_SEND_NAMED_1_RX = Regex(
+        "^(?:(?:lucy|hinata|jarvis|ld|hey)[\\s,]+)*(?:whatsapp|watsapp|व्हाट्सएप|वॉट्सएप)\\s+(?:par|pe|mein|me|पर|पे|में)\\s+(.+?)\\s+(?:ko|को)\\s+(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val WA_SEND_NAMED_2_RX = Regex(
+        "^(?:(?:lucy|hinata|jarvis|ld|hey)[\\s,]+)*(.+?)\\s+(?:ko|को)\\s+(?:whatsapp|watsapp|व्हाट्सएप|वॉट्सएप)\\s+(?:par|pe|mein|me|पर|पे|में)\\s+(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+    private val WA_MSG_VERB_TAIL_RX = Regex("\\s*(?:(?:message|msg|मैसेज)\\s+)?(?:bhej\\s*do|bhejo|send\\s+karo|send\\s+kar\\s*do|send|likh\\s*do|likho|कर\\s*दो|भेज\\s*दो|भेजो|सेंड\\s*करो|लिखो)[.!?\\s]*$", RegexOption.IGNORE_CASE)
+    private val WA_MSG_FILLER_LEAD_RX = Regex("^(?:(?:message|msg|मैसेज)\\s*(?:karo|bhejo|likho|करो|भेजो|लिखो)?\\s*(?:ki|कि)?|(?:ki|कि))\\s+", RegexOption.IGNORE_CASE)
+
     private val VOLUME_WORD_RX = Regex("(volume|awaz|आवाज|वॉल्यूम|\\bmute\\b|म्यूट)", RegexOption.IGNORE_CASE)
+    private val VOLUME_RING_RX = Regex("(ring|ringer|ringtone|ghanti|call\\s*volume|रिंग|घंटी)", RegexOption.IGNORE_CASE)
     private val VOLUME_PCT_RX = Regex("(\\d{1,3})\\s*(%|percent|प्रतिशत)", RegexOption.IGNORE_CASE)
     private val VOLUME_FULL_RX = Regex("(full|max|100|फुल)", RegexOption.IGNORE_CASE)
     private val VOLUME_MUTE_RX = Regex("(mute|zero|silent|म्यूट|बंद)", RegexOption.IGNORE_CASE)
@@ -644,6 +657,19 @@ object CommandParser {
             val dest = (mapsMatch.groupValues[1].ifEmpty { mapsMatch.groupValues[2] }.ifEmpty { mapsMatch.groupValues[3] }).trim(' ', ',', '.')
             if (dest.isNotEmpty()) return ParsedCommand.DeepLinkTeleport("maps_nav", dest)
         }
+        val waNamedMatch = WA_SEND_NAMED_1_RX.find(normalizedRaw) ?: WA_SEND_NAMED_2_RX.find(normalizedRaw)
+        if (waNamedMatch != null) {
+            val rawRecipient = waNamedMatch.groupValues[1]
+                .replace(LEADING_WAKE_STRIP_RX, "")
+                .trim(' ', ',', '.', '"', '\'')
+            val rawBody = waNamedMatch.groupValues[2]
+                .replace(WA_MSG_VERB_TAIL_RX, "")
+                .replace(WA_MSG_FILLER_LEAD_RX, "")
+                .trim(' ', ',', '.', '"', '\'')
+            if (rawRecipient.length >= 2 && rawBody.isNotEmpty() && !isPaymentCommand(rawRecipient) && !isPaymentCommand(rawBody)) {
+                return ParsedCommand.SendWhatsAppMessage(rawRecipient, rawBody)
+            }
+        }
         val waChatMatch = TELEPORT_WA_CHAT_RX.find(normalizedRaw)
         if (waChatMatch != null) {
             val target = waChatMatch.groupValues[1].ifEmpty {
@@ -726,15 +752,16 @@ object CommandParser {
         }
         if (VOLUME_WORD_RX.containsMatchIn(l)) {
             val pctMatch = VOLUME_PCT_RX.find(l)
+            val stream = if (VOLUME_RING_RX.containsMatchIn(l)) "ring" else "music"
             when {
                 pctMatch != null -> {
                     val pct = (pctMatch.groupValues[1].toIntOrNull() ?: 50).coerceIn(0, 100)
-                    return ParsedCommand.AdjustVolume("percent", pct)
+                    return ParsedCommand.AdjustVolume("percent", pct, stream)
                 }
-                VOLUME_MUTE_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("mute")
-                VOLUME_FULL_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("full")
-                VOLUME_DOWN_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("down")
-                VOLUME_UP_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("up")
+                VOLUME_MUTE_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("mute", -1, stream)
+                VOLUME_FULL_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("full", -1, stream)
+                VOLUME_DOWN_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("down", -1, stream)
+                VOLUME_UP_RX.containsMatchIn(l) -> return ParsedCommand.AdjustVolume("up", -1, stream)
             }
         }
         if (WIFI_PANEL_RX.containsMatchIn(l)) {

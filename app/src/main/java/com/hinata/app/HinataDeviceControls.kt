@@ -92,12 +92,15 @@ object HinataDeviceControls {
         }, 180L)
     }
 
-    fun adjustVolume(context: Context, mode: String, percent: Int = -1): Pair<Boolean, String> {
+    fun adjustVolume(context: Context, mode: String, percent: Int = -1, stream: String = "music"): Pair<Boolean, String> {
         return try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 ?: return false to "Audio manager nahi mila."
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val isRing = stream.equals("ring", ignoreCase = true) || stream.equals("ringer", ignoreCase = true)
+            val streamType = if (isRing) AudioManager.STREAM_RING else AudioManager.STREAM_MUSIC
+            val label = if (isRing) "Ring" else "Media"
+            val max = am.getStreamMaxVolume(streamType).coerceAtLeast(1)
+            val cur = am.getStreamVolume(streamType)
             val target = when {
                 mode == "full" -> max
                 mode == "mute" -> 0
@@ -106,12 +109,12 @@ object HinataDeviceControls {
                 percent in 0..100 -> ((max * percent) / 100f).roundToInt().coerceIn(0, max)
                 else -> cur
             }
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+            am.setStreamVolume(streamType, target, AudioManager.FLAG_SHOW_UI)
             val outPct = ((target * 100f) / max).roundToInt()
             val msg = when {
-                target == 0 -> "Media volume mute kar diya Sir."
-                target == max -> "Media volume 100% full kar diya Sir."
-                else -> "Media volume $outPct% par set kar diya Sir."
+                target == 0 -> "$label volume mute kar diya Sir."
+                target == max -> "$label volume 100% full kar diya Sir."
+                else -> "$label volume $outPct% par set kar diya Sir."
             }
             true to msg
         } catch (_: Exception) {

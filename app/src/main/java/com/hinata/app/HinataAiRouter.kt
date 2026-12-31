@@ -299,16 +299,18 @@ object HinataAiRouter {
         contents: JSONArray,
         systemInstruction: JSONObject? = null,
         responseMimeType: String? = null,
-        connectTimeoutMs: Int = 4000,
+        connectTimeoutMs: Int = 12000,
         readTimeoutMs: Int = 12000,
-        overallBudgetMs: Long = 24000L
+        overallBudgetMs: Long = 28000L,
+        useSearchGrounding: Boolean = false
     ): TextCallResult {
         val cleanKey = apiKey.replace(Regex("[\\s'\"]+"), "").trim()
         if (cleanKey.isEmpty()) {
             return TextCallResult(ok = false, stage = "Key Check", errorMessage = "API key empty", fatalAuthOrQuota = true)
         }
+        val effectiveConnectTimeoutMs = connectTimeoutMs.coerceAtLeast(12000)
         val effectiveReadTimeoutMs = readTimeoutMs.coerceAtLeast(12000)
-        val effectiveBudgetMs = overallBudgetMs.coerceAtLeast(24000L)
+        val effectiveBudgetMs = overallBudgetMs.coerceAtLeast(28000L)
         val effectiveSystemInstruction = if (systemInstruction != null && responseMimeType.isNullOrBlank()) {
             try {
                 val existingParts = systemInstruction.optJSONArray("parts")
@@ -359,8 +361,11 @@ object HinataAiRouter {
 
             var omitThinking = false
             var stripMime = false
+            var allowSearch = useSearchGrounding && responseMimeType.isNullOrBlank()
+            var strippedSearchThisModel = false
             var retried400 = false
             var retried503 = false
+            var retriedTimeout = false
 
             while ((SystemClock.elapsedRealtime() - startElapsed) < effectiveBudgetMs) {
                 var conn: HttpURLConnection? = null
@@ -374,7 +379,7 @@ object HinataAiRouter {
                         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                         setRequestProperty("Accept", "application/json")
                         setRequestProperty("x-goog-api-key", cleanKey)
-                        connectTimeout = connectTimeoutMs.coerceAtMost(remaining)
+                        connectTimeout = effectiveConnectTimeoutMs.coerceAtMost(remaining)
                         readTimeout = remaining
                         doOutput = true
                     }
@@ -383,6 +388,9 @@ object HinataAiRouter {
                     val body = JSONObject().apply {
                         if (effectiveSystemInstruction != null) put("system_instruction", effectiveSystemInstruction)
                         put("contents", contents)
+                        if (allowSearch) {
+                            put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+                        }
                         val genCfg = buildGenerationConfig(
                             model = model,
                             omitThinking = omitThinking,
@@ -462,6 +470,16 @@ object HinataAiRouter {
                             lastErr = "HTTP $code"
                         }
 
+                        if (allowSearch && !strippedSearchThisModel && (
+                                code == 429 ||
+                                code == 400 ||
+                                (code == 403 && lastErr.contains("grounding", ignoreCase = true))
+                            ) && (SystemClock.elapsedRealtime() - startElapsed) < (effectiveBudgetMs - 3000L)
+                        ) {
+                            strippedSearchThisModel = true
+                            allowSearch = false
+                            continue
+                        }
                         if (code == 400 && !retried400) {
                             retried400 = true
                             omitThinking = true
@@ -527,7 +545,7 @@ object HinataAiRouter {
                             503 -> {
                                 if (!retried503 && (SystemClock.elapsedRealtime() - startElapsed) < (effectiveBudgetMs - 3000L)) {
                                     retried503 = true
-                                    try { Thread.sleep(800L) } catch (_: InterruptedException) {}
+                                    try { Thread.sleep(1000L) } catch (_: InterruptedException) {}
                                     continue
                                 }
                                 markCooldown(model)
@@ -545,6 +563,11 @@ object HinataAiRouter {
                     lastCode = 0
                     lastStatus = "TIMEOUT"
                     lastErr = "Timed out"
+                    if (!retriedTimeout && (SystemClock.elapsedRealtime() - startElapsed) < (effectiveBudgetMs - 4000L)) {
+                        retriedTimeout = true
+                        try { Thread.sleep(1000L) } catch (_: InterruptedException) {}
+                        continue
+                    }
                     markCooldown(model)
                     HinataBlackBoxLogger.record(context, "GEMINI_API", "TIMEOUT", "$model: $lastStage")
                     HinataAutoAuditEngine.logIssue(context, "REPLY_TONE", "AUTO_SYSTEM", detail = "Gemini TIMEOUT on $model ($lastStage)")
